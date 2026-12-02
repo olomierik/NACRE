@@ -1,17 +1,28 @@
-import type { Metadata } from 'next';
+import { GeistMono } from 'geist/font/mono';
+import { GeistSans } from 'geist/font/sans';
+import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { Providers } from './providers';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Nacre',
-  description: 'One API for every AI model.',
+  title: {
+    default: 'Nacre — One API for every AI model',
+    template: '%s · Nacre',
+  },
+  description:
+    'One OpenAI-compatible API for Claude, GPT, Gemini and open models. Automatic fallback, bring your own key, and low-cost open models served by GPUs that also mine Pearl.',
+};
+
+export const viewport: Viewport = {
+  themeColor: '#16171c',
+  colorScheme: 'dark',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
-      <body className="min-h-screen antialiased">
+    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`}>
+      <body className="min-h-dvh">
         <Providers>{children}</Providers>
       </body>
     </html>

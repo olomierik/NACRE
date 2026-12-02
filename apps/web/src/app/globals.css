@@ -1,52 +1,47 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
-@custom-variant dark (&:is(.dark *));
-
+/* Nacre is dark-first; see docs/DESIGN.md. */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-}
+  --radius: 0.75rem;
+  --background: oklch(0.14 0.006 265);
+  --foreground: oklch(0.97 0.004 265);
+  --card: oklch(0.17 0.007 265);
+  --card-foreground: oklch(0.97 0.004 265);
+  --popover: oklch(0.18 0.008 265);
+  --popover-foreground: oklch(0.97 0.004 265);
+  --primary: oklch(0.97 0.004 265);
+  --primary-foreground: oklch(0.16 0.006 265);
+  --secondary: oklch(0.22 0.008 265);
+  --secondary-foreground: oklch(0.97 0.004 265);
+  --muted: oklch(0.21 0.008 265);
+  --muted-foreground: oklch(0.72 0.012 265);
+  --accent: oklch(0.23 0.01 265);
+  --accent-foreground: oklch(0.97 0.004 265);
+  --destructive: oklch(0.66 0.2 22);
+  --success: oklch(0.75 0.15 160);
+  --warning: oklch(0.82 0.13 80);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 12%);
+  --ring: oklch(0.82 0.08 300);
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  /* Mother-of-pearl accent */
+  --nacre-rose: #f5c6d6;
+  --nacre-lilac: #c9b8f5;
+  --nacre-aqua: #9ee6e6;
+  --nacre-mint: #bdf2d0;
+  --nacre-gradient: linear-gradient(
+    100deg,
+    var(--nacre-rose) 0%,
+    var(--nacre-lilac) 35%,
+    var(--nacre-aqua) 70%,
+    var(--nacre-mint) 100%
+  );
 }
 
 @theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -66,16 +61,64 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-nacre-rose: var(--nacre-rose);
+  --color-nacre-lilac: var(--nacre-lilac);
+  --color-nacre-aqua: var(--nacre-aqua);
+  --color-nacre-mint: var(--nacre-mint);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring/60;
+  }
+  html {
+    color-scheme: dark;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings:
+      'ss01' on,
+      'cv11' on;
+  }
+  ::selection {
+    background: color-mix(in oklch, var(--nacre-lilac) 35%, transparent);
+  }
+}
+
+@utility text-nacre {
+  background-image: var(--nacre-gradient);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+@utility bg-nacre {
+  background-image: var(--nacre-gradient);
+}
+
+/* 1px gradient border: element needs a background of its own. */
+@utility border-nacre {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--background), var(--background)) padding-box,
+    var(--nacre-gradient) border-box;
+}
+
+@utility dot-grid {
+  background-image: radial-gradient(oklch(1 0 0 / 7%) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

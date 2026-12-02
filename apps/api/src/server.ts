@@ -1,7 +1,10 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from './app.js';
+import { createDbMfaLookup } from './auth/mfa.js';
+import { createSupabaseVerifier } from './auth/verifier.js';
 import { EnvError, parseEnv } from './config/env.js';
+import { createDb } from './lib/db.js';
 
 // Local dev convenience: load the repo-root .env if present. Real environment
 // variables take precedence over the file.
@@ -10,7 +13,13 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 async function main(): Promise<void> {
   const env = parseEnv();
-  const app = await buildApp(env);
+  const db = createDb(env.DATABASE_URL);
+  const app = await buildApp({
+    env,
+    db,
+    verifier: createSupabaseVerifier(env.SUPABASE_URL),
+    mfa: createDbMfaLookup(db),
+  });
 
   const shutdown = (signal: string) => {
     app.log.info({ signal }, 'shutting down');

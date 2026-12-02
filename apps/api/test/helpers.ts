@@ -1,17 +1,99 @@
+import { randomUUID } from 'node:crypto';
 import { apiErrorBodySchema, type ApiErrorBody } from '@nacre/shared';
+import type { FastifyInstance } from 'fastify';
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
+import { buildApp, type AppDeps } from '../src/app.js';
+import { createDbMfaLookup } from '../src/auth/mfa.js';
+import { createJwtVerifier } from '../src/auth/verifier.js';
 import { parseEnv, type Env } from '../src/config/env.js';
+import { createDb, type Db } from '../src/lib/db.js';
+import { assertTestDatabase, TEST_DATABASE_URL } from './global-setup.js';
+
+export const TEST_SUPABASE_URL = 'https://test-project.supabase.co';
+export const TEST_ISSUER = `${TEST_SUPABASE_URL}/auth/v1`;
 
 export function testEnv(overrides: Partial<Record<keyof Env, string>> = {}): Env {
   return parseEnv({
     NODE_ENV: 'test',
-    DATABASE_URL: 'postgresql://nacre:nacre@localhost:5432/nacre_test',
+    DATABASE_URL: TEST_DATABASE_URL,
     REDIS_URL: 'redis://localhost:6379/1',
     WEB_ORIGIN: 'http://localhost:3000',
+    SUPABASE_URL: TEST_SUPABASE_URL,
     ...overrides,
   });
+}
+
+/** An ES256 key pair standing in for the Supabase project's signing key. */
+const { privateKey, publicKey } = await generateKeyPair('ES256');
+const publicJwk: JWK = { ...(await exportJWK(publicKey)), kid: 'test-key', alg: 'ES256' };
+export const testJwks = createLocalJWKSet({ keys: [publicJwk] });
+
+export interface TokenOpts {
+  sub?: string;
+  email?: string;
+  aal?: 'aal1' | 'aal2';
+  issuer?: string;
+  audience?: string;
+  role?: string;
+  isAnonymous?: boolean;
+  expiresIn?: string;
+}
+
+/** Mint an access token shaped like Supabase's (claims per docs/jwt-fields). */
+export async function signToken(opts: TokenOpts = {}): Promise<string> {
+  return new SignJWT({
+    email: opts.email ?? 'dev@example.com',
+    role: opts.role ?? 'authenticated',
+    aal: opts.aal ?? 'aal1',
+    session_id: randomUUID(),
+    is_anonymous: opts.isAnonymous ?? false,
+  })
+    .setProtectedHeader({ alg: 'ES256', kid: 'test-key' })
+    .setSubject(opts.sub ?? randomUUID())
+    .setIssuer(opts.issuer ?? TEST_ISSUER)
+    .setAudience(opts.audience ?? 'authenticated')
+    .setIssuedAt()
+    .setExpirationTime(opts.expiresIn ?? '1h')
+    .sign(privateKey);
+}
+
+export interface TestApp {
+  app: FastifyInstance;
+  db: Db;
+  logs: string[];
+}
+
+export async function buildTestApp(
+  opts: { envOverrides?: Partial<Record<keyof Env, string>>; captureLogs?: boolean } = {},
+): Promise<TestApp> {
+  const env = testEnv(opts.envOverrides);
+  const db = createDb(env.DATABASE_URL);
+  const logs: string[] = [];
+  const deps: AppDeps = {
+    env,
+    db,
+    verifier: createJwtVerifier({ issuer: TEST_ISSUER, keys: testJwks }),
+    mfa: createDbMfaLookup(db),
+    ...(opts.captureLogs ? { logStream: { write: (m: string) => void logs.push(m) } } : {}),
+  };
+  const app = await buildApp(deps);
+  return { app, db, logs };
+}
+
+export async function resetDb(db: Db): Promise<void> {
+  assertTestDatabase(TEST_DATABASE_URL);
+  await db.$executeRawUnsafe(
+    'TRUNCATE TABLE audit_logs, api_keys, accounts, users, auth.mfa_factors RESTART IDENTITY CASCADE',
+  );
+}
+
+export async function enrollVerifiedFactor(db: Db, userId: string): Promise<void> {
+  await db.$executeRaw`INSERT INTO auth.mfa_factors (user_id, status) VALUES (${userId}::uuid, 'verified')`;
 }
 
 /** Parse a response body as an OpenAI-shaped error (fails the test if it isn't one). */
 export function errorOf(res: { body: string }): ApiErrorBody['error'] {
   return apiErrorBodySchema.parse(JSON.parse(res.body)).error;
 }
+
+export const bearer = (token: string) => ({ authorization: `Bearer ${token}` });

@@ -1,0 +1,75 @@
+# Setup — Supabase (database + auth)
+
+Nacre uses **Supabase** for Postgres and for user authentication (signup, email
+verification, password reset, TOTP 2FA). The Fastify API verifies Supabase access tokens
+itself and owns everything else (API keys, billing, ledger, routing).
+Sources for every step are the Supabase docs in
+[supabase/supabase `apps/docs/content/guides`](https://github.com/supabase/supabase/tree/master/apps/docs/content/guides).
+
+## 1. Create the project
+1. Create a Supabase project (choose the region closest to the API servers).
+2. **JWT signing keys:** Project Settings → JWT Keys. New projects use asymmetric keys
+   (ES256) by default. If yours still uses the legacy shared secret, migrate to an ES256
+   signing key — the API only accepts ES256/RS256 tokens verified against
+   `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json` (guides/auth/signing-keys).
+3. **API keys:** copy the *publishable* key (`sb_publishable_…`) for the web app. Nacre
+   never needs the secret/service-role key in M2.
+
+## 2. Auth settings
+- **Email confirmations: ON** (Authentication → Sign In / Providers → Email → *Confirm
+  email*). The API treats any valid token as a verified email address.
+- **Anonymous sign-ins: OFF.** (The API rejects anonymous tokens anyway.)
+- **MFA:** TOTP enrolment and verification enabled (Authentication → Multi-Factor).
+- **Minimum password length:** 12 (matches the web form).
+- **URL configuration:** Site URL = the web app URL (e.g. `http://localhost:3000` in dev);
+  add `<site>/dashboard` and `<site>/reset-password` to the redirect allow-list.
+- **Email templates** (guides/auth/passwords.mdx — server-side token exchange). Point the
+  links at our handler:
+  - *Confirm signup:* `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next={{ .RedirectTo }}`
+  - *Reset password:* `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password`
+  - *Change email:* `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email_change&next=/dashboard`
+- Configure a custom SMTP sender before launch (Supabase's default sender is rate limited).
+
+## 3. Database user for Prisma
+Follow guides/database/prisma.mdx: create a dedicated `prisma` user (with `bypassrls`)
+and grant it the `public` schema. Then let it read MFA status, which the API needs to
+block password-only sessions for users with 2FA enabled:
+
+```sql
+grant usage on schema auth to prisma;
+grant select on auth.mfa_factors to prisma;
+```
+
+## 4. Environment variables
+| Variable | Where | Value |
+| --- | --- | --- |
+| `DATABASE_URL` | api | Transaction pooler, port **6543**, append `?pgbouncer=true` |
+| `DIRECT_URL` | api (migrations) | Session pooler / direct, port **5432** |
+| `SUPABASE_URL` | api | `https://<ref>.supabase.co` |
+| `NEXT_PUBLIC_SUPABASE_URL` | web | same as above |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | web | `sb_publishable_…` |
+
+Then run `pnpm db:deploy` (or `pnpm db:migrate` in dev) to create Nacre's tables.
+
+## 5. Security notes
+- Every Nacre table lives in `public` with **row level security enabled and no policies**,
+  and `anon`/`authenticated` grants revoked, so the Supabase Data API exposes nothing.
+  `apps/api/test/rls.test.ts` fails if a new table forgets this.
+- Optionally remove `public` from *Exposed schemas* (Project Settings → Data API) as a
+  second layer.
+
+## Local development without a Supabase project
+Plain Postgres works for the API and tests. The API's 2FA check reads
+`auth.mfa_factors`, so create a stand-in once in your local database:
+
+```sql
+create schema if not exists auth;
+create table if not exists auth.mfa_factors (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  status text not null
+);
+```
+
+To sign in locally you still need a Supabase project (or the Supabase CLI's local stack,
+`supabase start`, which needs Docker).

@@ -12,6 +12,7 @@ export const ignores = {
     '**/coverage/**',
     '**/.turbo/**',
     '**/next-env.d.ts',
+    '**/src/generated/**',
   ],
 };
 

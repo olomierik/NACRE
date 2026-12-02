@@ -7,6 +7,8 @@ const config = [
   ...base,
   {
     languageOptions: { globals: { ...globals.browser } },
+    // Lets the Next plugin find the app when ESLint runs from the repo root (pre-commit).
+    settings: { next: { rootDir: import.meta.dirname } },
   },
 ];
 

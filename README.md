@@ -6,6 +6,7 @@ non-custodial PRL wallet. See [`docs/`](docs/) and [`CLAUDE.md`](CLAUDE.md).
 ## Requirements
 
 - Node 22 (`.nvmrc`; ≥ 20.12 works), pnpm 10 (`corepack enable`)
+- A Supabase project (database + auth) — see [`docs/SETUP.md`](docs/SETUP.md)
 - Docker (for Postgres + Redis), or Postgres 16 and Redis 7 running locally
 
 ## Getting started
@@ -28,8 +29,13 @@ pnpm dev          # copies .env.example → .env if missing, starts docker compo
 | `pnpm lint`      | ESLint (type-aware) everywhere                  |
 | `pnpm test`      | Vitest everywhere                               |
 | `pnpm format`    | Prettier write                                  |
+| `pnpm db:migrate` | Create/apply migrations (dev)                  |
+| `pnpm db:deploy`  | Apply migrations (CI/prod)                     |
+| `pnpm db:seed`    | Idempotent seed (`SEED_ADMIN_EMAILS=…`)        |
 
-`pnpm db:migrate` and `pnpm db:seed` arrive with M2.
+Integration tests need a Postgres database whose name ends in `_test`
+(default `postgresql://nacre:nacre@localhost:5432/nacre_test`, override with
+`TEST_DATABASE_URL`).
 
 ## Layout
 
@@ -37,5 +43,5 @@ pnpm dev          # copies .env.example → .env if missing, starts docker compo
 apps/api         Fastify API (inference gateway, dashboard API, wallet chain API)
 apps/web         Next.js dashboard
 packages/shared  Shared Zod schemas and types
-docs/            Product, architecture, wallet, build plan, decisions
+docs/            Product, architecture, wallet, build plan, design, setup, decisions
 ```

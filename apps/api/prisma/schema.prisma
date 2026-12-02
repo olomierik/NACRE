@@ -1,0 +1,98 @@
+// Nacre data model. Hosted on Supabase Postgres (public schema).
+// Every table MUST have row level security enabled in its migration (see the RLS block in
+// the init migration and test/rls.test.ts): Supabase exposes `public` through its Data API.
+
+generator client {
+  provider             = "prisma-client"
+  output               = "../src/generated/prisma"
+  moduleFormat         = "esm"
+  importFileExtension  = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  developer
+  miner
+  admin
+}
+
+enum AccountStatus {
+  active
+  suspended
+}
+
+/// Mirrors a Supabase Auth user. `id` is auth.users.id (the JWT `sub`); credentials,
+/// email verification and 2FA live in Supabase Auth, never here.
+model User {
+  id        String   @id @db.Uuid
+  email     String
+  role      UserRole @default(developer)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  ownedAccounts Account[]
+  apiKeys       ApiKey[]
+  auditLogs     AuditLog[]
+
+  @@index([email])
+  @@map("users")
+}
+
+/// Billing/usage boundary. A user's personal account has id = user id.
+model Account {
+  id                String        @id @default(uuid(7)) @db.Uuid
+  ownerUserId       String        @map("owner_user_id") @db.Uuid
+  name              String
+  status            AccountStatus @default(active)
+  /// Integer micro-dollars (CLAUDE.md rule 4).
+  creditLimitMicros BigInt        @default(0) @map("credit_limit_micros")
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  owner   User     @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  apiKeys ApiKey[]
+
+  @@index([ownerUserId])
+  @@map("accounts")
+}
+
+/// Secret is shown once; only its SHA-256 hash and a visible prefix are stored.
+model ApiKey {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  createdByUserId String    @map("created_by_user_id") @db.Uuid
+  name            String
+  /// First 12 chars, e.g. "nk_live_abcd" — safe to display.
+  prefix          String
+  /// Hex SHA-256 of the full key.
+  hash            String    @unique
+  lastUsedAt      DateTime? @map("last_used_at") @db.Timestamptz(3)
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  account   Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  createdBy User    @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, createdAt])
+  @@map("api_keys")
+}
+
+/// Append-only record of security-relevant actions.
+model AuditLog {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  accountId   String?  @map("account_id") @db.Uuid
+  action      String
+  target      String?
+  meta        Json     @default("{}")
+  ip          String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([accountId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("audit_logs")
+}

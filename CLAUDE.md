@@ -8,6 +8,9 @@ PRL wallet. Full context lives in `docs/`. Read the relevant doc before working 
 - Monorepo: pnpm workspaces + Turborepo, TypeScript strict everywhere (`"strict": true`,
   no `any` without a comment explaining why).
 - `apps/api` — Node 20+, Fastify, Prisma, PostgreSQL, Redis (ioredis), BullMQ, Zod.
+- **Supabase** (decided 2026-12-02): hosts Postgres and provides user auth (signup, email
+  verification, password reset, TOTP 2FA). Fastify verifies Supabase access tokens via JWKS;
+  API keys, billing, ledger and routing stay in our API. See `docs/SETUP.md`.
 - `apps/web` — Next.js (App Router), Tailwind, shadcn/ui, TanStack Query.
 - `apps/mobile` — Expo (React Native) wallet app — **Phase 4 only**.
 - `apps/agent` — Python 3.11 miner agent — **Phase 3 only**.
@@ -19,7 +22,9 @@ PRL wallet. Full context lives in `docs/`. Read the relevant doc before working 
   upstream format and converts responses/stream chunks/errors/usage back. The router and
   gateway only ever see the internal OpenAI-format types.
 - `packages/shared` — shared Zod schemas and types.
-- Local dev via `docker compose` (Postgres, Redis, a Pearl node on testnet/regtest).
+- Local dev via `docker compose` (Postgres, Redis, a Pearl node on testnet/regtest) or a
+  Supabase project / Supabase CLI.
+- Frontend design rules live in `docs/DESIGN.md` — follow them for every new page.
 
 ## Non-negotiable rules
 1. **Never guess Pearl protocol details.** Address format, signature scheme, derivation

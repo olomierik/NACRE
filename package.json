@@ -14,7 +14,10 @@
     "test": "turbo run test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "prepare": "husky"
+    "prepare": "husky",
+    "db:migrate": "pnpm --filter @nacre/api db:migrate",
+    "db:deploy": "pnpm --filter @nacre/api db:deploy",
+    "db:seed": "pnpm --filter @nacre/api db:seed"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
@@ -33,7 +36,7 @@
   "lint-staged": {
     "*.{ts,tsx,js,mjs,cjs}": [
       "prettier --write",
-      "eslint --no-warn-ignored --max-warnings=0"
+      "eslint --flag v10_config_lookup_from_file --no-warn-ignored --max-warnings=0"
     ],
     "*.{json,md,yml,yaml,css}": "prettier --write"
   }

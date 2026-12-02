@@ -5,3 +5,5 @@ packages:
 # pnpm 10 blocks dependency install scripts by default; allow only these.
 onlyBuiltDependencies:
   - esbuild
+  - prisma
+  - '@prisma/engines'

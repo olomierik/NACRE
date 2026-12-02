@@ -9,7 +9,12 @@ export const envSchema = z.object({
   API_HOST: z.string().min(1).default('0.0.0.0'),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  /** Runtime connection. On Supabase: transaction pooler (port 6543) with ?pgbouncer=true. */
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  /** Migrations only (direct/session connection, port 5432). Falls back to DATABASE_URL. */
+  DIRECT_URL: z.url({ protocol: /^postgres(ql)?$/ }).optional(),
+  /** e.g. https://<project-ref>.supabase.co — access tokens are verified against its JWKS. */
+  SUPABASE_URL: z.url({ protocol: /^https?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   WEB_ORIGIN: z.url(),
 });

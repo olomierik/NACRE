@@ -1,14 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { buildApp } from '../src/app.js';
 import { AppError } from '../src/lib/errors.js';
-import { errorOf, testEnv } from './helpers.js';
+import { buildTestApp, errorOf } from './helpers.js';
 
 let app: FastifyInstance;
 
 beforeAll(async () => {
-  app = await buildApp(testEnv());
+  ({ app } = await buildTestApp());
   // Test-only routes exercising the error handler.
   app.get('/__test/app-error', () => {
     throw new AppError(402, 'insufficient_quota', 'Out of credits', { code: 'insufficient_quota' });
@@ -39,6 +38,14 @@ describe('GET /health', () => {
       headers: { 'x-request-id': 'attacker-chosen' },
     });
     expect(res.headers['x-request-id']).not.toBe('attacker-chosen');
+  });
+});
+
+describe('GET /health/ready', () => {
+  it('reports ready when the database is reachable', async () => {
+    const res = await app.inject({ method: 'GET', url: '/health/ready' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ status: 'ready' });
   });
 });
 

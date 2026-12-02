@@ -5,6 +5,7 @@ const valid = {
   DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
   REDIS_URL: 'redis://localhost:6379',
   WEB_ORIGIN: 'http://localhost:3000',
+  SUPABASE_URL: 'https://abc.supabase.co',
 };
 
 describe('parseEnv', () => {
@@ -23,6 +24,7 @@ describe('parseEnv', () => {
     expect(() => parseEnv({})).toThrow(EnvError);
     expect(() => parseEnv({ ...valid, DATABASE_URL: 'mysql://x' })).toThrow(/DATABASE_URL/);
     expect(() => parseEnv({ ...valid, API_PORT: '70000' })).toThrow(/API_PORT/);
+    expect(() => parseEnv({ ...valid, SUPABASE_URL: 'ftp://x' })).toThrow(/SUPABASE_URL/);
   });
 
   it('never includes variable values in the error message', () => {

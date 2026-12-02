@@ -1,0 +1,131 @@
+'use client';
+
+import {
+  BarChart3Icon,
+  BookOpenIcon,
+  BoxesIcon,
+  CreditCardIcon,
+  KeyRoundIcon,
+  LayoutDashboardIcon,
+  LogOutIcon,
+  MessageSquareCodeIcon,
+  ShieldIcon,
+} from 'lucide-react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import type { ReactNode } from 'react';
+import { Logo } from '@/components/brand/logo';
+import { Badge } from '@/components/ui/badge';
+import { createClient } from '@/lib/supabase/client';
+import { cn } from '@/lib/utils';
+
+interface NavItem {
+  href: string;
+  label: string;
+  icon: ReactNode;
+  soon?: boolean;
+}
+
+const NAV: { title?: string; items: NavItem[] }[] = [
+  {
+    items: [
+      { href: '/dashboard', label: 'Overview', icon: <LayoutDashboardIcon /> },
+      { href: '/dashboard/keys', label: 'API keys', icon: <KeyRoundIcon /> },
+      { href: '/dashboard/models', label: 'Models', icon: <BoxesIcon />, soon: true },
+      {
+        href: '/dashboard/playground',
+        label: 'Playground',
+        icon: <MessageSquareCodeIcon />,
+        soon: true,
+      },
+      { href: '/dashboard/usage', label: 'Usage', icon: <BarChart3Icon />, soon: true },
+      { href: '/dashboard/billing', label: 'Billing', icon: <CreditCardIcon />, soon: true },
+    ],
+  },
+  {
+    title: 'Settings',
+    items: [
+      { href: '/dashboard/settings/security', label: 'Security', icon: <ShieldIcon /> },
+      { href: '/dashboard/docs', label: 'Docs', icon: <BookOpenIcon />, soon: true },
+    ],
+  },
+];
+
+export function Sidebar({ email }: { email: string | undefined }) {
+  const pathname = usePathname();
+  const router = useRouter();
+
+  async function signOut() {
+    await createClient().auth.signOut();
+    router.replace('/');
+    router.refresh();
+  }
+
+  return (
+    <aside className="flex h-full w-64 shrink-0 flex-col border-r border-white/[0.06] bg-white/[0.012] px-3 py-5">
+      <Link href="/dashboard" className="mb-8 px-3" aria-label="Dashboard home">
+        <Logo />
+      </Link>
+      <nav aria-label="Dashboard" className="flex-1 space-y-6">
+        {NAV.map((group, gi) => (
+          <div key={gi}>
+            {group.title && (
+              <p className="mb-2 px-3 text-[11px] font-medium tracking-widest text-muted-foreground/70 uppercase">
+                {group.title}
+              </p>
+            )}
+            <ul className="space-y-0.5">
+              {group.items.map((item) => {
+                const active = pathname === item.href;
+                const base =
+                  'flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition [&_svg]:size-4';
+                return (
+                  <li key={item.href}>
+                    {item.soon ? (
+                      <span
+                        className={cn(base, 'cursor-not-allowed text-muted-foreground/50')}
+                        aria-disabled="true"
+                      >
+                        {item.icon}
+                        <span className="flex-1">{item.label}</span>
+                        <Badge variant="muted" className="px-1.5 py-0 text-[10px]">
+                          Soon
+                        </Badge>
+                      </span>
+                    ) : (
+                      <Link
+                        href={item.href}
+                        aria-current={active ? 'page' : undefined}
+                        className={cn(
+                          base,
+                          active
+                            ? 'bg-white/[0.07] text-foreground'
+                            : 'text-muted-foreground hover:bg-white/[0.04] hover:text-foreground',
+                        )}
+                      >
+                        {item.icon}
+                        {item.label}
+                      </Link>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </nav>
+      <div className="mt-6 border-t border-white/[0.06] px-3 pt-4">
+        <p className="truncate text-sm" title={email}>
+          {email ?? '…'}
+        </p>
+        <button
+          type="button"
+          onClick={() => void signOut()}
+          className="mt-2 flex items-center gap-2 text-sm text-muted-foreground transition hover:text-foreground"
+        >
+          <LogOutIcon className="size-4" /> Sign out
+        </button>
+      </div>
+    </aside>
+  );
+}
