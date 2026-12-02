@@ -29,7 +29,11 @@
     "STRIPE_PRICE_TEAM",
     "TOPUP_MIN_CENTS",
     "TOPUP_MAX_CENTS",
-    "STRIPE_API_BASE"
+    "STRIPE_API_BASE",
+    "SENTRY_DSN",
+    "SENTRY_ENVIRONMENT",
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
+    "OTEL_SERVICE_NAME"
   ],
   "tasks": {
     "build": {

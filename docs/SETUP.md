@@ -79,6 +79,22 @@ Billing endpoints return 503 until these are set. Use **test mode** keys outside
 
 Optional: `TOPUP_MIN_CENTS` (default 500) and `TOPUP_MAX_CENTS` (default 100000).
 
+## 7. Admins, monitoring and backups
+
+- **Admin console** (`/dashboard/admin`): an admin is a user with role `admin`, granted only
+  by the seed: `SEED_ADMIN_EMAILS=you@example.com pnpm db:seed` (the user must have signed up
+  first). Admins must turn on 2FA; the console refuses sessions that haven't passed it.
+- **Error reporting:** set `SENTRY_DSN` (and optionally `SENTRY_ENVIRONMENT`). Request data,
+  user identity, breadcrumbs, keys, tokens and prompts are never sent.
+- **Tracing:** set `OTEL_EXPORTER_OTLP_ENDPOINT` (any OTLP collector; standard `OTEL_*`
+  variables apply). Start the API with `pnpm --filter @nacre/api start`, which loads the
+  instrumentation first.
+- **Backups:** see [BACKUPS.md](BACKUPS.md) — use a paid Supabase plan with PITR, plus daily
+  `pnpm db:backup` dumps stored off-site.
+- **Status page:** set `NEXT_PUBLIC_STATUS_URL` to your hosted status page to link it from the
+  site footer and dashboard.
+- **Load test:** see [loadtest/README.md](../loadtest/README.md).
+
 ## Local development without a Supabase project
 Plain Postgres works for the API and tests. The API's 2FA check reads
 `auth.mfa_factors`, so create a stand-in once in your local database:

@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  ActivityIcon,
   BarChart3Icon,
   BookOpenIcon,
   BoxesIcon,
@@ -22,6 +23,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { Logo } from '@/components/brand/logo';
 import { Badge } from '@/components/ui/badge';
+import { publicEnv } from '@/env';
 import { createClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
 
@@ -158,6 +160,16 @@ export function Sidebar({
         <p className="truncate text-sm" title={email}>
           {email ?? '…'}
         </p>
+        {publicEnv.NEXT_PUBLIC_STATUS_URL && (
+          <a
+            href={publicEnv.NEXT_PUBLIC_STATUS_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-2 flex items-center gap-2 text-sm text-muted-foreground transition hover:text-foreground"
+          >
+            <ActivityIcon className="size-4" /> System status
+          </a>
+        )}
         <button
           type="button"
           onClick={() => void signOut()}

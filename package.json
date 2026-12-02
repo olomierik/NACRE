@@ -18,7 +18,8 @@
     "db:migrate": "pnpm --filter @nacre/api db:migrate",
     "db:deploy": "pnpm --filter @nacre/api db:deploy",
     "db:seed": "pnpm --filter @nacre/api db:seed",
-    "providers": "pnpm --filter @nacre/api providers"
+    "providers": "pnpm --filter @nacre/api providers",
+    "db:backup": "pnpm --filter @nacre/api db:backup"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",

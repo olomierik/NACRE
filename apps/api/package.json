@@ -15,7 +15,8 @@
     "db:seed": "prisma db seed",
     "db:generate": "prisma generate",
     "providers": "tsx scripts/providers.ts",
-    "live-smoke": "tsx scripts/live-smoke.ts"
+    "live-smoke": "tsx scripts/live-smoke.ts",
+    "db:backup": "bash scripts/db-backup.sh"
   },
   "dependencies": {
     "@fastify/cors": "11.4.3",

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Logo } from '@/components/brand/logo';
+import { publicEnv } from '@/env';
 
 const COLUMNS = [
   {
@@ -17,6 +18,10 @@ const COLUMNS = [
       { href: '/#security', label: 'Security' },
       { href: '/legal/privacy', label: 'Privacy policy' },
       { href: '/legal/terms', label: 'Terms of service' },
+      // Only shown once a real status page exists (no placeholder uptime claims).
+      ...(publicEnv.NEXT_PUBLIC_STATUS_URL
+        ? [{ href: publicEnv.NEXT_PUBLIC_STATUS_URL, label: 'System status' }]
+        : []),
     ],
   },
 ];

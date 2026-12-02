@@ -285,6 +285,42 @@ Format: date — decision — why — source (if any).
   with the official `openai` Node SDK, then sees it in the request log: 5.3 s automated,
   16 clicks and form fields. Real-world time is dominated by typing and the confirmation email.
 
+## Hardening & launch (M6)
+
+- **2026-12-02 — Admin console = role + 2FA.** `/api/admin/*` requires `users.role = admin`
+  (granted only via `pnpm db:seed` with `SEED_ADMIN_EMAILS`) **and** an `aal2` session;
+  admins without 2FA are refused (`admin_mfa_required`). Every write is audit-logged with the
+  actor; platform keys are stored envelope-encrypted and only their last 4 characters are
+  returned or logged.
+- **2026-12-02 — Admin-entered money is exact.** Prices and costs are USD decimal strings
+  ("0.28" per 1M tokens, ≤ 6 decimals) converted to integer micro-dollars without floats
+  (`@nacre/shared` `parseUsdToMicros`/`microsToUsd`). Routes priced above the model's list
+  price are flagged "below cost" in the console. Catalogue edits apply on the next request
+  (the cache is invalidated).
+- **2026-12-02 — Credit adjustments go through the ledger** (`type = adjustment`, idempotency
+  key from the form, so a double submit credits once); the reason is shown on the
+  customer's billing history. Suspending an account also drops its cached API-key lookups so
+  keys stop working at once.
+- **2026-12-02 — Observability is opt-in and privacy-first.** OpenTelemetry (sdk-node
+  0.301.2; HTTP + undici instrumentation; OTLP) traces incoming requests and outgoing provider
+  calls with URLs and status codes only; provider keys are always sent in headers, never
+  URLs. Sentry (11.22.0) starts **without default integrations** (its AI-SDK integrations can
+  capture prompts), with every `dataCollection` category off (Sentry 11 collects headers,
+  bodies and user info by default), no breadcrumbs, no tracing, and a scrubber for keys,
+  tokens and JWTs. `test/observability.test.ts` runs the real setup against fake collectors
+  and asserts events arrive with no secret in them. `@fastify/otel` was not used (a span per
+  route hook; needs Node ≥ 22.15). Web (Next.js) error reporting is deferred.
+- **2026-12-02 — Backups:** Supabase managed backups/PITR (paid plan required for production)
+  plus our own daily `pnpm db:backup` dumps off-site; restore drill passed (docs/BACKUPS.md).
+  `NACRE_MASTER_KEY` must be backed up separately from the dumps.
+- **2026-12-02 — Load test passed:** 50 streaming req/s, gateway p95 overhead **11.2 ms**
+  (first byte 6.4 ms), 100% success, every request metered; 12.5 ms at 100 req/s
+  (loadtest/README.md). k6 v1.8.3 built from source (`go install go.k6.io/k6@v1.8.3`)
+  because GitHub downloads are blocked in this environment.
+- **2026-12-02 — Status page:** linked only when `NEXT_PUBLIC_STATUS_URL` is set (no
+  placeholder uptime claims, per DESIGN.md). Terms and privacy pages remain placeholders
+  pending legal review.
+
 ## VERIFY status
 
 - **ARCH VERIFY 3 (Pearl-subsidised models on Together) — partially resolved, still open.**
