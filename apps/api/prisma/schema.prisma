@@ -96,3 +96,117 @@ model AuditLog {
   @@index([actorUserId, createdAt])
   @@map("audit_logs")
 }
+
+// ---------------------------------------------------------------------------
+// Model catalogue and providers (M3). Upstream names and prices are data, managed by
+// admins (seed: prisma/catalog.seed.json); never hard-coded (CLAUDE.md rule 11).
+// ---------------------------------------------------------------------------
+
+enum ProviderAdapter {
+  openai_compat
+  anthropic
+  gemini
+}
+
+enum ProviderKind {
+  platform
+  miner
+}
+
+enum ProviderStatus {
+  active
+  paused
+  suspended
+}
+
+/// A model as developers see it, e.g. "qwen/qwen3.7-plus". Prices are what we charge.
+model Model {
+  id                     String   @id @default(uuid(7)) @db.Uuid
+  /// Unified public id used as `model` in API requests.
+  slug                   String   @unique
+  displayName            String   @map("display_name")
+  vendor                 String
+  family                 String?
+  contextLength          Int      @map("context_length")
+  maxOutputTokens        Int      @map("max_output_tokens")
+  /// Integer micro-dollars per 1M tokens (CLAUDE.md rule 4).
+  inputPriceMicrosPer1M  BigInt   @map("input_price_micros_per_1m")
+  outputPriceMicrosPer1M BigInt   @map("output_price_micros_per_1m")
+  supportsTools          Boolean  @default(false) @map("supports_tools")
+  supportsVision         Boolean  @default(false) @map("supports_vision")
+  supportsJsonMode       Boolean  @default(false) @map("supports_json_mode")
+  active                 Boolean  @default(true)
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  routes ProviderModel[]
+
+  @@map("models")
+}
+
+/// Admin-defined equivalence group, e.g. "auto-cheap" → ordered model ids.
+model ModelAlias {
+  alias       String   @id
+  description String?
+  /// Ordered list of Model.id.
+  modelIds    String[] @map("model_ids") @db.Uuid
+  /// Router policy, e.g. {"weights": {"price": 0.7, "latency": 0.1, ...}}.
+  policy      Json     @default("{}")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("model_aliases")
+}
+
+/// An upstream API we route to. New providers start with resale disabled.
+model Provider {
+  id                       String          @id @default(uuid(7)) @db.Uuid
+  slug                     String          @unique
+  name                     String
+  adapter                  ProviderAdapter
+  kind                     ProviderKind    @default(platform)
+  baseUrl                  String          @map("base_url")
+  /// Platform API key, AES-256-GCM envelope-encrypted (lib/crypto/envelope.ts).
+  platformKeyCiphertext    Bytes?          @map("platform_key_ciphertext")
+  platformKeyWrappedKey    Bytes?          @map("platform_key_wrapped_key")
+  platformKeyLast4         String?         @map("platform_key_last4")
+  /// Founder-reviewed: may we resell this provider with our platform key?
+  resaleAllowed            Boolean         @default(false) @map("resale_allowed")
+  extraHeaders             Json            @default("{}") @map("extra_headers")
+  /// Request params this provider rejects; stripped before forwarding.
+  unsupportedParams        String[]        @default([]) @map("unsupported_params")
+  /// Max wait for response headers / first token.
+  firstTokenTimeoutMs      Int             @default(30000) @map("first_token_timeout_ms")
+  status                   ProviderStatus  @default(active)
+  /// 0..1, used by the router (miners start low in Phase 2).
+  trustScore               Float           @default(1) @map("trust_score")
+  createdAt                DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  routes ProviderModel[]
+
+  @@map("providers")
+}
+
+/// Which provider serves which model, under what upstream name and cost.
+model ProviderModel {
+  providerId          String   @map("provider_id") @db.Uuid
+  modelId             String   @map("model_id") @db.Uuid
+  upstreamModelName   String   @map("upstream_model_name")
+  /// What the provider charges us, integer micro-dollars per 1M tokens.
+  costInMicrosPer1M   BigInt   @map("cost_in_micros_per_1m")
+  costOutMicrosPer1M  BigInt   @map("cost_out_micros_per_1m")
+  maxConcurrency      Int?     @map("max_concurrency")
+  /// e.g. {"supportsVision": false} when this provider can't do what the model can.
+  capabilityOverrides Json     @default("{}") @map("capability_overrides")
+  active              Boolean  @default(true)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  model    Model    @relation(fields: [modelId], references: [id], onDelete: Restrict)
+
+  @@id([providerId, modelId])
+  @@index([modelId])
+  @@map("provider_models")
+}

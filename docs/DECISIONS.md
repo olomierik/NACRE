@@ -68,6 +68,70 @@ Format: date — decision — why — source (if any).
 - **2026-12-02 — TOTP QR data URL is re-encoded.** supabase-js prefixes the raw SVG with
   `data:image/svg+xml;utf-8,` without URL-encoding (auth-js `mfa.enroll`).
 
+## Inference gateway (M3)
+
+- **2026-12-02 — Catalogue seeded only from live sources** (`apps/api/prisma/catalog.seed.json`
+  records URL + retrieval date for every value): OpenRouter's public models API, Together's
+  serverless model table (docs), OpenAI's pricing page, and the OpenAI SDK's default base URL.
+  Notable: Together's API base is `https://api.together.ai/v1` (not `.xyz`).
+- **2026-12-02 — Sell prices in the seed are placeholders:** max provider cost + 20 % (open
+  models) / + 5 % (frontier), per PRODUCT.md targets, rounded up to the micro-dollar.
+  Founder sets real prices in the admin console (M6). The seed only creates missing rows.
+- **2026-12-02 — `openai/gpt-5.5` context capped at 272,000 tokens** because OpenAI prices it
+  higher above 272K; a flat price above that would undercharge.
+- **2026-12-02 — Together routes have `supportsVision: false`** — Together's serverless table
+  doesn't list vision support, so we don't assume it.
+- **2026-12-02 — Provider keys use envelope encryption** (Node/OpenSSL AES-256-GCM; random data
+  key per secret, wrapped by `NACRE_MASTER_KEY`; AAD binds the ciphertext to its row).
+  Set/clear via `pnpm providers set-key <slug>` (reads stdin, audit-logged, shows last 4 only).
+- **2026-12-02 — Every provider starts with `resaleAllowed=false`; nothing is reachable until
+  the founder runs `pnpm providers resale <slug> on`.** Inference is not billed until M4, so do
+  not enable resale in production before M4 ships.
+- **2026-12-02 — Unified model ids follow `vendor/model` (OpenRouter-style).** Aliases:
+  `auto-cheap`, `auto-fast`, `auto-best` with per-alias router weights.
+- **2026-12-02 — Router scoring is relative** (min-max normalised price and EWMA TTFT across
+  the candidates; unknown latency = 0.5). EWMA of TTFT stands in for p95 until we have
+  histograms. Circuit breaker: 5 consecutive failures, or > 20 % failures over ≥ 10 requests
+  in 2 min → open 60 s; half-open allows traffic and closes on the first success.
+- **2026-12-02 — Retries:** up to 3 attempts (1 + 2 retries) on retryable errors (5xx, 429,
+  timeouts, upstream 401/403/404) *before the first token*. Upstream 400s are returned as-is
+  (not retried, provider not penalised). After the first streamed token, failures are sent
+  in-band as an SSE `data: {"error":…}` event, which OpenAI SDKs raise as `APIError`.
+- **2026-12-02 — Non-streaming requests have no first-token timeout** (upstreams only send
+  headers when generation completes); they're bounded by a 10-minute total timeout. Streams
+  use the provider's first-token timeout (default 30 s) then a 120 s idle timeout.
+- **2026-12-02 — Upstream error messages are scrubbed** of anything key-like, and upstream
+  401/403 messages are never forwarded (they can contain parts of our key).
+- **2026-12-02 — Only known request parameters are forwarded** (Zod strips unknown fields);
+  `n` must be 1. Usage is always requested upstream (`stream_options.include_usage`) for
+  metering, but the usage chunk is only relayed if the client asked for it.
+- **2026-12-02 — API-key auth cache:** 60 s in Redis (including negative results); revoking a
+  key deletes its cache entry immediately. Account suspension applies within 60 s.
+- **2026-12-02 — Rate limits:** Redis token buckets per key and per account (env
+  `RATE_LIMIT_RPM_PER_KEY` / `_PER_ACCOUNT`), atomic Lua using Redis server time; responses
+  carry `x-ratelimit-*` headers and `retry-after` on 429. Per-plan limits arrive with M4.
+- **2026-12-02 — Usage is logged (metadata only) until M4** persists `UsageEvent` + ledger.
+- **2026-12-02 — Network:** a personal cloud environment "NACRE" was created for this repo,
+  allowing openrouter.ai, docs.together.ai, www.together.ai, developers.openai.com and
+  platform.openai.com for verification.
+
+## VERIFY status
+
+- **ARCH VERIFY 3 (Pearl-subsidised models on Together) — partially resolved, still open.**
+  Together's model page lists **Gemma-4-31B-it-Pearl**: reasoning chat model by "Pearl AI",
+  function calling + JSON mode, 31B params, 32K context, INT8, **$0.28 / $0.86 per 1M
+  input/output tokens**, "25% discounted pricing"
+  ([page](https://www.together.ai/models/gemma-4-31b-it-pearl)). But the page states
+  **"This model is not available on Together's Serverless API"** and publishes no API model
+  string; Together's serverless table (docs.together.ai/docs/serverless-models.md) has no
+  Pearl entry. The partnership was announced 2026-05-15
+  ([blog](https://www.together.ai/blog/together-ai-partners-with-pearl-research-labs)). The
+  older `pearl-llama-3-3-70b-instruct-turbo` URL now redirects to the generic (dedicated-only)
+  Llama 3.3 70B page. → **Not seeded.** Founder: ask Together how to access the Pearl
+  endpoint (dedicated endpoint? model string?) and on what terms.
+- ARCH VERIFY 3b (resale terms): founder decision; all providers default to resale off.
+- ARCH VERIFY 3c (Anthropic/Gemini formats): M3b.
+
 ## Verified Pearl facts
 
 _None yet. Each entry must cite the file/URL in the official Pearl repo or docs._

@@ -5,6 +5,7 @@ import { createDbMfaLookup } from './auth/mfa.js';
 import { createSupabaseVerifier } from './auth/verifier.js';
 import { EnvError, parseEnv } from './config/env.js';
 import { createDb } from './lib/db.js';
+import { createRedis } from './lib/redis.js';
 
 // Local dev convenience: load the repo-root .env if present. Real environment
 // variables take precedence over the file.
@@ -17,6 +18,7 @@ async function main(): Promise<void> {
   const app = await buildApp({
     env,
     db,
+    redis: createRedis(env.REDIS_URL),
     verifier: createSupabaseVerifier(env.SUPABASE_URL),
     mfa: createDbMfaLookup(db),
   });

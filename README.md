@@ -8,6 +8,7 @@ non-custodial PRL wallet. See [`docs/`](docs/) and [`CLAUDE.md`](CLAUDE.md).
 - Node 22 (`.nvmrc`; ≥ 20.12 works), pnpm 10 (`corepack enable`)
 - A Supabase project (database + auth) — see [`docs/SETUP.md`](docs/SETUP.md)
 - Docker (for Postgres + Redis), or Postgres 16 and Redis 7 running locally
+- `NACRE_MASTER_KEY` in `.env` (`openssl rand -base64 32`) — encrypts provider keys
 
 ## Getting started
 
@@ -33,6 +34,23 @@ pnpm dev          # copies .env.example → .env if missing, starts docker compo
 | `pnpm db:deploy`  | Apply migrations (CI/prod)                     |
 | `pnpm db:seed`    | Idempotent seed (`SEED_ADMIN_EMAILS=…`)        |
 
+### Providers and keys (until the admin console, M6)
+
+```bash
+pnpm providers list
+pnpm providers set-key openrouter        # paste the key on stdin; stored encrypted
+pnpm providers resale openrouter on      # founder decision after reviewing terms
+```
+
+`pnpm db:seed` creates the catalogue from `apps/api/prisma/catalog.seed.json` (verified
+sources and dates inside). Nothing is reachable until a provider has a key and resale on.
+
+Manual live check against a running API (spends a few tokens):
+
+```bash
+NACRE_API_KEY=nk_live_… pnpm --filter @nacre/api live-smoke auto-cheap
+```
+
 Integration tests need a Postgres database whose name ends in `_test`
 (default `postgresql://nacre:nacre@localhost:5432/nacre_test`, override with
 `TEST_DATABASE_URL`).
@@ -42,6 +60,8 @@ Integration tests need a Postgres database whose name ends in `_test`
 ```
 apps/api         Fastify API (inference gateway, dashboard API, wallet chain API)
 apps/web         Next.js dashboard
-packages/shared  Shared Zod schemas and types
+packages/shared  Shared Zod schemas and types (canonical OpenAI chat format)
+packages/router  Provider selection, scoring, circuit breaker (pure, 100% covered)
+packages/providers  Upstream adapters (openai_compat now; anthropic, gemini in M3b)
 docs/            Product, architecture, wallet, build plan, design, setup, decisions
 ```

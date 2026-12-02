@@ -6,6 +6,7 @@ const valid = {
   REDIS_URL: 'redis://localhost:6379',
   WEB_ORIGIN: 'http://localhost:3000',
   SUPABASE_URL: 'https://abc.supabase.co',
+  NACRE_MASTER_KEY: Buffer.alloc(32, 7).toString('base64'),
 };
 
 describe('parseEnv', () => {
@@ -25,6 +26,7 @@ describe('parseEnv', () => {
     expect(() => parseEnv({ ...valid, DATABASE_URL: 'mysql://x' })).toThrow(/DATABASE_URL/);
     expect(() => parseEnv({ ...valid, API_PORT: '70000' })).toThrow(/API_PORT/);
     expect(() => parseEnv({ ...valid, SUPABASE_URL: 'ftp://x' })).toThrow(/SUPABASE_URL/);
+    expect(() => parseEnv({ ...valid, NACRE_MASTER_KEY: 'c2hvcnQ=' })).toThrow(/NACRE_MASTER_KEY/);
   });
 
   it('never includes variable values in the error message', () => {

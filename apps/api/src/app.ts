@@ -7,7 +7,12 @@ import { authDecoratorPlugin, createAuthGuards } from './auth/plugin.js';
 import type { AccessTokenVerifier } from './auth/verifier.js';
 import type { Env } from './config/env.js';
 import type { Db } from './lib/db.js';
+import { encodeMasterKey } from './lib/crypto/master-key.js';
+import type { RedisClient } from './lib/redis.js';
 import { healthRoutes } from './modules/health/routes.js';
+import { catalogCache, type CatalogCache } from './modules/inference/catalog.js';
+import { inferenceRoutes } from './modules/inference/routes.js';
+import { statsStore } from './modules/inference/stats-store.js';
 import { keysRoutes } from './modules/keys/routes.js';
 import { meRoutes } from './modules/me/routes.js';
 import { errorHandlerPlugin } from './plugins/error-handler.js';
@@ -24,6 +29,9 @@ export const REDACT_PATHS = [
 export interface AppDeps {
   env: Env;
   db: Db;
+  redis: RedisClient;
+  /** Optional: tests pass one to invalidate between cases. */
+  catalog?: CatalogCache;
   verifier: AccessTokenVerifier;
   mfa: MfaLookup;
   /** Tests only: capture log output (honours LOG_LEVEL even when NODE_ENV=test). */
@@ -65,14 +73,27 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   await app.register(errorHandlerPlugin);
   await app.register(authDecoratorPlugin);
+  app.decorateRequest('apiKey', null);
 
   const guards = createAuthGuards(deps.verifier, deps.mfa);
-  healthRoutes(app, { db: deps.db });
+  healthRoutes(app, { db: deps.db, redis: deps.redis });
   meRoutes(app, { db: deps.db, guards, mfa: deps.mfa });
-  keysRoutes(app, { db: deps.db, guards });
+  keysRoutes(app, { db: deps.db, redis: deps.redis, guards });
+  inferenceRoutes(app, {
+    env,
+    db: deps.db,
+    redis: deps.redis,
+    catalog: deps.catalog ?? catalogCache(deps.db),
+    stats: statsStore(deps.redis),
+    masterKey: encodeMasterKey(env.NACRE_MASTER_KEY),
+  });
 
   app.addHook('onClose', async () => {
     await deps.db.$disconnect();
+    // quit() lets in-flight commands (e.g. post-stream stats) finish first.
+    await deps.redis.quit().catch(() => {
+      deps.redis.disconnect();
+    });
   });
 
   return app;

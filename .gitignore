@@ -17,3 +17,6 @@ next-env.d.ts
 
 # generated Prisma client
 apps/api/src/generated/
+
+# local redis snapshots
+dump.rdb

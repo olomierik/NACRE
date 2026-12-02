@@ -7,10 +7,13 @@ import { createDbMfaLookup } from '../src/auth/mfa.js';
 import { createJwtVerifier } from '../src/auth/verifier.js';
 import { parseEnv, type Env } from '../src/config/env.js';
 import { createDb, type Db } from '../src/lib/db.js';
+import { createRedis, type RedisClient } from '../src/lib/redis.js';
+import { catalogCache, type CatalogCache } from '../src/modules/inference/catalog.js';
 import { assertTestDatabase, TEST_DATABASE_URL } from './global-setup.js';
 
 export const TEST_SUPABASE_URL = 'https://test-project.supabase.co';
 export const TEST_ISSUER = `${TEST_SUPABASE_URL}/auth/v1`;
+export const TEST_MASTER_KEY_B64 = Buffer.alloc(32, 42).toString('base64');
 
 export function testEnv(overrides: Partial<Record<keyof Env, string>> = {}): Env {
   return parseEnv({
@@ -19,6 +22,7 @@ export function testEnv(overrides: Partial<Record<keyof Env, string>> = {}): Env
     REDIS_URL: 'redis://localhost:6379/1',
     WEB_ORIGIN: 'http://localhost:3000',
     SUPABASE_URL: TEST_SUPABASE_URL,
+    NACRE_MASTER_KEY: TEST_MASTER_KEY_B64,
     ...overrides,
   });
 }
@@ -60,6 +64,8 @@ export async function signToken(opts: TokenOpts = {}): Promise<string> {
 export interface TestApp {
   app: FastifyInstance;
   db: Db;
+  redis: RedisClient;
+  catalog: CatalogCache;
   logs: string[];
 }
 
@@ -68,22 +74,27 @@ export async function buildTestApp(
 ): Promise<TestApp> {
   const env = testEnv(opts.envOverrides);
   const db = createDb(env.DATABASE_URL);
+  // Each test app gets its own Redis key namespace.
+  const redis = createRedis(env.REDIS_URL, `test:${randomUUID()}:`);
+  const catalog = catalogCache(db, 0);
   const logs: string[] = [];
   const deps: AppDeps = {
     env,
     db,
+    redis,
+    catalog,
     verifier: createJwtVerifier({ issuer: TEST_ISSUER, keys: testJwks }),
     mfa: createDbMfaLookup(db),
     ...(opts.captureLogs ? { logStream: { write: (m: string) => void logs.push(m) } } : {}),
   };
   const app = await buildApp(deps);
-  return { app, db, logs };
+  return { app, db, redis, catalog, logs };
 }
 
 export async function resetDb(db: Db): Promise<void> {
   assertTestDatabase(TEST_DATABASE_URL);
   await db.$executeRawUnsafe(
-    'TRUNCATE TABLE audit_logs, api_keys, accounts, users, auth.mfa_factors RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE audit_logs, api_keys, accounts, users, provider_models, model_aliases, models, providers, auth.mfa_factors RESTART IDENTITY CASCADE',
   );
 }
 

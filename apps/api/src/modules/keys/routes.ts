@@ -5,6 +5,8 @@ import { authOf, type AuthGuards } from '../../auth/plugin.js';
 import { generateApiKey } from '../../lib/api-keys.js';
 import { audit } from '../../lib/audit.js';
 import type { Db } from '../../lib/db.js';
+import type { RedisClient } from '../../lib/redis.js';
+import { invalidateApiKeyCache } from '../inference/api-key-auth.js';
 import { AppError } from '../../lib/errors.js';
 
 export const MAX_ACTIVE_KEYS = 25;
@@ -23,7 +25,10 @@ const publicKeyFields = {
   createdAt: true,
 } as const;
 
-export function keysRoutes(app: FastifyInstance, deps: { db: Db; guards: AuthGuards }) {
+export function keysRoutes(
+  app: FastifyInstance,
+  deps: { db: Db; redis: RedisClient; guards: AuthGuards },
+) {
   const preHandler = [deps.guards.requireUser, deps.guards.requireMfa];
 
   app.get('/api/keys', { preHandler }, async (req) => {
@@ -99,6 +104,8 @@ export function keysRoutes(app: FastifyInstance, deps: { db: Db; guards: AuthGua
         data: { revokedAt: new Date() },
         select: publicKeyFields,
       });
+      // Revoked keys must stop working immediately, not when the auth cache expires.
+      await invalidateApiKeyCache(deps.redis, existing.hash);
       await audit(tx, req, {
         action: 'api_key.revoke',
         accountId: account.id,

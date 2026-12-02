@@ -13,7 +13,10 @@
     "REDIS_URL",
     "WEB_ORIGIN",
     "SUPABASE_URL",
-    "SEED_ADMIN_EMAILS"
+    "SEED_ADMIN_EMAILS",
+    "NACRE_MASTER_KEY",
+    "RATE_LIMIT_RPM_PER_KEY",
+    "RATE_LIMIT_RPM_PER_ACCOUNT"
   ],
   "tasks": {
     "build": {

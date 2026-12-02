@@ -17,6 +17,16 @@ export const envSchema = z.object({
   SUPABASE_URL: z.url({ protocol: /^https?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   WEB_ORIGIN: z.url(),
+  /**
+   * Base64-encoded 32-byte master key for envelope encryption of provider keys.
+   * Generate with: openssl rand -base64 32. Keep in a secrets manager / KMS.
+   */
+  NACRE_MASTER_KEY: z
+    .string()
+    .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be base64 of exactly 32 bytes'),
+  /** Requests per minute allowed per API key and per account (token bucket). */
+  RATE_LIMIT_RPM_PER_KEY: z.coerce.number().int().positive().default(600),
+  RATE_LIMIT_RPM_PER_ACCOUNT: z.coerce.number().int().positive().default(1200),
 });
 
 export type Env = z.infer<typeof envSchema>;
