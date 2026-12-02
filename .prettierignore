@@ -1,0 +1,11 @@
+pnpm-lock.yaml
+dist
+.next
+coverage
+.turbo
+next-env.d.ts
+
+# Hand-written docs: keep the authors' formatting
+CLAUDE.md
+README.md
+docs/
