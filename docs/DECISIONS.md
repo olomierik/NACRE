@@ -115,6 +115,59 @@ Format: date — decision — why — source (if any).
   allowing openrouter.ai, docs.together.ai, www.together.ai, developers.openai.com and
   platform.openai.com for verification.
 
+## Native adapters (M3b)
+
+- **2026-12-02 — Claude adapter uses the official `@anthropic-ai/sdk` 1.16.0** (sends
+  `anthropic-version: 2026-10-21`, `maxRetries: 0` — the gateway owns retries/fallback,
+  per-call `baseURL`/key/`fetch`/abort signal). Built from the current docs on
+  platform.claude.com (Create Message, streaming, structured outputs, tool use, vision,
+  migration-2026-10-21); fixtures copy the documented SSE transcripts verbatim.
+- **2026-12-02 — Claude: `temperature`/`top_p` are dropped, not rejected.** API version
+  2026-10-21 returns 400 for sampling params on every model; OpenAI clients send them
+  routinely, so returning 400 would break drop-in compatibility. Also dropped:
+  penalties, `logit_bias`, `logprobs`, `seed` (no equivalent).
+  Source: https://platform.claude.com/docs/en/api/migration-2026-10-21
+- **2026-12-02 — Claude mapping choices:** all system/developer messages join the top-level
+  `system`; consecutive tool results share one `user` message (keeps parallel tool use
+  working); `json_object` → a JSON-only system instruction (Claude structured outputs need a
+  schema with `additionalProperties: false`), `json_schema` → `output_config.format`;
+  `reasoning_effort` → `output_config.effort` (none/minimal → low); `tool_choice: required`
+  / a named function → `any` / `tool` (passed through even though newer models 400 on forced
+  tool use — the upstream message is returned rather than silently weakening the request);
+  `max_tokens` default 16K non-stream / 64K stream, capped at the model's limit; thinking
+  blocks are not exposed; `refusal` → `finish_reason: content_filter`; prompt tokens =
+  input + cache writes + cache reads.
+- **2026-12-02 — Gemini adapter calls the REST API directly** (`generateContent`,
+  `streamGenerateContent?alt=sse`, `x-goog-api-key` header) rather than Google's SDK:
+  reuses our tested SSE/timeout code and keeps exact control of thought signatures and error
+  bodies. Built from the current API reference, now hosted on aistudio.google.com (ai.google.dev
+  redirects there); `generateContent` is still the documented core API (Google's guides also
+  promote a newer "Interactions API").
+- **2026-12-02 — Gemini thought signatures ride in the OpenAI tool-call id**
+  (`call_g1_<base64url{name,id,signature}>`): Gemini rejects multi-turn function calling
+  without them (`MISSING_THOUGHT_SIGNATURE`), and OpenAI clients echo only the id. Tool
+  results also need the function name, which the id carries.
+- **2026-12-02 — Gemini mapping choices:** remote `https` image URLs are rejected (Gemini
+  takes inline data or uploaded files; fetching URLs server-side would be an SSRF vector);
+  thought parts are not exposed; completion tokens include `thoughtsTokenCount` (billed as
+  output), prompt tokens include `toolUsePromptTokenCount`; safety/recitation/blocklist finish
+  reasons and blocked prompts → `content_filter`; a stream that closes without a finish
+  reason is treated as truncated (Gemini SSE has no `[DONE]`).
+- **2026-12-02 — Truncated streams are errors in every adapter** (OpenAI-compatible without
+  `[DONE]`, Claude without `message_stop`, Gemini without a finish reason), so a cut-off
+  answer is never reported as complete.
+- **2026-12-02 — Catalogue additions:** direct `anthropic` (https://api.anthropic.com) and
+  `google` (https://generativelanguage.googleapis.com/v1beta) providers; Claude Sonnet 5.5
+  direct at $2/$10 (platform.claude.com pricing); `google/gemini-3.8-flash` direct +
+  OpenRouter. **Google raises Gemini 3.8 Flash from $0.75/$3.75 to $1.50/$7.50 on
+  2027-01-01; the seed uses the 2027 cost** so we never sell below cost. `google/gemini-3.5-flash`
+  is no longer listed in Google's model docs; it stays OpenRouter-only.
+- **2026-12-02 — Network:** ai.google.dev and aistudio.google.com added to the NACRE
+  environment for reading Google's docs.
+- **For M4 (billing):** Claude cache writes cost 1.25x (5 min) / 2x (1 h) and cache reads
+  0.05–0.1x of input; usage currently folds them into `prompt_tokens`. M4 must price
+  cache tokens separately.
+
 ## VERIFY status
 
 - **ARCH VERIFY 3 (Pearl-subsidised models on Together) — partially resolved, still open.**
@@ -130,7 +183,8 @@ Format: date — decision — why — source (if any).
   Llama 3.3 70B page. → **Not seeded.** Founder: ask Together how to access the Pearl
   endpoint (dedicated endpoint? model string?) and on what terms.
 - ARCH VERIFY 3b (resale terms): founder decision; all providers default to resale off.
-- ARCH VERIFY 3c (Anthropic/Gemini formats): M3b.
+- ARCH VERIFY 3c (Anthropic/Gemini formats): **resolved in M3b** from the current official
+  docs (sources above).
 
 ## Verified Pearl facts
 

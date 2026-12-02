@@ -39,6 +39,15 @@ export function fromHttpStatus(status: number, body: unknown): CanonicalError {
       retryable: false,
     });
   }
+  if (status === 413) {
+    return err({
+      status: 400,
+      type: 'invalid_request_error',
+      message: 'The request is too large for the upstream provider.',
+      code: 'request_too_large',
+      retryable: false,
+    });
+  }
   if (status === 401 || status === 403) {
     // Our credential problem, not the caller's; never echo the upstream message (it can
     // contain parts of the key). Another provider may still work.

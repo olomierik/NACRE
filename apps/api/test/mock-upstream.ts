@@ -14,9 +14,19 @@ interface Msg {
   content?: unknown;
 }
 
+const USAGE = { input: 11, output: 5 };
+
+function lastUserText(texts: string[]): string {
+  return texts.at(-1) ?? 'image';
+}
+
 /**
- * A local OpenAI-compatible upstream for tests: /<provider>/v1/chat/completions.
- * Behaviour per provider is switchable at runtime via `mode`.
+ * Local upstreams for tests, one per wire format, keyed by a provider path segment:
+ *   OpenAI-compatible: POST /<provider>/v1/chat/completions
+ *   Claude Messages:   POST /<provider>/v1/messages
+ *   Gemini:            POST /<provider>/v1beta/models/<model>:(stream)generateContent
+ * All return the same echo text, tool call and usage, so one SDK test suite can run
+ * against every adapter. Behaviour per provider is switchable at runtime via `mode`.
  */
 export async function startMockUpstream() {
   const app = Fastify({ forceCloseConnections: true });
@@ -131,6 +141,231 @@ export async function startMockUpstream() {
         send({ ...base, object: 'chat.completion.chunk', choices: [], usage });
       }
       send('[DONE]');
+      res.end();
+      return reply;
+    },
+  );
+
+  // ---- Claude Messages API ------------------------------------------------------------
+  app.post<{ Params: { provider: string } }>('/:provider/v1/messages', async (req, reply) => {
+    const provider = req.params.provider;
+    const body = req.body as Record<string, unknown>;
+    calls.push({
+      provider,
+      authorization: req.headers.authorization ?? (req.headers['x-api-key'] as string | undefined),
+      body,
+    });
+    const m = mode.get(provider) ?? 'ok';
+    const err = (status: number, type: string, message: string) =>
+      reply.code(status).send({ type: 'error', error: { type, message } });
+    if (m === 'fail-500') return err(500, 'api_error', 'upstream exploded');
+    if (m === 'auth-401')
+      return err(401, 'authentication_error', 'invalid x-api-key sk-ant-SECRET-123456');
+    if (m === 'bad-400') return err(400, 'invalid_request_error', 'max_tokens: must be positive');
+    if (m === 'hang') return new Promise(() => undefined);
+
+    const messages = (body.messages ?? []) as { role: string; content: unknown }[];
+    const texts = messages
+      .filter((x) => x.role === 'user')
+      .flatMap((x) =>
+        typeof x.content === 'string'
+          ? [x.content]
+          : (x.content as { type: string; text?: string }[])
+              .filter((b) => b.type === 'text')
+              .map((b) => b.text ?? ''),
+      );
+    const text = lastUserText(texts);
+    const wantsTools = Array.isArray(body.tools) && body.tools.length > 0;
+    const wantsJson =
+      body.output_config !== undefined ||
+      (typeof body.system === 'string' && body.system.includes('JSON object'));
+    const content = wantsJson
+      ? JSON.stringify({ echo: text, provider })
+      : `echo(${provider}): ${text}`;
+    const usage = {
+      input_tokens: USAGE.input,
+      output_tokens: USAGE.output,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+    };
+    const msgBase = {
+      id: 'msg_upstream',
+      type: 'message',
+      role: 'assistant',
+      model: String(body.model),
+      stop_sequence: null,
+    };
+
+    if (body.stream !== true) {
+      return {
+        ...msgBase,
+        content: wantsTools
+          ? [{ type: 'tool_use', id: 'toolu_1', name: 'get_weather', input: { city: 'Paris' } }]
+          : [
+              { type: 'thinking', thinking: '', signature: 'sig' },
+              { type: 'text', text: content },
+            ],
+        stop_reason: wantsTools ? 'tool_use' : 'end_turn',
+        usage,
+      };
+    }
+    reply.hijack();
+    const res = reply.raw;
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const ev = (event: string, data: unknown) =>
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    ev('message_start', {
+      type: 'message_start',
+      message: {
+        ...msgBase,
+        content: [],
+        stop_reason: null,
+        usage: { input_tokens: USAGE.input, output_tokens: 1 },
+      },
+    });
+    ev('ping', { type: 'ping' });
+    if (wantsTools) {
+      ev('content_block_start', {
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'tool_use', id: 'toolu_1', name: 'get_weather', input: {} },
+      });
+      ev('content_block_delta', {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'input_json_delta', partial_json: '{"city":' },
+      });
+      ev('content_block_delta', {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'input_json_delta', partial_json: '"Paris"}' },
+      });
+    } else {
+      ev('content_block_start', {
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'text', text: '' },
+      });
+      ev('content_block_delta', {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'text_delta', text: content.slice(0, 6) },
+      });
+      if (m === 'midstream-error') {
+        ev('error', { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } });
+        res.end();
+        return reply;
+      }
+      ev('content_block_delta', {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'text_delta', text: content.slice(6) },
+      });
+    }
+    ev('content_block_stop', { type: 'content_block_stop', index: 0 });
+    ev('message_delta', {
+      type: 'message_delta',
+      delta: { stop_reason: wantsTools ? 'tool_use' : 'end_turn', stop_sequence: null },
+      usage: { output_tokens: USAGE.output },
+    });
+    ev('message_stop', { type: 'message_stop' });
+    res.end();
+    return reply;
+  });
+
+  // ---- Gemini API ----------------------------------------------------------------------
+  app.post<{ Params: { provider: string; '*': string } }>(
+    '/:provider/v1beta/models/*',
+    async (req, reply) => {
+      const provider = req.params.provider;
+      const [model, method] = req.params['*'].split(':');
+      const body = req.body as Record<string, unknown>;
+      calls.push({
+        provider,
+        authorization: req.headers['x-goog-api-key'] as string | undefined,
+        body: { ...body, model },
+      });
+      const m = mode.get(provider) ?? 'ok';
+      const err = (code: number, status: string, message: string) =>
+        reply.code(code).send({ error: { code, message, status } });
+      if (m === 'fail-500') return err(500, 'INTERNAL', 'upstream exploded');
+      if (m === 'auth-401')
+        return err(
+          403,
+          'PERMISSION_DENIED',
+          'API key AIzaSECRET123456789012345678901 was reported as leaked',
+        );
+      if (m === 'bad-400')
+        return err(400, 'INVALID_ARGUMENT', 'Invalid value at generation_config.temperature');
+      if (m === 'hang') return new Promise(() => undefined);
+
+      const contents = (body.contents ?? []) as { role: string; parts: { text?: string }[] }[];
+      const texts = contents
+        .filter((c) => c.role === 'user')
+        .flatMap((c) => c.parts.filter((p) => typeof p.text === 'string').map((p) => p.text ?? ''));
+      const text = lastUserText(texts);
+      const wantsTools = Array.isArray(body.tools) && body.tools.length > 0;
+      const wantsJson =
+        (body.generationConfig as { responseMimeType?: string } | undefined)?.responseMimeType ===
+        'application/json';
+      const content = wantsJson
+        ? JSON.stringify({ echo: text, provider })
+        : `echo(${provider}): ${text}`;
+      const usageMetadata = {
+        promptTokenCount: USAGE.input,
+        candidatesTokenCount: USAGE.output,
+        totalTokenCount: USAGE.input + USAGE.output,
+      };
+      const meta = { modelVersion: model, responseId: 'resp_upstream' };
+      const fnPart = {
+        functionCall: { name: 'get_weather', args: { city: 'Paris' } },
+        thoughtSignature: 'c2lnLW1vY2s=',
+      };
+
+      if (method === 'generateContent') {
+        return {
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: wantsTools ? [fnPart] : [{ text: 'hmm', thought: true }, { text: content }],
+              },
+              finishReason: 'STOP',
+              index: 0,
+            },
+          ],
+          usageMetadata,
+          ...meta,
+        };
+      }
+      reply.hijack();
+      const res = reply.raw;
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const send = (data: unknown) => res.write(`data: ${JSON.stringify(data)}\n\n`);
+      const cand = (parts: unknown[], finishReason?: string) => ({
+        candidates: [
+          {
+            content: { role: 'model', parts },
+            index: 0,
+            ...(finishReason ? { finishReason } : {}),
+          },
+        ],
+        ...meta,
+      });
+      if (wantsTools) {
+        send(cand([fnPart]));
+        send({ ...cand([{ text: '' }], 'STOP'), usageMetadata });
+      } else {
+        send(cand([{ text: content.slice(0, 6) }]));
+        if (m === 'midstream-error') {
+          send({
+            error: { code: 503, message: 'The model is overloaded.', status: 'UNAVAILABLE' },
+          });
+          res.end();
+          return reply;
+        }
+        send({ ...cand([{ text: content.slice(6) }], 'STOP'), usageMetadata });
+      }
       res.end();
       return reply;
     },

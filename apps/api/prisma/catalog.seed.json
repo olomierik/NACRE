@@ -21,6 +21,22 @@
     {
       "for": "Pearl-subsidised model (NOT seeded: not on Together serverless, no API model string published)",
       "url": "https://www.together.ai/models/gemma-4-31b-it-pearl"
+    },
+    {
+      "for": "Anthropic direct price (Claude Sonnet 5.5 $2/$10) and model id",
+      "url": "https://platform.claude.com/docs/en/about-claude/pricing.md"
+    },
+    {
+      "for": "Anthropic base URL (SDK default)",
+      "url": "@anthropic-ai/sdk 1.16.0, client.js (default baseURL https://api.anthropic.com)"
+    },
+    {
+      "for": "Gemini 3.8 Flash direct price and model id",
+      "url": "https://aistudio.google.com/docs/pricing.md.txt"
+    },
+    {
+      "for": "Gemini API base URL",
+      "url": "https://aistudio.google.com/api-reference/generate-content/generate-content.md.txt"
     }
   ],
   "providers": [
@@ -41,6 +57,18 @@
       "name": "OpenAI",
       "adapter": "openai_compat",
       "baseUrl": "https://api.openai.com/v1"
+    },
+    {
+      "slug": "anthropic",
+      "name": "Anthropic",
+      "adapter": "anthropic",
+      "baseUrl": "https://api.anthropic.com"
+    },
+    {
+      "slug": "google",
+      "name": "Google Gemini API",
+      "adapter": "gemini",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta"
     }
   ],
   "models": [
@@ -168,6 +196,12 @@
       "maxOutputTokens": 128000,
       "routes": [
         {
+          "provider": "anthropic",
+          "upstreamModelName": "claude-sonnet-5-5",
+          "costInUsdPer1M": "2",
+          "costOutUsdPer1M": "10"
+        },
+        {
           "provider": "openrouter",
           "upstreamModelName": "anthropic/claude-sonnet-5.5",
           "costInUsdPer1M": "2",
@@ -194,6 +228,33 @@
           "costOutUsdPer1M": "9"
         }
       ]
+    },
+    {
+      "slug": "google/gemini-3.8-flash",
+      "displayName": "Gemini 3.8 Flash",
+      "vendor": "Google",
+      "family": "gemini-3.8",
+      "markupPercent": 5,
+      "contextLength": 1048576,
+      "maxOutputTokens": 65536,
+      "supportsTools": true,
+      "supportsVision": true,
+      "supportsJsonMode": true,
+      "note": "Google's direct price is $0.75/$3.75 through 2026-12-31 and $1.50/$7.50 from 2027-01-01; the seed uses the 2027 cost so the sell price never drops below cost at launch.",
+      "routes": [
+        {
+          "provider": "google",
+          "upstreamModelName": "gemini-3.8-flash",
+          "costInUsdPer1M": "1.5",
+          "costOutUsdPer1M": "7.5"
+        },
+        {
+          "provider": "openrouter",
+          "upstreamModelName": "google/gemini-3.8-flash",
+          "costInUsdPer1M": "0.825",
+          "costOutUsdPer1M": "4.125"
+        }
+      ]
     }
   ],
   "aliases": [
@@ -213,7 +274,12 @@
     {
       "alias": "auto-fast",
       "description": "Lowest time-to-first-token among capable models.",
-      "models": ["qwen/qwen3.8-flash", "openai/gpt-5.4-mini", "google/gemini-3.5-flash"],
+      "models": [
+        "qwen/qwen3.8-flash",
+        "openai/gpt-5.4-mini",
+        "google/gemini-3.5-flash",
+        "google/gemini-3.8-flash"
+      ],
       "policy": {
         "weights": {
           "price": 0.1,

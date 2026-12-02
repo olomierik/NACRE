@@ -309,6 +309,12 @@ describe('openai_compat — streaming', () => {
     ).toMatchObject({ status: 429 });
   });
 
+  it('treats a stream that closes without [DONE] as truncated', async () => {
+    const cut = fixture('stream.sse').replace('data: [DONE]', '');
+    const it = await adapter.chatStream(req, ctx(fakeFetch(() => sse(streamOf(cut)))));
+    expect(await failure(collect(it))).toMatchObject({ code: 'upstream_bad_response' });
+  });
+
   it('rejects a response without a body', async () => {
     const e = await failure(adapter.chatStream(req, ctx(fakeFetch(() => new Response(null)))));
     expect(e.code).toBe('upstream_bad_response');
@@ -402,6 +408,6 @@ describe('openai_compat — models and helpers', () => {
 
   it('exposes adapters by kind', () => {
     expect(getAdapter('openai_compat')).toBe(adapter);
-    expect(getAdapter('anthropic')).toBeNull();
+    expect(getAdapter('anthropic')?.kind).toBe('anthropic');
   });
 });

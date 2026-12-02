@@ -137,7 +137,11 @@ export const openAICompatAdapter: ProviderAdapter = {
           } catch (e) {
             throw new UpstreamError(mapUnknownError(call.translate(e)), { cause: e });
           }
-          if (next.done || next.value.data === '[DONE]') {
+          if (next.done) {
+            // Closed without [DONE]: the stream was cut off, not finished.
+            throw badResponse('stream ended before [DONE]');
+          }
+          if (next.value.data === '[DONE]') {
             finished = true;
             return;
           }

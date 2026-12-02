@@ -12,15 +12,28 @@ export const PLATFORM_KEYS = { a: 'sk-plat-A-SECRET-aaaaaa', b: 'sk-plat-B-SECRE
  * - test/byok-only: only provider c, which has resale disabled
  * - auto-test alias → [test/text-only, test/echo]
  */
-export async function seedTestCatalog(db: Db, upstreamUrl: string) {
+export type TestAdapter = 'openai_compat' | 'anthropic' | 'gemini';
+
+/** Base URL for a mock provider in each wire format (the adapters append their paths). */
+export function mockBaseUrl(upstreamUrl: string, slug: string, adapter: TestAdapter): string {
+  if (adapter === 'anthropic') return `${upstreamUrl}/${slug}`;
+  if (adapter === 'gemini') return `${upstreamUrl}/${slug}/v1beta`;
+  return `${upstreamUrl}/${slug}/v1`;
+}
+
+export async function seedTestCatalog(
+  db: Db,
+  upstreamUrl: string,
+  adapter: TestAdapter = 'openai_compat',
+) {
   const master = Buffer.from(TEST_MASTER_KEY_B64, 'base64');
   const mkProvider = async (slug: string, opts: { key?: string; resale: boolean }) => {
     const p = await db.provider.create({
       data: {
         slug,
         name: slug.toUpperCase(),
-        adapter: 'openai_compat',
-        baseUrl: `${upstreamUrl}/${slug}/v1`,
+        adapter,
+        baseUrl: mockBaseUrl(upstreamUrl, slug, adapter),
         resaleAllowed: opts.resale,
         firstTokenTimeoutMs: 300,
         unsupportedParams: slug === 'b' ? ['seed'] : [],

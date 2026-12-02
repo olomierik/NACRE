@@ -14,6 +14,8 @@ export interface UpstreamCtx {
   apiKey: string;
   upstreamModelName: string;
   extraHeaders?: Record<string, string>;
+  /** The model's output-token ceiling; native adapters need a max_tokens default. */
+  maxOutputTokens?: number;
   /** Request params to drop before forwarding (provider doesn't accept them). */
   unsupportedParams?: string[];
   /** Max wait for response headers and, when streaming, the first chunk. */

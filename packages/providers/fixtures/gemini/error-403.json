@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": 403,
+    "message": "Your API key AIzaSyA1B2C3D4E5F6G7H8I9J0KLMNOPQRS was reported as leaked.",
+    "status": "PERMISSION_DENIED"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "role": "model",
+        "parts": [
+          {
+            "functionCall": { "name": "get_weather", "args": { "city": "Paris" } },
+            "thoughtSignature": "c2lnLWNhbGwtMQ=="
+          },
+          { "functionCall": { "name": "get_time", "args": {} } }
+        ]
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 40,
+    "candidatesTokenCount": 18,
+    "toolUsePromptTokenCount": 5,
+    "totalTokenCount": 63
+  },
+  "modelVersion": "gemini-test-flash",
+  "responseId": "resp_gem_456"
+}

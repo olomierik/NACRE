@@ -225,6 +225,7 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
           baseUrl: info.baseUrl,
           apiKey: '', // resolved just before the call
           upstreamModelName: candidate.route.upstreamModelName,
+          maxOutputTokens: candidate.model.maxOutputTokens,
           extraHeaders: info.extraHeaders,
           unsupportedParams: info.unsupportedParams,
           firstTokenTimeoutMs: info.firstTokenTimeoutMs,

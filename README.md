@@ -51,6 +51,13 @@ Manual live check against a running API (spends a few tokens):
 NACRE_API_KEY=nk_live_… pnpm --filter @nacre/api live-smoke auto-cheap
 ```
 
+Manual live check of a single adapter with a real provider key (spends a few tokens):
+
+```bash
+ANTHROPIC_API_KEY=… pnpm --filter @nacre/providers live-smoke anthropic <model>
+GEMINI_API_KEY=… pnpm --filter @nacre/providers live-smoke gemini <model>
+```
+
 Integration tests need a Postgres database whose name ends in `_test`
 (default `postgresql://nacre:nacre@localhost:5432/nacre_test`, override with
 `TEST_DATABASE_URL`).
@@ -62,6 +69,6 @@ apps/api         Fastify API (inference gateway, dashboard API, wallet chain API
 apps/web         Next.js dashboard
 packages/shared  Shared Zod schemas and types (canonical OpenAI chat format)
 packages/router  Provider selection, scoring, circuit breaker (pure, 100% covered)
-packages/providers  Upstream adapters (openai_compat now; anthropic, gemini in M3b)
+packages/providers  Upstream adapters: openai_compat, anthropic (Claude), gemini
 docs/            Product, architecture, wallet, build plan, design, setup, decisions
 ```
