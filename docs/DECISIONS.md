@@ -335,10 +335,95 @@ Format: date — decision — why — source (if any).
   older `pearl-llama-3-3-70b-instruct-turbo` URL now redirects to the generic (dedicated-only)
   Llama 3.3 70B page. → **Not seeded.** Founder: ask Together how to access the Pearl
   endpoint (dedicated endpoint? model string?) and on what terms.
+- **ARCH VERIFY 1, 2, 4 and WALLET VERIFY 1–6 — resolved 2026-12-02** from the official
+  Pearl source; see "Verified Pearl facts" below.
 - ARCH VERIFY 3b (resale terms): founder decision; all providers default to resale off.
 - ARCH VERIFY 3c (Anthropic/Gemini formats): **resolved in M3b** from the current official
   docs (sources above).
 
 ## Verified Pearl facts
 
-_None yet. Each entry must cite the file/URL in the official Pearl repo or docs._
+All from the official repository [pearl-research-labs/pearl](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08) at commit
+`88b0d21d078979265b869a3397c9ece76defcb08` (2026-12-02), read directly from the source. Links
+point at that commit.
+
+**Software.** `pearld` (full node, a btcd fork, Go), `prlctl` (RPC client), **Oyster**
+(HD wallet daemon, a btcwallet fork), the official desktop wallet (Electron app that runs
+Oyster underneath), an SPV client (neutrino fork), and the vLLM miner
+([README.md](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/README.md)). Building the node needs Rust (ZK-PoW verifier, cgo) and Go 1.26
+with build tags `xmss,zkpow` ([node/Dockerfile](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/node/Dockerfile),
+[Taskfile.yml](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/Taskfile.yml)).
+
+**Networks** ([node/chaincfg/params.go](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/node/chaincfg/params.go),
+[node/params.go](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/node/params.go)):
+
+| Network | Bech32 HRP | P2P port | RPC port | BIP-44 coin type |
+| --- | --- | --- | --- | --- |
+| mainnet | `prl` | 44108 | 44107 | 808276 (`HDCoinTypePearl`) |
+| testnet | `tprl` | 44110 | 44109 | 1 |
+| testnet2 | `tprl` | 44112 | 44111 | 1 |
+| regtest | `rprl` | 18444 | 18334 | 1 |
+
+Regtest supports CPU block generation (`GenerateSupported: true`; `generate` RPC needs
+`--miningaddr`).
+
+**WALLET VERIFY 1 — signatures: secp256k1 Schnorr (BIP-340), Taproot key path.** Standard
+BIP-340/341 tagged hashes (`BIP0340/*`, `TapSighash`, `TapLeaf`, `TapBranch`, `TapTweak`)
+([chainhash/hash.go](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/node/chaincfg/chainhash/hash.go)); the Taproot sighash follows the
+BIP-341 layout with no extra fields ([txscript/sighash.go](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/node/txscript/sighash.go)).
+**XMSS** (post-quantum, stateful, max 32 signatures per key, 2340-byte signatures) exists
+only as an *additional* tapscript opcode `OP_CHECKXMSSSIG` (0xde) for an optional
+post-quantum spend path ([xmss/README.md](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/xmss/README.md),
+[txscript/opcode.go](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/node/txscript/opcode.go)). The wallet code does not use XMSS. →
+**The wallet plan in WALLET.md holds** (`@noble/curves` Schnorr + `@scure/*`); no re-plan
+needed.
+
+**WALLET VERIFY 2 — addresses: bech32m, witness v1+ only.** Only **Taproot** (witness v1,
+`prl1p…`) and **P2MR** (witness v2, BIP-360 pay-to-merkle-root, post-quantum) addresses
+decode; witness v0 and legacy (base58) addresses are rejected
+([btcutil/address.go](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/node/btcutil/address.go)).
+
+**WALLET VERIFY 3 — derivation (official-wallet compatible).** 12-word **BIP-39** mnemonic
+(128-bit entropy), standard PBKDF2 seed with an **empty passphrase**; Oyster also accepts a
+hex seed on import ([wallet/walletsetup.go](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/wallet/walletsetup.go)). Standard **BIP-32**
+(`HMAC-SHA512("Bitcoin seed")`, [hdkeychain/extendedkey.go](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/node/btcutil/hdkeychain/extendedkey.go)).
+The only key scope is **BIP-86**: `m/86'/808276'/0'/{0,1}/i` on mainnet (coin type 1 on
+test networks), Taproot key-path addresses for both receive and change
+([waddrmgr/scoped_manager.go](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/wallet/waddrmgr/scoped_manager.go)). Extended-key version
+bytes: mainnet `0x04b2430c`/`0x04b24746` (zprv/zpub prefixes), testnet/regtest
+`0x045f18bc`/`0x045f1cf6` (vprv/vpub).
+
+**WALLET VERIFY 4 — transaction format.** Bitcoin's: `MsgTx{Version, TxIn, TxOut, LockTime}`,
+segwit marker `0x00`, default tx version 1 ([wire/msgtx.go](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/node/wire/msgtx.go)).
+
+**WALLET VERIFY 5 — units and relay policy.** **1 PRL = 10^8 grains** (`GrainPerPearl`,
+[btcutil/const.go](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/node/btcutil/const.go)); `MaxGrain` = 21e9 PRL (an amount sanity bound,
+not the supply schedule). Default min relay fee **1000 grains/kB**
+([mempool/policy.go](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/node/mempool/policy.go)). Dust: btcd's rule, an output is dust if
+`value × 1000 < 3 × (serializedSize + 41 + vsize(107-byte witness)) × relayFee`, which works
+out to **< 333 grains** for a Taproot or P2MR output at the default fee (derived from that
+code).
+
+**WALLET VERIFY 6 — network params:** see the table above.
+
+**ARCH VERIFY 1 — node RPC: btcd-compatible JSON-RPC.** Includes `getblock`,
+`getblockheader`, `getrawtransaction`, `sendrawtransaction`, `testmempoolaccept`,
+`estimatefee`, `gettxout`, `gettxspendingprevout`, `getcfilter`, `getblockchaininfo`,
+`searchrawtransactions` and `generate` (regtest) ([node/rpcserver.go](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/node/rpcserver.go)).
+
+**ARCH VERIFY 2 — indexer.** No Electrum-style server exists. The node offers `--txindex`
+and `--addrindex` (makes `searchrawtransactions` available, address history) plus BIP-158
+compact filters ([node/config.go](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/node/config.go)). → M7 builds a small indexer worker
+on top of those RPCs instead of running a separate indexer.
+
+**ARCH VERIFY 4 — miners serve OpenAI-compatible HTTP.** The vLLM miner's entry point runs
+`vllm serve` (vLLM's OpenAI-compatible server: `/v1/chat/completions`, `/v1/models`) on the
+port given, 8000 in the official examples, with model ids like
+`pearl-ai/Llama-3.1-8B-Instruct-pearl`; mining shares go to `pearl-gateway`
+([miner/vllm-miner/entrypoint.sh](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/miner/vllm-miner/entrypoint.sh),
+[miner/vllm-miner/README.md](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/miner/vllm-miner/README.md)).
+
+**Still open:** P2MR and XMSS spend paths are not needed to send or receive with the
+official wallet (it uses BIP-86 Taproot only). Nacre's wallet will receive on BIP-86 Taproot
+and must accept P2MR (`prl1z…`) addresses as destinations; spending from P2MR/XMSS is out of
+scope until Pearl's own wallet supports it.
