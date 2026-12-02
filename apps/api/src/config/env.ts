@@ -49,6 +49,11 @@ export const envSchema = z.object({
    * of api.stripe.com. Refused in production.
    */
   STRIPE_API_BASE: z.url().optional(),
+  /** Optional error reporting and tracing (read by src/observability/instrument.ts). */
+  SENTRY_DSN: z.url().optional(),
+  SENTRY_ENVIRONMENT: z.string().optional(),
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.url().optional(),
+  OTEL_SERVICE_NAME: z.string().optional(),
   /** Allowed custom top-up range, in US cents. */
   TOPUP_MIN_CENTS: z.coerce.number().int().positive().default(500),
   TOPUP_MAX_CENTS: z.coerce.number().int().positive().default(100_000),

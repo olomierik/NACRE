@@ -53,9 +53,11 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     );
   }
 
+  const isAdmin = me.data.user.role === 'admin';
+
   return (
     <div className="flex h-dvh">
-      <Sidebar email={me.data.user.email} className="hidden md:flex" />
+      <Sidebar email={me.data.user.email} isAdmin={isAdmin} className="hidden md:flex" />
       {navOpen && (
         <div
           className="fixed inset-0 z-50 flex md:hidden"
@@ -65,6 +67,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
         >
           <Sidebar
             email={me.data.user.email}
+            isAdmin={isAdmin}
             className="bg-background"
             onNavigate={() => {
               setNavOpen(false);

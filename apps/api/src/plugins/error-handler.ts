@@ -3,6 +3,7 @@ import type { FastifyError, FastifyInstance } from 'fastify';
 import fp from 'fastify-plugin';
 import { ZodError } from 'zod';
 import { AppError, errorTypeForStatus } from '../lib/errors.js';
+import { reportError } from '../observability/report.js';
 
 function isFastifyError(e: unknown): e is FastifyError {
   return e instanceof Error && 'code' in e && typeof (e as { code: unknown }).code === 'string';
@@ -15,7 +16,10 @@ function isFastifyError(e: unknown): e is FastifyError {
 export const errorHandlerPlugin = fp((app: FastifyInstance) => {
   app.setErrorHandler((err: unknown, req, reply) => {
     if (err instanceof AppError) {
-      if (err.statusCode >= 500) req.log.error({ err }, 'request failed');
+      if (err.statusCode >= 500) {
+        req.log.error({ err }, 'request failed');
+        reportError(err.cause ?? err, req.id);
+      }
       return reply
         .status(err.statusCode)
         .send(apiErrorBody(err.type, err.message, { param: err.param, code: err.code }));
@@ -41,6 +45,7 @@ export const errorHandlerPlugin = fp((app: FastifyInstance) => {
     }
 
     req.log.error({ err }, 'unhandled error');
+    reportError(err, req.id);
     return reply.status(500).send(apiErrorBody('api_error', 'Internal server error'));
   });
 

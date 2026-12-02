@@ -5,12 +5,17 @@ import {
   BookOpenIcon,
   BoxesIcon,
   CreditCardIcon,
+  GaugeIcon,
   KeyRoundIcon,
   LayoutDashboardIcon,
   LogOutIcon,
   MessageSquareCodeIcon,
   PlugZapIcon,
+  ScrollTextIcon,
+  ServerIcon,
   ShieldIcon,
+  TagIcon,
+  UsersIcon,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -48,12 +53,26 @@ const NAV: { title?: string; items: NavItem[] }[] = [
   },
 ];
 
+const ADMIN_NAV: { title?: string; items: NavItem[] } = {
+  title: 'Admin',
+  items: [
+    { href: '/dashboard/admin', label: 'Console', icon: <GaugeIcon /> },
+    { href: '/dashboard/admin/providers', label: 'Providers', icon: <ServerIcon /> },
+    { href: '/dashboard/admin/models', label: 'Models & prices', icon: <TagIcon /> },
+    { href: '/dashboard/admin/accounts', label: 'Accounts', icon: <UsersIcon /> },
+    { href: '/dashboard/admin/audit', label: 'Audit log', icon: <ScrollTextIcon /> },
+  ],
+};
+
 export function Sidebar({
   email,
+  isAdmin = false,
   className,
   onNavigate,
 }: {
   email: string | undefined;
+  /** Shows the admin section (the API enforces access; this only hides the links). */
+  isAdmin?: boolean;
   className?: string;
   /** Called when a link is followed (the mobile drawer closes itself). */
   onNavigate?: () => void;
@@ -83,7 +102,7 @@ export function Sidebar({
         <Logo />
       </Link>
       <nav aria-label="Dashboard" className="flex-1 space-y-6">
-        {NAV.map((group, gi) => (
+        {(isAdmin ? [...NAV, ADMIN_NAV] : NAV).map((group, gi) => (
           <div key={gi}>
             {group.title && (
               <p className="mb-2 px-3 text-[11px] font-medium tracking-widest text-muted-foreground/70 uppercase">
@@ -92,7 +111,11 @@ export function Sidebar({
             )}
             <ul className="space-y-0.5">
               {group.items.map((item) => {
-                const active = pathname === item.href;
+                const active =
+                  pathname === item.href ||
+                  (item.href !== '/dashboard' &&
+                    item.href !== '/dashboard/admin' &&
+                    pathname.startsWith(`${item.href}/`));
                 const base =
                   'flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition [&_svg]:size-4';
                 return (

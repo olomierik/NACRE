@@ -16,6 +16,9 @@ import type { RedisClient } from './lib/redis.js';
 import { byokRoutes } from './modules/byok/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
 import { catalogCache, type CatalogCache } from './modules/inference/catalog.js';
+import { adminAccountRoutes } from './modules/admin/account-routes.js';
+import { adminCatalogRoutes } from './modules/admin/catalog-routes.js';
+import { adminGuard } from './modules/admin/guard.js';
 import { modelsRoutes } from './modules/models/routes.js';
 import { usageRoutes } from './modules/usage/routes.js';
 import { inferenceRoutes } from './modules/inference/routes.js';
@@ -106,6 +109,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         : null;
   billingRoutes(app, { env, db: deps.db, holds, guards, payments });
   modelsRoutes(app, { db: deps.db, guards, catalog });
+  const adminPre = [guards.requireUser, adminGuard(deps.db)];
+  adminCatalogRoutes(app, { env, db: deps.db, catalog, masterKey, preHandler: adminPre });
+  adminAccountRoutes(app, { db: deps.db, redis: deps.redis, holds, preHandler: adminPre });
   usageRoutes(app, { db: deps.db, guards });
   inferenceRoutes(app, {
     env,
