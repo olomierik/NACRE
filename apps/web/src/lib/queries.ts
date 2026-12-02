@@ -1,8 +1,16 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from './api';
-import type { ApiKeyDto, Me, ProviderDto, ProviderKeyDto, RoutingSettings } from './types';
+import type {
+  ApiKeyDto,
+  BillingSummary,
+  LedgerEntryDto,
+  Me,
+  ProviderDto,
+  ProviderKeyDto,
+  RoutingSettings,
+} from './types';
 
 export const queryKeys = {
   me: ['me'] as const,
@@ -10,6 +18,8 @@ export const queryKeys = {
   providers: ['providers'] as const,
   providerKeys: ['provider-keys'] as const,
   routing: ['routing-settings'] as const,
+  billing: ['billing-summary'] as const,
+  ledger: ['billing-ledger'] as const,
 };
 
 export function useMe() {
@@ -110,5 +120,51 @@ export function useUpdateRoutingSettings() {
     onSuccess: (r) => {
       qc.setQueryData(queryKeys.routing, r.data);
     },
+  });
+}
+
+export function useBillingSummary() {
+  return useQuery({
+    queryKey: queryKeys.billing,
+    queryFn: async () => (await apiFetch<{ data: BillingSummary }>('/api/billing/summary')).data,
+  });
+}
+
+export function useLedger() {
+  return useInfiniteQuery({
+    queryKey: queryKeys.ledger,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) =>
+      apiFetch<{ data: LedgerEntryDto[]; nextCursor: string | null }>(
+        `/api/billing/ledger${pageParam ? `?cursor=${encodeURIComponent(pageParam)}` : ''}`,
+      ),
+    getNextPageParam: (last) => last.nextCursor,
+  });
+}
+
+/** Each of these returns a Stripe-hosted URL; the caller redirects the browser to it. */
+export function useStartTopUp() {
+  return useMutation({
+    mutationFn: (amountCents: number) =>
+      apiFetch<{ url: string }>('/api/billing/checkout', {
+        method: 'POST',
+        body: JSON.stringify({ amountCents }),
+      }),
+  });
+}
+
+export function useStartSubscription() {
+  return useMutation({
+    mutationFn: (plan: 'pro' | 'team') =>
+      apiFetch<{ url: string }>('/api/billing/subscription', {
+        method: 'POST',
+        body: JSON.stringify({ plan }),
+      }),
+  });
+}
+
+export function useOpenBillingPortal() {
+  return useMutation({
+    mutationFn: () => apiFetch<{ url: string }>('/api/billing/portal', { method: 'POST' }),
   });
 }

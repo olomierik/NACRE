@@ -5,16 +5,19 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/dashboard/page-header';
 import { CodeWindow } from '@/components/marketing/code-window';
 import { quickstartSnippets } from '@/components/marketing/snippets';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { publicEnv } from '@/env';
-import { useApiKeys, useMe, useProviderKeys } from '@/lib/queries';
+import { formatMicros } from '@/lib/money';
+import { useApiKeys, useBillingSummary, useMe, useProviderKeys } from '@/lib/queries';
 
 export default function OverviewPage() {
   const me = useMe();
   const keys = useApiKeys();
   const providerKeys = useProviderKeys();
+  const billing = useBillingSummary();
+  const b = billing.data;
+  const hasCredits = b ? BigInt(b.balanceMicros) > 0n : false;
   const hasProviderKey = (providerKeys.data ?? []).some((k) => k.status === 'valid');
   const hasKey = (keys.data ?? []).some((k) => !k.revokedAt);
   const mfaOn = me.data?.mfa.enrolled ?? false;
@@ -32,7 +35,7 @@ export default function OverviewPage() {
       label: 'Optional: connect your own provider keys',
       href: '/dashboard/provider-keys',
     },
-    { done: false, label: 'Add credits', soon: true },
+    { done: hasCredits, label: 'Add credits', href: '/dashboard/billing' },
   ];
 
   return (
@@ -41,15 +44,39 @@ export default function OverviewPage() {
 
       <div className="grid gap-4 md:grid-cols-3">
         {[
-          ['Credit balance', 'Billing arrives soon'],
-          ['Spend · last 30 days', 'Usage analytics arrive soon'],
-          ['Requests · today', 'Usage analytics arrive soon'],
-        ].map(([label, note]) => (
-          <Card key={label}>
+          {
+            label: 'Credit balance',
+            value: b ? formatMicros(b.balanceMicros, { cents: true }) : '—',
+            note:
+              b && !hasCredits
+                ? 'Add credits to use Nacre’s provider keys'
+                : 'Prepaid, never expires',
+            href: '/dashboard/billing',
+          },
+          {
+            label: 'Spend · last 30 days',
+            value: b ? formatMicros(b.spend30dMicros) : '—',
+            note: b ? `${b.requests30d.toLocaleString()} requests` : '',
+          },
+          {
+            label: 'Requests · last 24 hours',
+            value: b ? b.requests24h.toLocaleString() : '—',
+            note: b ? `${formatMicros(b.spend24hMicros)} spent` : '',
+          },
+        ].map((c) => (
+          <Card key={c.label}>
             <CardContent>
-              <p className="text-sm text-muted-foreground">{label}</p>
-              <p className="mt-2 font-mono text-2xl text-muted-foreground/50">—</p>
-              <p className="mt-1 text-xs text-muted-foreground/70">{note}</p>
+              <p className="text-sm text-muted-foreground">{c.label}</p>
+              <p className="mt-2 font-mono text-2xl tracking-tight">{c.value}</p>
+              <p className="mt-1 text-xs text-muted-foreground/70">
+                {c.href ? (
+                  <Link href={c.href} className="hover:underline">
+                    {c.note}
+                  </Link>
+                ) : (
+                  c.note
+                )}
+              </p>
             </CardContent>
           </Card>
         ))}
@@ -76,7 +103,6 @@ export default function OverviewPage() {
                       {s.label}
                     </span>
                   )}
-                  {s.soon && <Badge variant="soon">Soon</Badge>}
                 </li>
               ))}
             </ul>
@@ -93,7 +119,7 @@ export default function OverviewPage() {
           <h2 className="mb-3 font-semibold tracking-tight">Quick start</h2>
           <CodeWindow snippets={quickstartSnippets(publicEnv.NEXT_PUBLIC_API_URL)} />
           <p className="mt-2 text-xs text-muted-foreground">
-            The inference endpoint goes live with the next milestone.
+            Any OpenAI SDK works: point it at Nacre’s base URL and use your Nacre key.
           </p>
         </div>
       </div>

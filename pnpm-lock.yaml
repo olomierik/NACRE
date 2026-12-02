@@ -83,6 +83,9 @@ importers:
       pino:
         specifier: 10.4.0
         version: 10.4.0
+      stripe:
+        specifier: 23.2.0
+        version: 23.2.0(@types/node@22.20.7)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -3529,6 +3532,15 @@ packages:
   strip-json-comments@5.1.0:
     resolution: {integrity: sha512-ErcwpJBYr8EfX/Br7JauOIGXoRE92w0hVtuS9j92UFgbATxA+WRSIZksSUDzEeItfWB/0QCEprTZT55RSINUHQ==}
     engines: {node: '>=22'}
+
+  stripe@23.2.0:
+    resolution: {integrity: sha512-0W0J4yA9qFO2rnF61v8Y62OiO2SmAR+Cv04VJaFUMpCxiq8lG5bxEYbeSMSpMDR9ofFZGd+Z/iUIgSFbOolmUw==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@types/node': '>=20'
+    peerDependenciesMeta:
+      '@types/node':
+        optional: true
 
   styled-jsx@5.1.6:
     resolution: {integrity: sha512-qSVyDTeMotdvQYoHWLNGwRFJHC+i+ZvdBRYosOFgC+Wg1vx4frN2/RG/NA7SYqqvKNLf39P2LSRA2pu6n0XYZA==}
@@ -7228,6 +7240,10 @@ snapshots:
   strip-json-comments@3.1.1: {}
 
   strip-json-comments@5.1.0: {}
+
+  stripe@23.2.0(@types/node@22.20.7):
+    optionalDependencies:
+      '@types/node': 22.20.7
 
   styled-jsx@5.1.6(@babel/core@7.29.16)(react@19.3.1):
     dependencies:

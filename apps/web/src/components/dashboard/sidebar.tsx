@@ -41,7 +41,7 @@ const NAV: { title?: string; items: NavItem[] }[] = [
         soon: true,
       },
       { href: '/dashboard/usage', label: 'Usage', icon: <BarChart3Icon />, soon: true },
-      { href: '/dashboard/billing', label: 'Billing', icon: <CreditCardIcon />, soon: true },
+      { href: '/dashboard/billing', label: 'Billing', icon: <CreditCardIcon /> },
     ],
   },
   {
@@ -53,7 +53,16 @@ const NAV: { title?: string; items: NavItem[] }[] = [
   },
 ];
 
-export function Sidebar({ email }: { email: string | undefined }) {
+export function Sidebar({
+  email,
+  className,
+  onNavigate,
+}: {
+  email: string | undefined;
+  className?: string;
+  /** Called when a link is followed (the mobile drawer closes itself). */
+  onNavigate?: () => void;
+}) {
   const pathname = usePathname();
   const router = useRouter();
 
@@ -64,8 +73,18 @@ export function Sidebar({ email }: { email: string | undefined }) {
   }
 
   return (
-    <aside className="flex h-full w-64 shrink-0 flex-col border-r border-white/[0.06] bg-white/[0.012] px-3 py-5">
-      <Link href="/dashboard" className="mb-8 px-3" aria-label="Dashboard home">
+    <aside
+      className={cn(
+        'flex h-full w-64 shrink-0 flex-col border-r border-white/[0.06] bg-white/[0.012] px-3 py-5',
+        className,
+      )}
+    >
+      <Link
+        href="/dashboard"
+        className="mb-8 px-3"
+        aria-label="Dashboard home"
+        onClick={() => onNavigate?.()}
+      >
         <Logo />
       </Link>
       <nav aria-label="Dashboard" className="flex-1 space-y-6">
@@ -97,6 +116,7 @@ export function Sidebar({ email }: { email: string | undefined }) {
                     ) : (
                       <Link
                         href={item.href}
+                        onClick={() => onNavigate?.()}
                         aria-current={active ? 'page' : undefined}
                         className={cn(
                           base,

@@ -36,5 +36,46 @@ export interface RoutingSettings {
   byokPolicy: ByokPolicy;
   allowPlatformFallback: boolean;
   allowModelFallback: boolean;
-  plan: 'free' | 'pro' | 'team';
+  plan: Plan;
+}
+
+export type Plan = 'free' | 'pro' | 'team';
+
+/** Amounts are strings of integer micro-dollars. */
+export interface BillingSummary {
+  balanceMicros: string;
+  heldMicros: string;
+  creditLimitMicros: string;
+  spend24hMicros: string;
+  spend30dMicros: string;
+  requests24h: number;
+  requests30d: number;
+  plan: Plan;
+  subscriptionStatus: string | null;
+  currentPeriodEnd: string | null;
+  billing: {
+    enabled: boolean;
+    topupPresetsCents: number[];
+    topupMinCents: number;
+    topupMaxCents: number;
+    plans: { pro: boolean; team: boolean };
+  };
+}
+
+export type LedgerType =
+  | 'topup'
+  | 'usage'
+  | 'platform_fee'
+  | 'subscription'
+  | 'refund'
+  | 'miner_earning'
+  | 'payout'
+  | 'adjustment';
+
+export interface LedgerEntryDto {
+  id: string;
+  type: LedgerType;
+  amountMicros: string;
+  description: string | null;
+  createdAt: string;
 }

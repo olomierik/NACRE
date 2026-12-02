@@ -98,13 +98,28 @@ export async function seedTestCatalog(
   return { providers: { a, b, c }, models: { echo, textOnly, byokOnly } };
 }
 
-/** Create a user + account + API key directly; returns the secret. */
+/** Starting credit for test accounts (micro-dollars). */
+export const TEST_CREDIT_MICROS = 10_000_000n;
+
+/** Create a user + account (with $10 credit by default) + API key; returns the secret. */
 export async function createApiKey(
   db: Db,
   userId: string,
+  opts: { creditMicros?: bigint } = {},
 ): Promise<{ secret: string; id: string; hash: string }> {
   await db.user.create({ data: { id: userId, email: `${userId.slice(0, 8)}@example.com` } });
   await db.account.create({ data: { id: userId, ownerUserId: userId, name: 'Personal' } });
+  const credit = opts.creditMicros ?? TEST_CREDIT_MICROS;
+  if (credit !== 0n) {
+    await db.ledgerEntry.create({
+      data: {
+        idempotencyKey: `test-credit:${userId}`,
+        accountId: userId,
+        type: 'adjustment',
+        amountMicros: credit,
+      },
+    });
+  }
   const k = generateApiKey();
   const row = await db.apiKey.create({
     data: {

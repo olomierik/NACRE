@@ -3,6 +3,7 @@ import { apiErrorBodySchema, type ApiErrorBody } from '@nacre/shared';
 import type { FastifyInstance } from 'fastify';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import { buildApp, type AppDeps } from '../src/app.js';
+import type { Payments } from '../src/billing/payments.js';
 import { createDbMfaLookup } from '../src/auth/mfa.js';
 import { createJwtVerifier } from '../src/auth/verifier.js';
 import { parseEnv, type Env } from '../src/config/env.js';
@@ -78,7 +79,11 @@ export interface TestApp {
 }
 
 export async function buildTestApp(
-  opts: { envOverrides?: Partial<Record<keyof Env, string>>; captureLogs?: boolean } = {},
+  opts: {
+    envOverrides?: Partial<Record<keyof Env, string>>;
+    captureLogs?: boolean;
+    payments?: Payments | null;
+  } = {},
 ): Promise<TestApp> {
   const env = testEnv(opts.envOverrides);
   const db = createDb(env.DATABASE_URL);
@@ -100,6 +105,7 @@ export async function buildTestApp(
     catalog,
     verifier: createJwtVerifier({ issuer: TEST_ISSUER, keys: testJwks }),
     mfa: createDbMfaLookup(db),
+    payments: opts.payments ?? null,
     ...(opts.captureLogs ? { logStream: { write: (m: string) => void logs.push(m) } } : {}),
   };
   const app = await buildApp(deps);
@@ -109,7 +115,7 @@ export async function buildTestApp(
 export async function resetDb(db: Db): Promise<void> {
   assertTestDatabase(TEST_DATABASE_URL);
   await db.$executeRawUnsafe(
-    'TRUNCATE TABLE audit_logs, api_keys, provider_credentials, account_settings, accounts, users, provider_models, model_aliases, models, providers, auth.mfa_factors RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE ledger_entries, usage_events, stripe_events, audit_logs, api_keys, provider_credentials, account_settings, accounts, users, provider_models, model_aliases, models, providers, auth.mfa_factors RESTART IDENTITY CASCADE',
   );
 }
 

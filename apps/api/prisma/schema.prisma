@@ -51,10 +51,12 @@ model Account {
   creditLimitMicros BigInt        @default(0) @map("credit_limit_micros")
   createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  owner       User                 @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
-  apiKeys     ApiKey[]
-  credentials ProviderCredential[]
-  settings    AccountSettings?
+  owner            User                 @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  apiKeys          ApiKey[]
+  credentials      ProviderCredential[]
+  settings         AccountSettings?
+  /// Stripe Customer for this account (created on first checkout).
+  stripeCustomerId String?              @unique @map("stripe_customer_id")
 
   @@index([ownerUserId])
   @@map("accounts")
@@ -271,9 +273,102 @@ model AccountSettings {
   allowModelFallback    Boolean    @default(false) @map("allow_model_fallback")
   logPrompts            Boolean    @default(false) @map("log_prompts")
   plan                  Plan       @default(free)
+  stripeSubscriptionId  String?    @unique @map("stripe_subscription_id")
+  /// Stripe subscription status (active, trialing, past_due, canceled, …).
+  subscriptionStatus    String?    @map("subscription_status")
+  currentPeriodEnd      DateTime?  @map("current_period_end") @db.Timestamptz(3)
   updatedAt             DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@map("account_settings")
+}
+
+// ---------------------------------------------------------------------------
+// Metering, credits and billing (M4)
+// ---------------------------------------------------------------------------
+
+enum LedgerType {
+  topup
+  usage
+  platform_fee
+  subscription
+  refund
+  miner_earning
+  payout
+  adjustment
+}
+
+enum UsageStatus {
+  success
+  error
+  client_closed
+}
+
+enum UsageCredential {
+  platform
+  byok
+}
+
+/// Append-only money ledger (CLAUDE.md rule 5): balances are SUM(amountMicros). A database
+/// trigger rejects UPDATE and DELETE. Every row has an idempotency key.
+model LedgerEntry {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  idempotencyKey String     @unique @map("idempotency_key")
+  accountId      String?    @map("account_id") @db.Uuid
+  /// Phase 2 (miner earnings / payouts).
+  minerId        String?    @map("miner_id") @db.Uuid
+  type           LedgerType
+  /// Signed integer micro-dollars: credits positive, debits negative.
+  amountMicros   BigInt     @map("amount_micros")
+  currency       String     @default("USD")
+  /// What caused it: request id, Stripe object id, …
+  refId          String?    @map("ref_id")
+  description    String?
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([accountId, createdAt])
+  @@map("ledger_entries")
+}
+
+/// One row per inference request (metadata only — never prompt or completion text).
+model UsageEvent {
+  id                String          @id @default(uuid(7)) @db.Uuid
+  requestId         String          @unique @map("request_id")
+  accountId         String          @map("account_id") @db.Uuid
+  apiKeyId          String          @map("api_key_id") @db.Uuid
+  modelId           String?         @map("model_id") @db.Uuid
+  modelSlug         String          @map("model_slug")
+  providerId        String?         @map("provider_id") @db.Uuid
+  credentialSource  UsageCredential @map("credential_source")
+  inputTokens       Int             @default(0) @map("input_tokens")
+  outputTokens      Int             @default(0) @map("output_tokens")
+  cachedTokens      Int             @default(0) @map("cached_tokens")
+  /// True when the upstream sent no usage and tokens were estimated from text length.
+  usageEstimated    Boolean         @default(false) @map("usage_estimated")
+  /// What we charged (platform: token price; BYOK: platform fee). Integer micro-dollars.
+  priceMicros       BigInt          @default(0) @map("price_micros")
+  /// What the provider charged us (0 for BYOK).
+  costMicros        BigInt          @default(0) @map("cost_micros")
+  platformFeeMicros BigInt          @default(0) @map("platform_fee_micros")
+  latencyMs         Int?            @map("latency_ms")
+  ttftMs            Int?            @map("ttft_ms")
+  stream            Boolean         @default(false)
+  status            UsageStatus
+  errorCode         String?         @map("error_code")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([accountId, createdAt])
+  @@index([apiKeyId, createdAt])
+  @@map("usage_events")
+}
+
+/// Stripe webhook events already processed (idempotency).
+model StripeEvent {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  stripeEventId String   @unique @map("stripe_event_id")
+  type          String
+  processedAt   DateTime @default(now()) @map("processed_at") @db.Timestamptz(3)
+
+  @@map("stripe_events")
 }

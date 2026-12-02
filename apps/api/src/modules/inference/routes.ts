@@ -19,18 +19,26 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Env } from '../../config/env.js';
 import type { Db } from '../../lib/db.js';
 import { AppError } from '../../lib/errors.js';
-import { tokenCostMicros } from '../../lib/money.js';
+import type { Holds } from '../../billing/holds.js';
+import {
+  computeCharges,
+  estimateHoldMicros,
+  recordUsage,
+  returnByokQuota,
+  takeByokQuota,
+  usd,
+  type Charges,
+  type UsageRecord,
+} from '../../billing/metering.js';
 import type { RedisClient } from '../../lib/redis.js';
 import { apiKeyGuard } from './api-key-auth.js';
 import type { CatalogCache, LoadedCatalog } from './catalog.js';
-import { byokPlatformFeeMicros } from '../../lib/fees.js';
 import type { Notifier } from '../../lib/notify.js';
 import {
   credentialFor,
   loadRoutingState,
   markCredentialInvalid,
   resolveApiKey,
-  type AccountRoutingState,
 } from '../byok/state.js';
 import { consume } from './rate-limit.js';
 import type { StatsStore } from './stats-store.js';
@@ -48,6 +56,7 @@ export interface InferenceDeps {
   stats: StatsStore;
   masterKey: Buffer;
   notifier: Notifier;
+  holds: Holds;
 }
 
 /** Anonymised, stable provider id for the x-nacre-provider header. */
@@ -123,6 +132,24 @@ const providerKeyInvalid = (providerNames: string) =>
     `Your saved ${providerNames} API key was rejected by the provider. Update it in the Nacre dashboard under Provider keys.`,
     { code: 'provider_key_invalid' },
   );
+
+function insufficientCredits(
+  holdMicros: bigint,
+  availableMicros: bigint,
+  body: ChatCompletionRequest,
+): AppError {
+  const available = availableMicros > 0n ? availableMicros : 0n;
+  const hint =
+    body.max_tokens == null && body.max_completion_tokens == null
+      ? ', or set max_tokens to reserve less'
+      : '';
+  return new AppError(
+    402,
+    'insufficient_quota',
+    `You don't have enough credits for this request: it may cost up to ${usd(holdMicros)} and ${usd(available)} is available. Add credits in the Nacre dashboard${hint}.`,
+    { code: 'insufficient_quota' },
+  );
+}
 
 const fromCanonical = (e: CanonicalError) =>
   new AppError(e.status, e.type, e.message, { code: e.code, param: e.param });
@@ -279,154 +306,263 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
       });
     }
 
+    // ---- Reserve funds before calling any provider ------------------------------------
+    const tried = attempts.map((a) => a.candidate);
+    let quotaKey: string | null = null;
+    if (tried.some((c) => c.credential === 'byok')) {
+      const q = await takeByokQuota(deps.redis, apiKey.accountId, state.plan, deps.env);
+      if (!q.ok) {
+        throw new AppError(
+          429,
+          'rate_limit_error',
+          `Your ${state.plan} plan includes ${q.limit} bring-your-own-key requests per month and they're used up. Upgrade your plan in the Nacre dashboard.`,
+          { code: 'byok_quota_exceeded' },
+        );
+      }
+      if (q.limit > 0) quotaKey = q.key;
+    }
+    const holdMicros = estimateHoldMicros(body, tried, catalog, state.plan, deps.env);
+    let holdPlaced = false;
+    if (holdMicros > 0n) {
+      const hold = await deps.holds.place(
+        apiKey.accountId,
+        req.id,
+        holdMicros,
+        state.creditLimitMicros,
+      );
+      if (!hold.ok) {
+        if (quotaKey) await returnByokQuota(deps.redis, quotaKey);
+        throw insufficientCredits(holdMicros, hold.availableMicros, body);
+      }
+      holdPlaced = true;
+    }
+
+    const promptChars = JSON.stringify(body.messages).length;
+    // An object, not a `let`: it is set inside the closure, which control-flow analysis can't see.
+    const usage = { recorded: false };
+    /** Persist usage + ledger debit exactly once, then settle the hold. */
+    const record = async (
+      r: Omit<UsageRecord, 'requestId' | 'accountId' | 'apiKeyId' | 'stream'>,
+      meta: Record<string, unknown>,
+    ) => {
+      if (usage.recorded) return;
+      usage.recorded = true;
+      const full: UsageRecord = {
+        ...r,
+        requestId: req.id,
+        accountId: apiKey.accountId,
+        apiKeyId: apiKey.apiKeyId,
+        stream: body.stream === true,
+      };
+      logCharges(req, full, state.plan, meta);
+      try {
+        await recordUsage({ db: deps.db, holds: deps.holds }, full, holdPlaced);
+      } catch (err) {
+        // The hold expires on its own; never fail the user's response over bookkeeping.
+        req.log.error({ err }, 'failed to record usage');
+      }
+    };
+    const charge = (
+      candidate: Candidate,
+      usage: Usage | null | undefined,
+      outputChars: number,
+    ): Charges =>
+      computeCharges(candidate, catalog, usage, { promptChars, outputChars }, state.plan, deps.env);
+
     const started = performance.now();
     let lastError: CanonicalError | null = null;
+    let lastCandidate: Candidate | null = null;
     // Set when an upstream rejected the account's own key (BYOK).
     let rejectedByokProvider: string | null = null;
 
-    for (const [index, attempt] of attempts.entries()) {
-      const { candidate } = attempt;
-      const info = catalog.providers.get(candidate.provider.id);
-      const adapter = info ? getAdapter(info.adapter) : null;
-      if (!info || !adapter) continue;
+    try {
+      for (const [index, attempt] of attempts.entries()) {
+        const { candidate } = attempt;
+        lastCandidate = candidate;
+        const info = catalog.providers.get(candidate.provider.id);
+        const adapter = info ? getAdapter(info.adapter) : null;
+        if (!info || !adapter) continue;
 
-      const release = await deps.stats.acquire(candidate.provider.id, candidate.model.id);
-      const t0 = performance.now();
-      try {
-        const ctx: UpstreamCtx = {
-          ...attempt.ctx,
-          apiKey: resolveApiKey(catalog, state, info.id, candidate.credential, deps.masterKey),
-        };
-        const log = {
-          requestId: req.id,
-          accountId: apiKey.accountId,
-          apiKeyId: apiKey.apiKeyId,
-          model: candidate.model.slug,
-          provider: info.slug,
-          attempt: index + 1,
-        };
-
-        if (body.stream !== true) {
-          const completion = await adapter.chat(body, ctx);
-          const latencyMs = Math.round(performance.now() - t0);
-          await deps.stats.record(
-            candidate.provider.id,
-            candidate.model.id,
-            { success: true, ttftMs: latencyMs },
-            Date.now(),
-          );
-          logUsage(req, deps.env, catalog, state, candidate, completion.usage, {
-            ...log,
-            latencyMs,
-            ttftMs: latencyMs,
-            stream: false,
-          });
-          void reply.header('x-nacre-provider', anonProvider(info.id));
-          return { ...completion, id: `chatcmpl-${req.id}`, model: candidate.model.slug };
-        }
-
-        // Streaming: fetch the first chunk before committing, so failures can still fall back.
-        const stream = await adapter.chatStream(body, ctx);
-        const iterator = stream[Symbol.asyncIterator]();
-        const first = await iterator.next();
-        if (first.done) {
-          throw new AppError(502, 'upstream_error', 'Upstream provider returned an empty stream.');
-        }
-        const ttftMs = Math.round(performance.now() - t0);
-        await streamToClient(
-          req,
-          reply,
-          body,
-          candidate,
-          info.id,
-          adapter,
-          first.value,
-          iterator,
-          (usage, ok, error) => {
-            deps.stats
-              .record(
-                candidate.provider.id,
-                candidate.model.id,
-                { success: ok, ttftMs },
-                Date.now(),
-              )
-              .catch((err: unknown) => {
-                req.log.warn({ err }, 'failed to record router stats');
-              });
-            logUsage(req, deps.env, catalog, state, candidate, usage, {
-              ...log,
-              latencyMs: Math.round(performance.now() - t0),
-              ttftMs,
-              stream: true,
-              ...(error ? { streamError: error.code } : {}),
-            });
-          },
-        );
-        // Hijacked: the response was written directly; nothing for Fastify to send.
-        return;
-      } catch (e) {
-        const ce: CanonicalError =
-          e instanceof AppError
-            ? {
-                status: e.statusCode,
-                type: e.type,
-                message: e.message,
-                code: e.code,
-                param: e.param,
-                retryable: true,
-              }
-            : adapter.mapError(e);
-        lastError = ce;
-        const byok = candidate.credential === 'byok';
-        if (byok && ce.code === 'upstream_auth_failed') {
-          rejectedByokProvider = info.name;
-          await markCredentialInvalid(deps, req, state, info.id, info.name);
-        }
-        // A bad or rate-limited customer key says nothing about the provider's health.
-        const customerKeyIssue =
-          byok && (ce.code === 'upstream_auth_failed' || ce.code === 'upstream_rate_limited');
-        const providerFault = ce.retryable && ce.code !== 'client_closed' && !customerKeyIssue;
-        if (providerFault) {
-          await deps.stats.record(
-            candidate.provider.id,
-            candidate.model.id,
-            { success: false },
-            Date.now(),
-          );
-        }
-        req.log.warn(
-          {
-            provider: info.slug,
+        const release = await deps.stats.acquire(candidate.provider.id, candidate.model.id);
+        const t0 = performance.now();
+        try {
+          const ctx: UpstreamCtx = {
+            ...attempt.ctx,
+            apiKey: resolveApiKey(catalog, state, info.id, candidate.credential, deps.masterKey),
+          };
+          const log = {
+            requestId: req.id,
+            accountId: apiKey.accountId,
+            apiKeyId: apiKey.apiKeyId,
             model: candidate.model.slug,
+            provider: info.slug,
             attempt: index + 1,
-            code: ce.code,
-            status: ce.status,
+          };
+
+          if (body.stream !== true) {
+            const completion = await adapter.chat(body, ctx);
+            const latencyMs = Math.round(performance.now() - t0);
+            await deps.stats.record(
+              candidate.provider.id,
+              candidate.model.id,
+              { success: true, ttftMs: latencyMs },
+              Date.now(),
+            );
+            const message = completion.choices[0]?.message;
+            const outputChars =
+              (message?.content?.length ?? 0) +
+              (message?.tool_calls ?? []).reduce(
+                (n, t) => n + t.function.arguments.length + t.function.name.length,
+                0,
+              );
+            await record(
+              {
+                candidate,
+                modelSlug: candidate.model.slug,
+                charges: charge(candidate, completion.usage, outputChars),
+                status: 'success',
+                latencyMs,
+                ttftMs: latencyMs,
+              },
+              log,
+            );
+            void reply.header('x-nacre-provider', anonProvider(info.id));
+            return { ...completion, id: `chatcmpl-${req.id}`, model: candidate.model.slug };
+          }
+
+          // Streaming: fetch the first chunk before committing, so failures can still fall back.
+          const stream = await adapter.chatStream(body, ctx);
+          const iterator = stream[Symbol.asyncIterator]();
+          const first = await iterator.next();
+          if (first.done) {
+            throw new AppError(
+              502,
+              'upstream_error',
+              'Upstream provider returned an empty stream.',
+            );
+          }
+          const ttftMs = Math.round(performance.now() - t0);
+          await streamToClient(
+            req,
+            reply,
+            body,
+            candidate,
+            info.id,
+            adapter,
+            first.value,
+            iterator,
+            async (usage, ok, error, outputChars) => {
+              deps.stats
+                .record(
+                  candidate.provider.id,
+                  candidate.model.id,
+                  { success: ok, ttftMs },
+                  Date.now(),
+                )
+                .catch((err: unknown) => {
+                  req.log.warn({ err }, 'failed to record router stats');
+                });
+              // Tokens were generated even if the stream ended badly, so they are charged.
+              await record(
+                {
+                  candidate,
+                  modelSlug: candidate.model.slug,
+                  charges: charge(candidate, usage, outputChars),
+                  status: ok
+                    ? 'success'
+                    : error?.code === 'client_closed'
+                      ? 'client_closed'
+                      : 'error',
+                  errorCode: error?.code ?? null,
+                  latencyMs: Math.round(performance.now() - t0),
+                  ttftMs,
+                },
+                log,
+              );
+            },
+          );
+          // Hijacked: the response was written directly; nothing for Fastify to send.
+          return;
+        } catch (e) {
+          const ce: CanonicalError =
+            e instanceof AppError
+              ? {
+                  status: e.statusCode,
+                  type: e.type,
+                  message: e.message,
+                  code: e.code,
+                  param: e.param,
+                  retryable: true,
+                }
+              : adapter.mapError(e);
+          lastError = ce;
+          const byok = candidate.credential === 'byok';
+          if (byok && ce.code === 'upstream_auth_failed') {
+            rejectedByokProvider = info.name;
+            await markCredentialInvalid(deps, req, state, info.id, info.name);
+          }
+          // A bad or rate-limited customer key says nothing about the provider's health.
+          const customerKeyIssue =
+            byok && (ce.code === 'upstream_auth_failed' || ce.code === 'upstream_rate_limited');
+          const providerFault = ce.retryable && ce.code !== 'client_closed' && !customerKeyIssue;
+          if (providerFault) {
+            await deps.stats.record(
+              candidate.provider.id,
+              candidate.model.id,
+              { success: false },
+              Date.now(),
+            );
+          }
+          req.log.warn(
+            {
+              provider: info.slug,
+              model: candidate.model.slug,
+              attempt: index + 1,
+              code: ce.code,
+              status: ce.status,
+            },
+            'upstream attempt failed',
+          );
+          if (!ce.retryable || clientGone.signal.aborted) break;
+        } finally {
+          await release();
+        }
+      }
+
+      req.log.warn(
+        { elapsedMs: Math.round(performance.now() - started), attempts: attempts.length },
+        'all upstream attempts failed',
+      );
+      if (rejectedByokProvider && lastError?.code === 'upstream_auth_failed') {
+        throw providerKeyInvalid(rejectedByokProvider);
+      }
+      throw fromCanonical(
+        lastError ?? {
+          status: 503,
+          type: 'api_error',
+          message: 'No provider is currently available.',
+          code: 'no_provider_available',
+          param: null,
+          retryable: false,
+        },
+      );
+    } finally {
+      if (!usage.recorded) {
+        // No successful provider call: record the attempt (no charge) and free the hold.
+        await record(
+          {
+            candidate: lastCandidate,
+            modelSlug: lastCandidate?.model.slug ?? body.model,
+            charges: null,
+            status: clientGone.signal.aborted ? 'client_closed' : 'error',
+            errorCode: lastError?.code ?? null,
+            latencyMs: Math.round(performance.now() - started),
           },
-          'upstream attempt failed',
+          { requestId: req.id, accountId: apiKey.accountId },
         );
-        if (!ce.retryable || clientGone.signal.aborted) break;
-      } finally {
-        await release();
+        if (quotaKey) await returnByokQuota(deps.redis, quotaKey);
       }
     }
-
-    req.log.warn(
-      { elapsedMs: Math.round(performance.now() - started), attempts: attempts.length },
-      'all upstream attempts failed',
-    );
-    if (rejectedByokProvider && lastError?.code === 'upstream_auth_failed') {
-      throw providerKeyInvalid(rejectedByokProvider);
-    }
-    throw fromCanonical(
-      lastError ?? {
-        status: 503,
-        type: 'api_error',
-        message: 'No provider is currently available.',
-        code: 'no_provider_available',
-        param: null,
-        retryable: false,
-      },
-    );
   });
 }
 
@@ -440,11 +576,18 @@ async function streamToClient(
   adapter: ProviderAdapter,
   first: ChatCompletionChunk,
   rest: AsyncIterator<ChatCompletionChunk>,
-  done: (usage: Usage | undefined, ok: boolean, error?: CanonicalError) => void,
+  done: (
+    usage: Usage | undefined,
+    ok: boolean,
+    error: CanonicalError | undefined,
+    outputChars: number,
+  ) => Promise<void>,
 ): Promise<void> {
   const includeUsage = body.stream_options?.include_usage === true;
   const id = `chatcmpl-${req.id}`;
   let usage: Usage | undefined;
+  // For estimating tokens if the upstream never reports usage (e.g. client disconnect).
+  let outputChars = 0;
 
   reply.hijack();
   const res = reply.raw;
@@ -463,6 +606,11 @@ async function streamToClient(
 
   const relay = async (chunk: ChatCompletionChunk) => {
     if (chunk.usage) usage = chunk.usage;
+    for (const c of chunk.choices) {
+      outputChars += c.delta.content?.length ?? 0;
+      for (const t of c.delta.tool_calls ?? [])
+        outputChars += (t.function?.arguments?.length ?? 0) + (t.function?.name?.length ?? 0);
+    }
     const isUsageOnly = chunk.choices.length === 0;
     if (isUsageOnly && !includeUsage) return;
     const out: ChatCompletionChunk = { ...chunk, id, model: candidate.model.slug };
@@ -478,69 +626,49 @@ async function streamToClient(
       if (next.done) break;
       await relay(next.value);
     }
-    if (!res.destroyed) {
-      await writeEvent(res, '[DONE]');
-      res.end();
-    }
-    done(usage, true);
+    // Record usage before the client sees [DONE] (SDKs resolve on it), so a finished stream
+    // is always already accounted for.
+    await done(usage, true, undefined, outputChars);
+    if (!res.destroyed) await writeEvent(res, '[DONE]');
+    if (!res.destroyed) res.end();
   } catch (e) {
     const err = adapter.mapError(e);
+    // Account first (as above). A client disconnect isn't the provider's fault.
+    await done(usage, err.code === 'client_closed', err, outputChars);
     if (!res.destroyed) {
       // After the first token we can't retry; tell the client in-band (OpenAI SDKs raise this).
       await writeEvent(
         res,
         JSON.stringify(apiErrorBody(err.type, err.message, { code: err.code })),
       );
-      res.end();
     }
-    // A client disconnect isn't the provider's fault.
-    done(usage, err.code === 'client_closed', err);
+    if (!res.destroyed) res.end();
     await rest.return?.();
   }
 }
 
-function logUsage(
+function logCharges(
   req: FastifyRequest,
-  env: Env,
-  catalog: LoadedCatalog,
-  state: AccountRoutingState,
-  candidate: Candidate,
-  usage: Usage | undefined | null,
+  r: UsageRecord,
+  plan: string,
   meta: Record<string, unknown>,
 ): void {
-  const price = catalog.prices.get(candidate.model.id);
-  const inputTokens = usage?.prompt_tokens ?? 0;
-  const outputTokens = usage?.completion_tokens ?? 0;
-  // Token value at our list price.
-  const equivalentValueMicros = price
-    ? tokenCostMicros(inputTokens, price.inMicrosPer1M) +
-      tokenCostMicros(outputTokens, price.outMicrosPer1M)
-    : 0n;
-  const byok = candidate.credential === 'byok';
-  // BYOK: the provider bills the developer for tokens; we charge only the platform fee and
-  // pay nothing upstream. Platform: we charge list price and pay the provider's cost.
-  const platformFeeMicros = byok
-    ? byokPlatformFeeMicros(equivalentValueMicros, state.plan, env)
-    : 0n;
-  const priceMicros = byok ? platformFeeMicros : equivalentValueMicros;
-  const costMicros = byok
-    ? 0n
-    : tokenCostMicros(inputTokens, candidate.route.costInMicrosPer1M) +
-      tokenCostMicros(outputTokens, candidate.route.costOutMicrosPer1M);
-  // Metadata only — never prompts, completions or keys. Persisted as UsageEvent in M4.
+  const c = r.charges;
+  // Metadata only — never prompts, completions or keys.
   req.log.info(
     {
       ...meta,
-      inputTokens,
-      outputTokens,
-      cachedTokens: usage?.prompt_tokens_details?.cached_tokens ?? 0,
-      usageMissing: !usage,
-      priceMicros: priceMicros.toString(),
-      costMicros: costMicros.toString(),
-      platformFeeMicros: platformFeeMicros.toString(),
-      equivalentValueMicros: equivalentValueMicros.toString(),
-      credentialSource: candidate.credential,
-      plan: state.plan,
+      status: r.status,
+      inputTokens: c?.inputTokens ?? 0,
+      outputTokens: c?.outputTokens ?? 0,
+      cachedTokens: c?.cachedTokens ?? 0,
+      usageEstimated: c?.usageEstimated ?? false,
+      priceMicros: (c?.priceMicros ?? 0n).toString(),
+      costMicros: (c?.costMicros ?? 0n).toString(),
+      platformFeeMicros: (c?.platformFeeMicros ?? 0n).toString(),
+      equivalentValueMicros: (c?.equivalentValueMicros ?? 0n).toString(),
+      credentialSource: r.candidate?.credential ?? null,
+      plan,
     },
     'inference usage',
   );

@@ -34,6 +34,19 @@ export const envSchema = z.object({
   BYOK_FEE_BPS_FREE: z.coerce.number().int().min(0).max(10_000).default(0),
   BYOK_FEE_BPS_PRO: z.coerce.number().int().min(0).max(10_000).default(0),
   BYOK_FEE_BPS_TEAM: z.coerce.number().int().min(0).max(10_000).default(0),
+  /** BYOK requests included per calendar month, per plan (0 = unlimited). Founder decision. */
+  BYOK_MONTHLY_REQUESTS_FREE: z.coerce.number().int().min(0).default(0),
+  BYOK_MONTHLY_REQUESTS_PRO: z.coerce.number().int().min(0).default(0),
+  BYOK_MONTHLY_REQUESTS_TEAM: z.coerce.number().int().min(0).default(0),
+  /** Stripe (billing). Optional: without a secret key, checkout endpoints return 503. */
+  STRIPE_SECRET_KEY: z.string().startsWith('sk_').optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().startsWith('whsec_').optional(),
+  /** Stripe Price ids for the monthly BYOK plans (prices live in Stripe, not in code). */
+  STRIPE_PRICE_PRO: z.string().startsWith('price_').optional(),
+  STRIPE_PRICE_TEAM: z.string().startsWith('price_').optional(),
+  /** Allowed custom top-up range, in US cents. */
+  TOPUP_MIN_CENTS: z.coerce.number().int().positive().default(500),
+  TOPUP_MAX_CENTS: z.coerce.number().int().positive().default(100_000),
 });
 
 export type Env = z.infer<typeof envSchema>;

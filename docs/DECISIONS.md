@@ -165,8 +165,8 @@ Format: date — decision — why — source (if any).
 - **2026-12-02 — Network:** ai.google.dev and aistudio.google.com added to the NACRE
   environment for reading Google's docs.
 - **For M4 (billing):** Claude cache writes cost 1.25x (5 min) / 2x (1 h) and cache reads
-  0.05–0.1x of input; usage currently folds them into `prompt_tokens`. M4 must price
-  cache tokens separately.
+  0.05–0.1x of input; usage currently folds them into `prompt_tokens`. (Resolved in M4 — see
+  "Prompt caching" below.)
 
 ## Bring your own key (M3c)
 
@@ -192,10 +192,66 @@ Format: date — decision — why — source (if any).
   (Supabase only sends auth emails). `Notifier` is the seam to plug one in.
 - **2026-12-02 — BYOK platform fee** = plan-specific basis points of the equivalent token value
   at our list price, rounded up (env `BYOK_FEE_BPS_FREE/PRO/TEAM`, default 0 — **founder
-  decision** between this and a flat monthly plan, per PRODUCT.md). Computed and logged per
-  request now; charged via the ledger in M4. Upstream cost for BYOK requests is 0.
+  decision** between this and a flat monthly plan, per PRODUCT.md). Computed per request and
+  charged via the ledger since M4. Upstream cost for BYOK requests is 0.
 - **2026-12-02 — `allowModelFallback`** is now an account setting the router honours (try an
   equivalent model from the requested model's alias group, after the requested model).
+
+## Metering, credits & billing (M4)
+
+- **2026-12-02 — Money model.** All amounts are integer micro-dollars (`BIGINT`), on the wire
+  as strings. Balance = `SUM(ledger_entries.amount_micros)`; `ledger_entries` is append-only,
+  enforced by a DB trigger (`nacre_ledger_append_only` raises on UPDATE/DELETE). Every row has
+  a unique idempotency key: `usage:<requestId>`, `fee:<requestId>`, `topup:<checkoutSessionId>`,
+  `refund:<chargeId>:<amountRefunded>`.
+- **2026-12-02 — Prepaid with reservations.** Before calling a provider the gateway reserves
+  the worst-case cost (max over candidate routes of prompt estimate + `max_tokens`, or the
+  model's max output) in Redis with one Lua script (`bal:<acct>` cached balance, `holds:<acct>`
+  hash; 15-minute hold TTL). If `balance − holds + creditLimit < reservation` the request gets
+  **402 `insufficient_quota`** with a hint to lower `max_tokens` or add credits. After the
+  call, one transaction writes the `UsageEvent` + ledger debit, then the hold is settled. The
+  Redis balance is a cache reloaded from the ledger on miss; the ledger is the truth.
+  Proven: 50 concurrent reservations against a balance for 10 admit exactly 10.
+- **2026-12-02 — What is charged.** Platform keys: list price × tokens (cost recorded
+  separately for margin). BYOK: the platform fee only. Failed attempts are recorded with no
+  charge. A stream that ends badly after tokens were generated is charged for what was
+  produced. Usage missing from the upstream → estimated (chars/3) and flagged
+  `usageEstimated`. Usage is recorded **before** the client sees `[DONE]`, so a finished
+  stream is always already accounted for.
+- **2026-12-02 — Prompt caching.** Cached input tokens are charged at the full input rate
+  (never below our cost); passing cache-read discounts through is a later pricing change.
+  Claude cache *writes* (1.25×/2× input) can't occur: the Anthropic adapter never sends
+  `cache_control`. Revisit if we add it.
+- **2026-12-02 — BYOK monthly quota** per plan (`BYOK_MONTHLY_REQUESTS_FREE/PRO/TEAM`, Redis
+  counter per UTC month, 0 = unlimited — **founder decision**, default 0). Over quota → 429
+  `byok_quota_exceeded`; the slot is returned when the request fails without a provider call.
+- **2026-12-02 — Stripe** (stripe-node 23.2.0, API `2026-11-18.endive`; docs fetched
+  2026-12-02: [Checkout Sessions](https://docs.stripe.com/api/checkout/sessions/create.md),
+  [fulfillment](https://docs.stripe.com/checkout/fulfillment.md),
+  [webhooks](https://docs.stripe.com/webhooks.md),
+  [signatures](https://docs.stripe.com/webhooks/signature.md)).
+  Top-ups use Checkout in `payment` mode with inline `price_data` (amount chosen by the user
+  within `TOPUP_MIN_CENTS`–`TOPUP_MAX_CENTS`, presets $10/$25/$100); plans use Checkout in
+  `subscription` mode with Price ids from env (`STRIPE_PRICE_PRO/TEAM`) — **plan prices live in
+  Stripe, never in code**. The Billing Portal handles card changes, invoices and cancellation.
+  One Stripe Customer per account, created on first checkout.
+- **2026-12-02 — Webhook handling.** Signature verified over the raw body
+  (`stripe.webhooks.constructEvent`); 400 `invalid_signature` otherwise. Each event id is
+  stored once (`stripe_events`) in the same transaction as its effects, and money effects are
+  keyed by the underlying object, so duplicate deliveries, concurrent deliveries and two
+  different events for one session credit exactly once. Checkout Sessions and Subscriptions
+  are re-fetched from the API (current state beats event order). A session is fulfilled only
+  when `payment_status` isn't `unpaid` (delayed methods complete via
+  `checkout.session.async_payment_succeeded`). Subscription statuses `active`, `trialing`,
+  `past_due` keep the paid plan; anything else → `free`. `charge.refunded` debits only the
+  newly refunded delta of a top-up.
+- **2026-12-02 — Stripe failures** on user actions return 502 `payment_provider_error`
+  ("you haven't been charged") with the original error logged, never shown. Billing endpoints
+  return 503 `billing_unavailable` until `STRIPE_SECRET_KEY` is set. SDK: 20 s timeout, 2
+  retries (the SDK adds idempotency keys to retried POSTs).
+- **2026-12-02 — Dashboard:** Billing page (balance, reserved, spend, top-up, plan, portal,
+  transaction history) and live balance/spend on the overview. The dashboard is now
+  responsive (sidebar becomes a drawer below 768 px).
 
 ## VERIFY status
 

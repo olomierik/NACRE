@@ -22,6 +22,8 @@ export interface AccountRoutingState {
   allowPlatformFallback: boolean;
   allowModelFallback: boolean;
   plan: Plan;
+  /** How far below zero the balance may go (micro-dollars; default 0). */
+  creditLimitMicros: bigint;
   credentials: Map<string, StoredCredential>;
 }
 
@@ -34,9 +36,10 @@ export const DEFAULT_SETTINGS = {
 };
 
 export async function loadRoutingState(db: Db, accountId: string): Promise<AccountRoutingState> {
-  const [settings, credentials] = await Promise.all([
+  const [settings, credentials, account] = await Promise.all([
     db.accountSettings.findUnique({ where: { accountId } }),
     db.providerCredential.findMany({ where: { accountId } }),
+    db.account.findUnique({ where: { id: accountId }, select: { creditLimitMicros: true } }),
   ]);
   const s = settings ?? DEFAULT_SETTINGS;
   return {
@@ -45,6 +48,7 @@ export async function loadRoutingState(db: Db, accountId: string): Promise<Accou
     allowPlatformFallback: s.allowPlatformFallback,
     allowModelFallback: s.allowModelFallback,
     plan: s.plan,
+    creditLimitMicros: account?.creditLimitMicros ?? 0n,
     credentials: new Map(
       credentials.map((c) => [
         c.providerId,

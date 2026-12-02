@@ -7,6 +7,9 @@ import { authDecoratorPlugin, createAuthGuards } from './auth/plugin.js';
 import type { AccessTokenVerifier } from './auth/verifier.js';
 import type { Env } from './config/env.js';
 import type { Db } from './lib/db.js';
+import { holds as makeHolds } from './billing/holds.js';
+import { createStripePayments, type Payments } from './billing/payments.js';
+import { billingRoutes } from './modules/billing/routes.js';
 import { encodeMasterKey } from './lib/crypto/master-key.js';
 import { logNotifier, type Notifier } from './lib/notify.js';
 import type { RedisClient } from './lib/redis.js';
@@ -36,6 +39,8 @@ export interface AppDeps {
   catalog?: CatalogCache;
   /** Optional: defaults to logging notifications. */
   notifier?: Notifier;
+  /** Optional: defaults to Stripe when STRIPE_SECRET_KEY is set, else billing is disabled. */
+  payments?: Payments | null;
   verifier: AccessTokenVerifier;
   mfa: MfaLookup;
   /** Tests only: capture log output (honours LOG_LEVEL even when NODE_ENV=test). */
@@ -86,6 +91,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const masterKey = encodeMasterKey(env.NACRE_MASTER_KEY);
   const catalog = deps.catalog ?? catalogCache(deps.db);
   byokRoutes(app, { db: deps.db, guards, catalog, masterKey });
+  const holds = makeHolds(deps.redis, deps.db);
+  const payments =
+    deps.payments !== undefined
+      ? deps.payments
+      : env.STRIPE_SECRET_KEY
+        ? createStripePayments(env.STRIPE_SECRET_KEY, env.STRIPE_WEBHOOK_SECRET)
+        : null;
+  billingRoutes(app, { env, db: deps.db, holds, guards, payments });
   inferenceRoutes(app, {
     env,
     db: deps.db,
@@ -94,6 +107,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     stats: statsStore(deps.redis),
     masterKey,
     notifier: deps.notifier ?? logNotifier(app.log),
+    holds,
   });
 
   app.addHook('onClose', async () => {

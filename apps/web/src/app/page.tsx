@@ -124,7 +124,7 @@ const ROADMAP = [
     status: 'live' as const,
     label: 'Early access',
     title: 'Developer API',
-    body: 'One key for Claude, GPT, Gemini and open models. OpenAI-compatible, streaming, tools, BYOK, automatic fallback.',
+    body: 'One key for Claude, GPT, Gemini and open models. OpenAI-compatible, streaming, tools, BYOK, automatic fallback, prepaid credits.',
     icon: <PlugIcon />,
   },
   {

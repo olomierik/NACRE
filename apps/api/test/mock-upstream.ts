@@ -1,7 +1,15 @@
 import Fastify from 'fastify';
 
 export type Mode =
-  'ok' | 'fail-500' | 'bad-400' | 'auth-401' | 'hang' | 'midstream-error' | 'empty-stream';
+  | 'ok'
+  | 'fail-500'
+  | 'bad-400'
+  | 'auth-401'
+  | 'hang'
+  | 'midstream-error'
+  | 'empty-stream'
+  | 'slow'
+  | 'no-usage';
 
 export interface UpstreamCall {
   provider: string;
@@ -105,6 +113,7 @@ export async function startMockUpstream() {
           .send({ error: { message: "Invalid value for 'temperature'.", param: 'temperature' } });
       }
       if (m === 'hang') return new Promise(() => undefined);
+      if (m === 'slow') await new Promise((r) => setTimeout(r, 300));
 
       const messages = (body.messages ?? []) as Msg[];
       const last = [...messages].reverse().find((x) => x.role === 'user');
@@ -141,7 +150,7 @@ export async function startMockUpstream() {
               finish_reason: wantsTools ? 'tool_calls' : 'stop',
             },
           ],
-          usage,
+          ...(m === 'no-usage' ? {} : { usage }),
         };
       }
 

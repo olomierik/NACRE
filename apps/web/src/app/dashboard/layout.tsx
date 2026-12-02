@@ -1,15 +1,30 @@
 'use client';
 
-import { Loader2Icon } from 'lucide-react';
+import { Loader2Icon, MenuIcon } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Logo } from '@/components/brand/logo';
 import { Sidebar } from '@/components/dashboard/sidebar';
+import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api';
 import { useMe } from '@/lib/queries';
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const me = useMe();
+  const [navOpen, setNavOpen] = useState(false);
+
+  useEffect(() => {
+    if (!navOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNavOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [navOpen]);
 
   const needsMfa =
     me.data?.mfa.satisfied === false ||
@@ -40,9 +55,49 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex h-dvh">
-      <Sidebar email={me.data.user.email} />
+      <Sidebar email={me.data.user.email} className="hidden md:flex" />
+      {navOpen && (
+        <div
+          className="fixed inset-0 z-50 flex md:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation"
+        >
+          <Sidebar
+            email={me.data.user.email}
+            className="bg-background"
+            onNavigate={() => {
+              setNavOpen(false);
+            }}
+          />
+          <button
+            type="button"
+            aria-label="Close menu"
+            className="flex-1 bg-black/60 backdrop-blur-sm"
+            onClick={() => {
+              setNavOpen(false);
+            }}
+          />
+        </div>
+      )}
       <main className="min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[1100px] px-8 py-10">{children}</div>
+        <div className="sticky top-0 z-40 flex items-center justify-between border-b border-white/[0.06] bg-background/80 px-4 py-3 backdrop-blur md:hidden">
+          <Link href="/dashboard" aria-label="Dashboard home">
+            <Logo />
+          </Link>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Open menu"
+            aria-expanded={navOpen}
+            onClick={() => {
+              setNavOpen(true);
+            }}
+          >
+            <MenuIcon />
+          </Button>
+        </div>
+        <div className="mx-auto max-w-[1100px] px-4 py-8 md:px-8 md:py-10">{children}</div>
       </main>
     </div>
   );

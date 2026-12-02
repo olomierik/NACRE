@@ -58,6 +58,27 @@ Then run `pnpm db:deploy` (or `pnpm db:migrate` in dev) to create Nacre's tables
 - Optionally remove `public` from *Exposed schemas* (Project Settings → Data API) as a
   second layer.
 
+## 6. Stripe (credits and plans)
+Billing endpoints return 503 until these are set. Use **test mode** keys outside production.
+
+1. **API key:** Dashboard → Developers → API keys → secret key → `STRIPE_SECRET_KEY`
+   (`sk_test_…` / `sk_live_…`). A restricted key also works if it can write Customers,
+   Checkout Sessions and Billing Portal sessions and read Subscriptions.
+2. **Plans (optional):** create a Product per plan with a recurring Price; put the Price ids
+   in `STRIPE_PRICE_PRO` / `STRIPE_PRICE_TEAM`. A plan without a Price id shows as *Soon*.
+   Prices are managed in Stripe only.
+3. **Billing Portal:** Settings → Billing → Customer portal → activate it, and allow
+   cancellation / payment-method updates as you prefer.
+4. **Webhook:** add an endpoint `https://<api-host>/api/stripe/webhook` with these events:
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+   `customer.subscription.created`, `customer.subscription.updated`,
+   `customer.subscription.deleted`, `charge.refunded`. Copy its signing secret to
+   `STRIPE_WEBHOOK_SECRET` (`whsec_…`).
+5. **Locally:** `stripe listen --forward-to localhost:4000/api/stripe/webhook` prints a
+   `whsec_…` secret for `.env`; pay with test card `4242 4242 4242 4242`.
+
+Optional: `TOPUP_MIN_CENTS` (default 500) and `TOPUP_MAX_CENTS` (default 100000).
+
 ## Local development without a Supabase project
 Plain Postgres works for the API and tests. The API's 2FA check reads
 `auth.mfa_factors`, so create a stand-in once in your local database:
