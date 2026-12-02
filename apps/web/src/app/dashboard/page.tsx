@@ -36,6 +36,11 @@ export default function OverviewPage() {
       href: '/dashboard/provider-keys',
     },
     { done: hasCredits, label: 'Add credits', href: '/dashboard/billing' },
+    {
+      done: (b?.requests30d ?? 0) > 0,
+      label: 'Make your first request — try the playground',
+      href: '/dashboard/playground',
+    },
   ];
 
   return (

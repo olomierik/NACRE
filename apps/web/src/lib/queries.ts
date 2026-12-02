@@ -5,6 +5,11 @@ import { apiFetch } from './api';
 import type {
   ApiKeyDto,
   BillingSummary,
+  Catalog,
+  RequestLogEntry,
+  RequestLogFilters,
+  UsageRange,
+  UsageSummary,
   LedgerEntryDto,
   Me,
   ProviderDto,
@@ -20,6 +25,9 @@ export const queryKeys = {
   routing: ['routing-settings'] as const,
   billing: ['billing-summary'] as const,
   ledger: ['billing-ledger'] as const,
+  catalog: ['catalog'] as const,
+  usage: (range: UsageRange) => ['usage', range] as const,
+  requests: (f: RequestLogFilters) => ['usage-requests', f] as const,
 };
 
 export function useMe() {
@@ -166,5 +174,39 @@ export function useStartSubscription() {
 export function useOpenBillingPortal() {
   return useMutation({
     mutationFn: () => apiFetch<{ url: string }>('/api/billing/portal', { method: 'POST' }),
+  });
+}
+
+export function useCatalog() {
+  return useQuery({
+    queryKey: queryKeys.catalog,
+    queryFn: () => apiFetch<Catalog>('/api/catalog'),
+  });
+}
+
+export function useUsage(range: UsageRange) {
+  return useQuery({
+    queryKey: queryKeys.usage(range),
+    queryFn: async () => (await apiFetch<{ data: UsageSummary }>(`/api/usage?range=${range}`)).data,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useRequestLog(filters: RequestLogFilters) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.requests(filters),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams();
+      for (const [k, v] of Object.entries(filters) as [string, string | undefined][]) {
+        if (v) params.set(k, v);
+      }
+      if (pageParam) params.set('cursor', pageParam);
+      const qs = params.toString();
+      return apiFetch<{ data: RequestLogEntry[]; nextCursor: string | null }>(
+        `/api/usage/requests${qs ? `?${qs}` : ''}`,
+      );
+    },
+    getNextPageParam: (last) => last.nextCursor,
   });
 }

@@ -91,7 +91,7 @@ export function computeCharges(
 export interface UsageRecord {
   requestId: string;
   accountId: string;
-  apiKeyId: string;
+  apiKeyId: string | null;
   candidate: Candidate | null;
   modelSlug: string;
   charges: Charges | null;

@@ -28,6 +28,10 @@
   /* Mother-of-pearl accent */
   --nacre-rose: #f5c6d6;
   --nacre-lilac: #c9b8f5;
+  /* Single-series chart hue: validated on the canvas (dataviz validator: lightness band,
+     chroma floor, >= 3:1 contrast). The lighter --nacre-lilac fails the band, so charts
+     use this step instead. */
+  --chart-1: #9887ef;
   --nacre-aqua: #9ee6e6;
   --nacre-mint: #bdf2d0;
   --nacre-gradient: linear-gradient(

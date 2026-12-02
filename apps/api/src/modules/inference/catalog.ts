@@ -19,8 +19,8 @@ export interface ProviderInfo {
 export interface LoadedCatalog {
   router: Catalog;
   providers: Map<string, ProviderInfo>;
-  /** For /v1/models. */
-  modelMeta: Map<string, { vendor: string; createdAt: Date }>;
+  /** For /v1/models and the dashboard catalogue. */
+  modelMeta: Map<string, { vendor: string; displayName: string; createdAt: Date }>;
   aliasMeta: Map<string, { createdAt: Date }>;
   /** Prices we charge, per model id. */
   prices: Map<string, { inMicrosPer1M: bigint; outMicrosPer1M: bigint }>;
@@ -124,7 +124,12 @@ export async function loadCatalog(db: Db): Promise<LoadedCatalog> {
         },
       ]),
     ),
-    modelMeta: new Map(models.map((m) => [m.id, { vendor: m.vendor, createdAt: m.createdAt }])),
+    modelMeta: new Map(
+      models.map((m) => [
+        m.id,
+        { vendor: m.vendor, displayName: m.displayName, createdAt: m.createdAt },
+      ]),
+    ),
     aliasMeta: new Map(aliases.map((a) => [a.alias, { createdAt: a.createdAt }])),
     prices: new Map(
       models.map((m) => [

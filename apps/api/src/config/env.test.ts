@@ -17,6 +17,12 @@ describe('parseEnv', () => {
     expect(env.LOG_LEVEL).toBe('info');
   });
 
+  it('allows a Stripe mock base URL only outside production', () => {
+    const mock = { ...valid, STRIPE_API_BASE: 'http://127.0.0.1:12111' };
+    expect(parseEnv(mock).STRIPE_API_BASE).toBe('http://127.0.0.1:12111');
+    expect(() => parseEnv({ ...mock, NODE_ENV: 'production' })).toThrow(/STRIPE_API_BASE/);
+  });
+
   it('coerces the port', () => {
     expect(parseEnv({ ...valid, API_PORT: '8080' }).API_PORT).toBe(8080);
   });

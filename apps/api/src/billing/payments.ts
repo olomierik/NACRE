@@ -109,10 +109,23 @@ async function viaStripe<T>(call: () => Promise<T>): Promise<T> {
 export function createStripePayments(
   secretKey: string,
   webhookSecret: string | undefined,
+  /** Dev/test only (env STRIPE_API_BASE): a local Stripe mock. */
+  apiBase?: string,
 ): Payments {
+  const base = apiBase ? new URL(apiBase) : null;
   // Rule 8: every external call has a timeout and safe retries (the SDK sends idempotency
   // keys on retried POSTs).
-  const stripe = new Stripe(secretKey, { maxNetworkRetries: 2, timeout: 20_000 });
+  const stripe = new Stripe(secretKey, {
+    maxNetworkRetries: 2,
+    timeout: 20_000,
+    ...(base
+      ? {
+          host: base.hostname,
+          port: base.port || (base.protocol === 'https:' ? '443' : '80'),
+          protocol: base.protocol === 'https:' ? ('https' as const) : ('http' as const),
+        }
+      : {}),
+  });
   return {
     createCustomer: ({ email, accountId }) =>
       viaStripe(async () => (await stripe.customers.create({ email, metadata: { accountId } })).id),

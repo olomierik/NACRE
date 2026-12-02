@@ -336,7 +336,8 @@ model UsageEvent {
   id                String          @id @default(uuid(7)) @db.Uuid
   requestId         String          @unique @map("request_id")
   accountId         String          @map("account_id") @db.Uuid
-  apiKeyId          String          @map("api_key_id") @db.Uuid
+  /// Null for requests made from the dashboard playground (signed-in session, no API key).
+  apiKeyId          String?         @map("api_key_id") @db.Uuid
   modelId           String?         @map("model_id") @db.Uuid
   modelSlug         String          @map("model_slug")
   providerId        String?         @map("provider_id") @db.Uuid

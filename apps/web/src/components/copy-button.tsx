@@ -7,10 +7,13 @@ import { cn } from '@/lib/utils';
 export function CopyButton({
   value,
   label = 'Copy',
+  iconOnly = false,
   className,
 }: {
   value: string;
+  /** Also the accessible name, so make it specific when `iconOnly`. */
   label?: string;
+  iconOnly?: boolean;
   className?: string;
 }) {
   const [copied, setCopied] = useState(false);
@@ -32,7 +35,7 @@ export function CopyButton({
       aria-label={copied ? 'Copied' : label}
     >
       {copied ? <CheckIcon className="size-3.5 text-success" /> : <CopyIcon className="size-3.5" />}
-      <span>{copied ? 'Copied' : label}</span>
+      {!iconOnly && <span>{copied ? 'Copied' : label}</span>}
     </button>
   );
 }

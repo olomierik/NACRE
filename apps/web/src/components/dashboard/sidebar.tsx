@@ -33,14 +33,9 @@ const NAV: { title?: string; items: NavItem[] }[] = [
       { href: '/dashboard', label: 'Overview', icon: <LayoutDashboardIcon /> },
       { href: '/dashboard/keys', label: 'API keys', icon: <KeyRoundIcon /> },
       { href: '/dashboard/provider-keys', label: 'Provider keys', icon: <PlugZapIcon /> },
-      { href: '/dashboard/models', label: 'Models', icon: <BoxesIcon />, soon: true },
-      {
-        href: '/dashboard/playground',
-        label: 'Playground',
-        icon: <MessageSquareCodeIcon />,
-        soon: true,
-      },
-      { href: '/dashboard/usage', label: 'Usage', icon: <BarChart3Icon />, soon: true },
+      { href: '/dashboard/models', label: 'Models', icon: <BoxesIcon /> },
+      { href: '/dashboard/playground', label: 'Playground', icon: <MessageSquareCodeIcon /> },
+      { href: '/dashboard/usage', label: 'Usage', icon: <BarChart3Icon /> },
       { href: '/dashboard/billing', label: 'Billing', icon: <CreditCardIcon /> },
     ],
   },
@@ -48,7 +43,7 @@ const NAV: { title?: string; items: NavItem[] }[] = [
     title: 'Settings',
     items: [
       { href: '/dashboard/settings/security', label: 'Security', icon: <ShieldIcon /> },
-      { href: '/dashboard/docs', label: 'Docs', icon: <BookOpenIcon />, soon: true },
+      { href: '/dashboard/docs', label: 'Docs', icon: <BookOpenIcon /> },
     ],
   },
 ];

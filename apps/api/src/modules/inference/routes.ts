@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import {
   getAdapter,
@@ -40,6 +39,9 @@ import {
   markCredentialInvalid,
   resolveApiKey,
 } from '../byok/state.js';
+import { ensureUserAndAccount } from '../../auth/accounts.js';
+import { authOf, type AuthGuards } from '../../auth/plugin.js';
+import { anonProvider } from '../usage/provider-label.js';
 import { consume } from './rate-limit.js';
 import type { StatsStore } from './stats-store.js';
 
@@ -57,11 +59,8 @@ export interface InferenceDeps {
   masterKey: Buffer;
   notifier: Notifier;
   holds: Holds;
+  guards: AuthGuards;
 }
-
-/** Anonymised, stable provider id for the x-nacre-provider header. */
-export const anonProvider = (providerId: string) =>
-  `p_${createHash('sha256').update(providerId).digest('hex').slice(0, 12)}`;
 
 const CAPABILITY_TEXT = {
   supportsTools: { label: 'tool calling', param: 'tools' },
@@ -181,7 +180,10 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
     const key = req.apiKey;
     if (!key) throw new Error('rateLimit before requireApiKey');
     const r = await consume(deps.redis, [
-      { key: `key:${key.apiKeyId}`, perMinute: deps.env.RATE_LIMIT_RPM_PER_KEY },
+      {
+        key: `key:${key.apiKeyId ?? `playground:${key.accountId}`}`,
+        perMinute: deps.env.RATE_LIMIT_RPM_PER_KEY,
+      },
       { key: `acct:${key.accountId}`, perMinute: deps.env.RATE_LIMIT_RPM_PER_ACCOUNT },
     ]);
     void reply.header('x-ratelimit-limit-requests', String(r.limit));
@@ -241,7 +243,7 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
   });
 
   // ---- POST /v1/chat/completions ----------------------------------------------------
-  app.post('/v1/chat/completions', { preHandler }, async (req, reply) => {
+  async function chatCompletions(req: FastifyRequest, reply: FastifyReply) {
     const body = chatCompletionRequestSchema.parse(req.body);
     const apiKey = req.apiKey;
     if (!apiKey) throw new Error('unreachable: requireApiKey sets apiKey');
@@ -563,7 +565,30 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
         if (quotaKey) await returnByokQuota(deps.redis, quotaKey);
       }
     }
-  });
+  }
+
+  app.post('/v1/chat/completions', { preHandler }, chatCompletions);
+
+  // ---- Dashboard playground ---------------------------------------------------------------
+  // The same gateway, billed to the account the same way, but authenticated by the dashboard
+  // session instead of an API key, so people can try models before (or without) creating
+  // one. Usage rows have no apiKeyId and show as "Playground".
+  async function playgroundIdentity(req: FastifyRequest): Promise<void> {
+    const { account } = await ensureUserAndAccount(deps.db, authOf(req));
+    if (account.status !== 'active') {
+      throw new AppError(403, 'permission_error', 'This account is suspended.', {
+        code: 'account_suspended',
+      });
+    }
+    req.apiKey = { apiKeyId: null, accountId: account.id };
+  }
+  app.post(
+    '/api/playground/chat/completions',
+    {
+      preHandler: [deps.guards.requireUser, deps.guards.requireMfa, playgroundIdentity, rateLimit],
+    },
+    chatCompletions,
+  );
 }
 
 /** Relay a stream that has already produced its first chunk. Errors become an SSE error event. */
@@ -591,17 +616,21 @@ async function streamToClient(
 
   reply.hijack();
   const res = reply.raw;
+  // After hijack() Fastify no longer sends the headers queued on the reply, so carry them
+  // over: CORS (the dashboard playground streams from the browser), rate-limit, request id.
+  const queued = Object.fromEntries(
+    Object.entries(reply.getHeaders()).filter(
+      (e): e is [string, string | number | string[]] => e[1] !== undefined,
+    ),
+  );
   res.writeHead(200, {
+    ...queued,
     'content-type': 'text/event-stream; charset=utf-8',
     'cache-control': 'no-cache, no-transform',
     connection: 'keep-alive',
     'x-accel-buffering': 'no',
     'x-request-id': req.id,
     'x-nacre-provider': anonProvider(providerId),
-    'x-ratelimit-limit-requests': String(reply.getHeader('x-ratelimit-limit-requests') ?? ''),
-    'x-ratelimit-remaining-requests': String(
-      reply.getHeader('x-ratelimit-remaining-requests') ?? '',
-    ),
   });
 
   const relay = async (chunk: ChatCompletionChunk) => {

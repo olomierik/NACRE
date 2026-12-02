@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from '../src/lib/db.js';
 import type { RedisClient } from '../src/lib/redis.js';
 import type { CatalogCache } from '../src/modules/inference/catalog.js';
-import { anonProvider } from '../src/modules/inference/routes.js';
+import { anonProvider } from '../src/modules/usage/provider-label.js';
 import { bearer, buildTestApp, errorOf, resetDb, signToken } from './helpers.js';
 import { createApiKey, PLATFORM_KEYS, seedTestCatalog } from './inference-fixtures.js';
 import { startMockUpstream, type MockUpstream } from './mock-upstream.js';

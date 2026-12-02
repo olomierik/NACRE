@@ -31,17 +31,36 @@ export async function toApiError(res: Response): Promise<ApiError> {
  * Call the Nacre dashboard API with the current Supabase access token. The token goes in
  * the Authorization header (no cookies), so cross-site requests can't ride on it.
  */
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function authorization(): Promise<string> {
   const supabase = createClient();
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new ApiError('You are signed out.', 401, 'missing_session');
+  return `Bearer ${token}`;
+}
 
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  headers.set('authorization', `Bearer ${token}`);
+  headers.set('authorization', await authorization());
   if (init.body !== undefined) headers.set('content-type', 'application/json');
 
   const res = await fetch(`${publicEnv.NEXT_PUBLIC_API_URL}${path}`, { ...init, headers });
   if (!res.ok) throw await toApiError(res);
   return (await res.json()) as T;
+}
+
+/** POST JSON and return the raw (streaming) response; throws ApiError on non-2xx. */
+export async function apiStream(
+  path: string,
+  body: unknown,
+  signal: AbortSignal,
+): Promise<Response> {
+  const res = await fetch(`${publicEnv.NEXT_PUBLIC_API_URL}${path}`, {
+    method: 'POST',
+    headers: { authorization: await authorization(), 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) throw await toApiError(res);
+  return res;
 }

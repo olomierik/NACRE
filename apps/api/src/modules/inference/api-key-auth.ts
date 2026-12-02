@@ -5,7 +5,8 @@ import { AppError } from '../../lib/errors.js';
 import type { RedisClient } from '../../lib/redis.js';
 
 export interface ApiKeyIdentity {
-  apiKeyId: string;
+  /** Null for dashboard playground requests (signed-in session, no API key). */
+  apiKeyId: string | null;
   accountId: string;
 }
 

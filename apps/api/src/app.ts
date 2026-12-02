@@ -16,6 +16,8 @@ import type { RedisClient } from './lib/redis.js';
 import { byokRoutes } from './modules/byok/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
 import { catalogCache, type CatalogCache } from './modules/inference/catalog.js';
+import { modelsRoutes } from './modules/models/routes.js';
+import { usageRoutes } from './modules/usage/routes.js';
 import { inferenceRoutes } from './modules/inference/routes.js';
 import { statsStore } from './modules/inference/stats-store.js';
 import { keysRoutes } from './modules/keys/routes.js';
@@ -75,7 +77,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // browser never sends credentials implicitly and CSRF does not apply.
   await app.register(cors, {
     origin: env.WEB_ORIGIN,
-    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     allowedHeaders: ['authorization', 'content-type'],
     exposedHeaders: ['x-request-id'],
     maxAge: 600,
@@ -96,9 +98,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     deps.payments !== undefined
       ? deps.payments
       : env.STRIPE_SECRET_KEY
-        ? createStripePayments(env.STRIPE_SECRET_KEY, env.STRIPE_WEBHOOK_SECRET)
+        ? createStripePayments(
+            env.STRIPE_SECRET_KEY,
+            env.STRIPE_WEBHOOK_SECRET,
+            env.STRIPE_API_BASE,
+          )
         : null;
   billingRoutes(app, { env, db: deps.db, holds, guards, payments });
+  modelsRoutes(app, { db: deps.db, guards, catalog });
+  usageRoutes(app, { db: deps.db, guards });
   inferenceRoutes(app, {
     env,
     db: deps.db,
@@ -108,6 +116,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     masterKey,
     notifier: deps.notifier ?? logNotifier(app.log),
     holds,
+    guards,
   });
 
   app.addHook('onClose', async () => {

@@ -28,6 +28,12 @@ restraint, not from hype.
 - **Texture:** a faint dot grid masked with a radial fade behind the hero; nothing else.
 - **Motion:** 150–200ms ease-out on hover/focus; no parallax, no autoplay.
 - **Status colours:** emerald = live/ok, amber = coming soon/attention, red = destructive.
+- **Charts:** one series per chart, in `--chart-1` (`#9887ef`, the brand's violet), which
+  passes the data-viz palette checks on the canvas (lightness band, chroma floor, ≥ 3:1
+  contrast); the lighter `--nacre-lilac` does not, so it is never used for data. Thin bars
+  with 4px rounded ends on the baseline, a faint 3-line grid, a hover tooltip on every bar,
+  and a screen-reader table. Never two y-axes; a second measure gets its own chart or a
+  metric toggle. Text in charts uses text colours, never the series colour.
 
 ## Page patterns
 - **Landing:** nav → hero (headline, sub, 2 CTAs, trust micro-row, code window with

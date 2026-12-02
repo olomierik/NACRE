@@ -44,6 +44,11 @@ export const envSchema = z.object({
   /** Stripe Price ids for the monthly BYOK plans (prices live in Stripe, not in code). */
   STRIPE_PRICE_PRO: z.string().startsWith('price_').optional(),
   STRIPE_PRICE_TEAM: z.string().startsWith('price_').optional(),
+  /**
+   * Development/test only: send Stripe API calls to a local mock (e.g. stripe-mock) instead
+   * of api.stripe.com. Refused in production.
+   */
+  STRIPE_API_BASE: z.url().optional(),
   /** Allowed custom top-up range, in US cents. */
   TOPUP_MIN_CENTS: z.coerce.number().int().positive().default(500),
   TOPUP_MAX_CENTS: z.coerce.number().int().positive().default(100_000),
@@ -64,6 +69,11 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
   if (!result.success) {
     const lines = result.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`);
     throw new EnvError(`Invalid environment configuration:\n${lines.join('\n')}`);
+  }
+  if (result.data.NODE_ENV === 'production' && result.data.STRIPE_API_BASE) {
+    throw new EnvError(
+      'Invalid environment configuration:\n  - STRIPE_API_BASE: not allowed in production',
+    );
   }
   return result.data;
 }

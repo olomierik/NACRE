@@ -79,3 +79,93 @@ export interface LedgerEntryDto {
   description: string | null;
   createdAt: string;
 }
+
+export interface CatalogProvider {
+  slug: string;
+  name: string;
+  /** Nacre can serve this route with its own key, billed from credits. */
+  platform: boolean;
+  yourKey: 'valid' | 'invalid' | null;
+  usable: boolean;
+}
+
+export interface CatalogModel {
+  id: string;
+  displayName: string;
+  vendor: string;
+  contextLength: number;
+  maxOutputTokens: number;
+  inputPriceMicrosPer1M: string;
+  outputPriceMicrosPer1M: string;
+  capabilities: { tools: boolean; vision: boolean; jsonMode: boolean };
+  byokOnly: boolean;
+  availableToYou: boolean;
+  providers: CatalogProvider[];
+}
+
+export interface Catalog {
+  data: CatalogModel[];
+  aliases: { id: string; models: string[] }[];
+}
+
+export type UsageRange = '24h' | '7d' | '30d';
+
+export interface UsageMetrics {
+  requests: number;
+  spendMicros: string;
+  inputTokens: number;
+  outputTokens: number;
+}
+
+export interface KeyRef {
+  id: string;
+  name: string;
+  prefix: string | null;
+  revoked: boolean;
+}
+
+export interface ProviderRef {
+  slug: string;
+  name: string;
+}
+
+export interface UsageSummary {
+  range: UsageRange;
+  bucketSeconds: number;
+  totals: UsageMetrics & {
+    errors: number;
+    latencyP50Ms: number | null;
+    latencyP95Ms: number | null;
+    ttftP50Ms: number | null;
+  };
+  series: (UsageMetrics & { t: string; errors: number })[];
+  byModel: (UsageMetrics & { model: string })[];
+  byKey: (UsageMetrics & { key: KeyRef })[];
+  byProvider: (UsageMetrics & { provider: ProviderRef | null; credential: 'platform' | 'byok' })[];
+}
+
+export interface RequestLogEntry {
+  id: string;
+  requestId: string;
+  createdAt: string;
+  model: string;
+  provider: ProviderRef | null;
+  credential: 'platform' | 'byok';
+  key: KeyRef;
+  status: 'success' | 'error' | 'client_closed';
+  errorCode: string | null;
+  stream: boolean;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  usageEstimated: boolean;
+  priceMicros: string;
+  latencyMs: number | null;
+  ttftMs: number | null;
+}
+
+export interface RequestLogFilters {
+  status?: RequestLogEntry['status'];
+  model?: string;
+  key?: string;
+}

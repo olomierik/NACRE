@@ -253,6 +253,38 @@ Format: date — decision — why — source (if any).
   transaction history) and live balance/spend on the overview. The dashboard is now
   responsive (sidebar becomes a drawer below 768 px).
 
+## Developer dashboard (M5)
+
+- **2026-12-02 — Playground runs on the dashboard session, not an API key.**
+  `POST /api/playground/chat/completions` uses the same gateway handler as `/v1` (routing,
+  reservations, billing, rate limits), authenticated by the Supabase session with 2FA
+  enforced. People can try models before creating a key, and no key has to be pasted into
+  the browser. Usage rows have `api_key_id = NULL` and show as "Playground" (migration
+  `20261202120000_playground_usage`).
+- **2026-12-02 — Provider names in the customer's own dashboard.** Usage "by provider", the
+  request log and the catalogue name third-party API providers (they already appear in
+  ledger descriptions, and BYOK users pick them by name). Compute-network miners (Phase 2,
+  `kind = miner`) are shown only as "Nacre compute network" with the anonymised id, matching
+  the `x-nacre-provider` header. Customers never see upstream costs or margins.
+- **2026-12-02 — Usage analytics** are computed on request from `usage_events` (indexed by
+  account + time): hourly buckets for 24h, UTC-day buckets for 7d/30d (`date_bin`), empty
+  buckets filled, p50/p95 latency and median time to first token. Fine at current volume;
+  pre-aggregate if it gets slow.
+- **2026-12-02 — Fixed: CORS didn't allow `PUT`**, so saving a provider key from a browser
+  failed the preflight (since M3c). Now covered by a test for every method the dashboard
+  uses.
+- **2026-12-02 — Fixed: streamed responses dropped queued headers** (CORS, rate-limit)
+  because the stream writes raw headers after `reply.hijack()`. API clients were unaffected;
+  browser streaming (the playground) was blocked. Queued headers are now carried over;
+  regression-tested.
+- **2026-12-02 — `STRIPE_API_BASE`** (dev/test only, refused when `NODE_ENV=production`)
+  points the Stripe SDK at a local mock such as stripe-mock.
+- **2026-12-02 — Acceptance walkthrough (BUILD_PLAN M5):** a scripted browser run against
+  the full stack (mock Supabase auth, a fake Stripe that sends signed webhooks, mock
+  upstream) signs up, signs in, pays $10 through Checkout, creates a key and makes a call
+  with the official `openai` Node SDK, then sees it in the request log: 5.3 s automated,
+  16 clicks and form fields. Real-world time is dominated by typing and the confirmation email.
+
 ## VERIFY status
 
 - **ARCH VERIFY 3 (Pearl-subsidised models on Together) — partially resolved, still open.**
