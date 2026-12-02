@@ -89,3 +89,7 @@ export function last4(secret: string): string {
 }
 
 export const platformKeyContext = (providerId: string) => `provider:${providerId}:platform_key`;
+
+/** BYOK keys are bound to their account and provider (one key per pair). */
+export const byokKeyContext = (accountId: string, providerId: string) =>
+  `byok:${accountId}:${providerId}`;

@@ -9,11 +9,13 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { publicEnv } from '@/env';
-import { useApiKeys, useMe } from '@/lib/queries';
+import { useApiKeys, useMe, useProviderKeys } from '@/lib/queries';
 
 export default function OverviewPage() {
   const me = useMe();
   const keys = useApiKeys();
+  const providerKeys = useProviderKeys();
+  const hasProviderKey = (providerKeys.data ?? []).some((k) => k.status === 'valid');
   const hasKey = (keys.data ?? []).some((k) => !k.revokedAt);
   const mfaOn = me.data?.mfa.enrolled ?? false;
 
@@ -25,7 +27,12 @@ export default function OverviewPage() {
       href: '/dashboard/settings/security',
     },
     { done: hasKey, label: 'Create an API key', href: '/dashboard/keys' },
-    { done: false, label: 'Add credits or connect your own provider keys', soon: true },
+    {
+      done: hasProviderKey,
+      label: 'Optional: connect your own provider keys',
+      href: '/dashboard/provider-keys',
+    },
+    { done: false, label: 'Add credits', soon: true },
   ];
 
   return (

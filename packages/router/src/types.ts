@@ -65,6 +65,12 @@ export interface RouteRequest {
   maxOutputTokens: number | null;
   /** Account setting: may a concrete-model request fall back to a different model? */
   allowModelFallback: boolean;
+  /**
+   * Account setting: when the account has its own key (BYOK) for a provider that can serve
+   * this request, may we still use paid platform keys? Off by default: we never silently
+   * move a BYOK user onto platform billing.
+   */
+  platformFallback: boolean;
 }
 
 export type CircuitPhase = 'closed' | 'open' | 'half_open';
@@ -90,8 +96,11 @@ export type CredentialSource = 'platform' | 'byok';
 export interface RouteContext {
   now: number;
   statsFor(providerId: string, modelId: string): RouteStats;
-  /** Which credential would be used for this provider, or null if none is usable. */
-  credentialFor(provider: CatalogProvider): CredentialSource | null;
+  /**
+   * Which credential would be used for this provider: 'byok' / 'platform', 'byok_invalid'
+   * when the account's own key for it was rejected, or null if none is usable.
+   */
+  credentialFor(provider: CatalogProvider): CredentialSource | 'byok_invalid' | null;
 }
 
 export interface Candidate {
@@ -107,6 +116,7 @@ export type RouteError =
   | { kind: 'capability_unsupported'; model: string; capability: CapabilityName }
   | { kind: 'max_tokens_exceeded'; model: string; limit: number }
   | { kind: 'byok_required'; model: string }
+  | { kind: 'byok_invalid'; model: string; providerIds: string[] }
   | { kind: 'no_provider_available'; model: string };
 
 export type RouteResult =

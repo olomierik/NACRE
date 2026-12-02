@@ -23,7 +23,15 @@ import { tokenCostMicros } from '../../lib/money.js';
 import type { RedisClient } from '../../lib/redis.js';
 import { apiKeyGuard } from './api-key-auth.js';
 import type { CatalogCache, LoadedCatalog } from './catalog.js';
-import { credentialFor, resolveApiKey } from './credentials.js';
+import { byokPlatformFeeMicros } from '../../lib/fees.js';
+import type { Notifier } from '../../lib/notify.js';
+import {
+  credentialFor,
+  loadRoutingState,
+  markCredentialInvalid,
+  resolveApiKey,
+  type AccountRoutingState,
+} from '../byok/state.js';
 import { consume } from './rate-limit.js';
 import type { StatsStore } from './stats-store.js';
 
@@ -39,6 +47,7 @@ export interface InferenceDeps {
   catalog: CatalogCache;
   stats: StatsStore;
   masterKey: Buffer;
+  notifier: Notifier;
 }
 
 /** Anonymised, stable provider id for the x-nacre-provider header. */
@@ -51,8 +60,14 @@ const CAPABILITY_TEXT = {
   supportsJsonMode: { label: 'JSON mode', param: 'response_format' },
 } as const;
 
-function routeError(e: RouteError): AppError {
+function routeError(e: RouteError, catalog: LoadedCatalog): AppError {
   switch (e.kind) {
+    case 'byok_invalid': {
+      const names = e.providerIds
+        .map((id) => catalog.providers.get(id)?.name ?? 'the provider')
+        .join(', ');
+      return providerKeyInvalid(names);
+    }
     case 'model_not_found':
       return new AppError(
         404,
@@ -100,6 +115,14 @@ function routeError(e: RouteError): AppError {
       );
   }
 }
+
+const providerKeyInvalid = (providerNames: string) =>
+  new AppError(
+    403,
+    'permission_error',
+    `Your saved ${providerNames} API key was rejected by the provider. Update it in the Nacre dashboard under Provider keys.`,
+    { code: 'provider_key_invalid' },
+  );
 
 const fromCanonical = (e: CanonicalError) =>
   new AppError(e.status, e.type, e.message, { code: e.code, param: e.param });
@@ -150,15 +173,22 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
   const preHandler = [requireApiKey, rateLimit];
 
   // ---- GET /v1/models ---------------------------------------------------------------
-  app.get('/v1/models', { preHandler }, async () => {
-    const catalog = await deps.catalog.get();
+  app.get('/v1/models', { preHandler }, async (req) => {
+    const apiKey = req.apiKey;
+    if (!apiKey) throw new Error('unreachable: requireApiKey sets apiKey');
+    const [catalog, state] = await Promise.all([
+      deps.catalog.get(),
+      loadRoutingState(deps.db, apiKey.accountId),
+    ]);
     const { models, routes, providers, aliases } = catalog.router;
     const providerById = new Map(providers.map((p) => [p.id, p]));
     const reachable = new Set(
       routes
         .filter((r) => {
           const p = providerById.get(r.providerId);
-          return r.active && p?.status === 'active' && credentialFor(catalog, p) !== null;
+          if (!r.active || p?.status !== 'active') return false;
+          const c = credentialFor(catalog, state, p);
+          return c === 'byok' || c === 'platform';
         })
         .map((r) => r.modelId),
     );
@@ -188,7 +218,10 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
     const body = chatCompletionRequestSchema.parse(req.body);
     const apiKey = req.apiKey;
     if (!apiKey) throw new Error('unreachable: requireApiKey sets apiKey');
-    const catalog = await deps.catalog.get();
+    const [catalog, state] = await Promise.all([
+      deps.catalog.get(),
+      loadRoutingState(deps.db, apiKey.accountId),
+    ]);
     const now = Date.now();
 
     const stats = await deps.stats.snapshot(catalog.router.routes, now);
@@ -197,17 +230,27 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
         model: body.model,
         needs: requiredCapabilities(body),
         maxOutputTokens: body.max_completion_tokens ?? body.max_tokens ?? null,
-        allowModelFallback: false,
+        allowModelFallback: state.allowModelFallback,
+        platformFallback: state.allowPlatformFallback,
       },
       catalog.router,
       {
         now,
         statsFor: (p, m) =>
           stats.get(`${p}/${m}`) ?? { ewmaTtftMs: null, circuit: newCircuit(now), inFlight: 0 },
-        credentialFor: (p) => credentialFor(catalog, p),
+        credentialFor: (p) => credentialFor(catalog, state, p),
       },
     );
-    if (!result.ok) throw routeError(result.error);
+    if (!result.ok) {
+      // A byok_only account without any saved key: say what it needs.
+      const error =
+        result.error.kind === 'no_provider_available' &&
+        state.policy === 'byok_only' &&
+        state.credentials.size === 0
+          ? { kind: 'byok_required' as const, model: result.error.model }
+          : result.error;
+      throw routeError(error, catalog);
+    }
 
     // Abort upstream work if the client goes away.
     const clientGone = new AbortController();
@@ -238,6 +281,8 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
 
     const started = performance.now();
     let lastError: CanonicalError | null = null;
+    // Set when an upstream rejected the account's own key (BYOK).
+    let rejectedByokProvider: string | null = null;
 
     for (const [index, attempt] of attempts.entries()) {
       const { candidate } = attempt;
@@ -250,7 +295,7 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
       try {
         const ctx: UpstreamCtx = {
           ...attempt.ctx,
-          apiKey: resolveApiKey(catalog, info.id, deps.masterKey),
+          apiKey: resolveApiKey(catalog, state, info.id, candidate.credential, deps.masterKey),
         };
         const log = {
           requestId: req.id,
@@ -270,7 +315,7 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
             { success: true, ttftMs: latencyMs },
             Date.now(),
           );
-          logUsage(req, catalog, candidate, completion.usage, {
+          logUsage(req, deps.env, catalog, state, candidate, completion.usage, {
             ...log,
             latencyMs,
             ttftMs: latencyMs,
@@ -308,7 +353,7 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
               .catch((err: unknown) => {
                 req.log.warn({ err }, 'failed to record router stats');
               });
-            logUsage(req, catalog, candidate, usage, {
+            logUsage(req, deps.env, catalog, state, candidate, usage, {
               ...log,
               latencyMs: Math.round(performance.now() - t0),
               ttftMs,
@@ -332,7 +377,15 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
               }
             : adapter.mapError(e);
         lastError = ce;
-        const providerFault = ce.retryable && ce.code !== 'client_closed';
+        const byok = candidate.credential === 'byok';
+        if (byok && ce.code === 'upstream_auth_failed') {
+          rejectedByokProvider = info.name;
+          await markCredentialInvalid(deps, req, state, info.id, info.name);
+        }
+        // A bad or rate-limited customer key says nothing about the provider's health.
+        const customerKeyIssue =
+          byok && (ce.code === 'upstream_auth_failed' || ce.code === 'upstream_rate_limited');
+        const providerFault = ce.retryable && ce.code !== 'client_closed' && !customerKeyIssue;
         if (providerFault) {
           await deps.stats.record(
             candidate.provider.id,
@@ -361,6 +414,9 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
       { elapsedMs: Math.round(performance.now() - started), attempts: attempts.length },
       'all upstream attempts failed',
     );
+    if (rejectedByokProvider && lastError?.code === 'upstream_auth_failed') {
+      throw providerKeyInvalid(rejectedByokProvider);
+    }
     throw fromCanonical(
       lastError ?? {
         status: 503,
@@ -445,7 +501,9 @@ async function streamToClient(
 
 function logUsage(
   req: FastifyRequest,
+  env: Env,
   catalog: LoadedCatalog,
+  state: AccountRoutingState,
   candidate: Candidate,
   usage: Usage | undefined | null,
   meta: Record<string, unknown>,
@@ -453,14 +511,23 @@ function logUsage(
   const price = catalog.prices.get(candidate.model.id);
   const inputTokens = usage?.prompt_tokens ?? 0;
   const outputTokens = usage?.completion_tokens ?? 0;
-  const priceMicros = price
+  // Token value at our list price.
+  const equivalentValueMicros = price
     ? tokenCostMicros(inputTokens, price.inMicrosPer1M) +
       tokenCostMicros(outputTokens, price.outMicrosPer1M)
     : 0n;
-  const costMicros =
-    tokenCostMicros(inputTokens, candidate.route.costInMicrosPer1M) +
-    tokenCostMicros(outputTokens, candidate.route.costOutMicrosPer1M);
-  // Metadata only — never prompts or completions. Persisted as UsageEvent in M4.
+  const byok = candidate.credential === 'byok';
+  // BYOK: the provider bills the developer for tokens; we charge only the platform fee and
+  // pay nothing upstream. Platform: we charge list price and pay the provider's cost.
+  const platformFeeMicros = byok
+    ? byokPlatformFeeMicros(equivalentValueMicros, state.plan, env)
+    : 0n;
+  const priceMicros = byok ? platformFeeMicros : equivalentValueMicros;
+  const costMicros = byok
+    ? 0n
+    : tokenCostMicros(inputTokens, candidate.route.costInMicrosPer1M) +
+      tokenCostMicros(outputTokens, candidate.route.costOutMicrosPer1M);
+  // Metadata only — never prompts, completions or keys. Persisted as UsageEvent in M4.
   req.log.info(
     {
       ...meta,
@@ -470,7 +537,10 @@ function logUsage(
       usageMissing: !usage,
       priceMicros: priceMicros.toString(),
       costMicros: costMicros.toString(),
+      platformFeeMicros: platformFeeMicros.toString(),
+      equivalentValueMicros: equivalentValueMicros.toString(),
       credentialSource: candidate.credential,
+      plan: state.plan,
     },
     'inference usage',
   );

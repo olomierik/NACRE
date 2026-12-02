@@ -55,13 +55,14 @@ const req = (model: string, extra: Partial<RouteRequest> = {}): RouteRequest => 
   needs: NONE,
   maxOutputTokens: null,
   allowModelFallback: false,
+  platformFallback: false,
   ...extra,
 });
 
 function ctx(
   opts: {
     stats?: Record<string, Partial<RouteStats>>;
-    creds?: Record<string, CredentialSource | null>;
+    creds?: Record<string, CredentialSource | 'byok_invalid' | null>;
     now?: number;
   } = {},
 ): RouteContext {
@@ -316,5 +317,63 @@ describe('selectProviders — model fallback', () => {
     expect(
       ids(selectProviders(req('vendor/c', { allowModelFallback: true }), catalog, ctx())),
     ).toEqual(['p/c']);
+  });
+});
+
+describe('selectProviders — BYOK credential policy', () => {
+  // `byok` serves the model on the account's own key; `plat` on the platform key.
+  const catalog: Catalog = {
+    models: [model('a')],
+    providers: [provider('plat'), provider('byok', { resaleAllowed: false })],
+    routes: [
+      route('plat', 'a', { costInMicrosPer1M: 1n, costOutMicrosPer1M: 1n }),
+      route('byok', 'a', { costInMicrosPer1M: 900n, costOutMicrosPer1M: 900n }),
+    ],
+    aliases: [],
+  };
+
+  it('uses only the account key when it has one (no silent platform fallback)', () => {
+    const r = selectProviders(req('vendor/a'), catalog, ctx({ creds: { byok: 'byok' } }));
+    expect(ids(r)).toEqual(['byok/a']);
+  });
+
+  it('with platform fallback allowed, prefers the account key even when platform is cheaper', () => {
+    const r = selectProviders(
+      req('vendor/a', { platformFallback: true }),
+      catalog,
+      ctx({ creds: { byok: 'byok' } }),
+    );
+    expect(ids(r)).toEqual(['byok/a', 'plat/a']);
+  });
+
+  it('reports an invalid account key instead of falling back to platform', () => {
+    const r = selectProviders(req('vendor/a'), catalog, ctx({ creds: { byok: 'byok_invalid' } }));
+    expect(r).toEqual({
+      ok: false,
+      error: { kind: 'byok_invalid', model: 'vendor/a', providerIds: ['byok'] },
+    });
+  });
+
+  it('falls back to platform past an invalid key only when allowed', () => {
+    const r = selectProviders(
+      req('vendor/a', { platformFallback: true }),
+      catalog,
+      ctx({ creds: { byok: 'byok_invalid' } }),
+    );
+    expect(ids(r)).toEqual(['plat/a']);
+  });
+
+  it('keeps blocking platform when the account key provider is unhealthy', () => {
+    const open = { ...newCircuit(0), openUntil: 2_000_000 };
+    const r = selectProviders(
+      req('vendor/a'),
+      catalog,
+      ctx({ creds: { byok: 'byok' }, stats: { 'byok/a': { circuit: open } } }),
+    );
+    expect(ids(r)).toBe('no_provider_available');
+  });
+
+  it('is unaffected when the account has no keys', () => {
+    expect(ids(selectProviders(req('vendor/a'), catalog, ctx()))).toEqual(['plat/a']);
   });
 });

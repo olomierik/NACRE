@@ -61,7 +61,15 @@ export async function signToken(opts: TokenOpts = {}): Promise<string> {
     .sign(privateKey);
 }
 
+export interface Notification {
+  email: string;
+  accountId: string;
+  providerName: string;
+  last4: string;
+}
+
 export interface TestApp {
+  notifications: Notification[];
   app: FastifyInstance;
   db: Db;
   redis: RedisClient;
@@ -78,7 +86,14 @@ export async function buildTestApp(
   const redis = createRedis(env.REDIS_URL, `test:${randomUUID()}:`);
   const catalog = catalogCache(db, 0);
   const logs: string[] = [];
+  const notifications: Notification[] = [];
   const deps: AppDeps = {
+    notifier: {
+      providerKeyInvalid: (n) => {
+        notifications.push(n);
+        return Promise.resolve();
+      },
+    },
     env,
     db,
     redis,
@@ -88,13 +103,13 @@ export async function buildTestApp(
     ...(opts.captureLogs ? { logStream: { write: (m: string) => void logs.push(m) } } : {}),
   };
   const app = await buildApp(deps);
-  return { app, db, redis, catalog, logs };
+  return { app, db, redis, catalog, logs, notifications };
 }
 
 export async function resetDb(db: Db): Promise<void> {
   assertTestDatabase(TEST_DATABASE_URL);
   await db.$executeRawUnsafe(
-    'TRUNCATE TABLE audit_logs, api_keys, accounts, users, provider_models, model_aliases, models, providers, auth.mfa_factors RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE audit_logs, api_keys, provider_credentials, account_settings, accounts, users, provider_models, model_aliases, models, providers, auth.mfa_factors RESTART IDENTITY CASCADE',
   );
 }
 

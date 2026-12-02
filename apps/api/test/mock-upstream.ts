@@ -33,7 +33,52 @@ export async function startMockUpstream() {
   const calls: UpstreamCall[] = [];
   const mode = new Map<string, Mode>();
 
-  app.get('/:provider/v1/models', () => ({ object: 'list', data: [{ id: 'upstream-model' }] }));
+  const presented = (req: { headers: Record<string, string | string[] | undefined> }) =>
+    String(
+      req.headers['x-goog-api-key'] ?? req.headers['x-api-key'] ?? req.headers.authorization ?? '',
+    ).replace(/^Bearer /, '');
+  /** Keys containing REJECT are refused, like a revoked key at a real provider. */
+  const rejected = (
+    req: { headers: Record<string, string | string[] | undefined> },
+    provider: string,
+  ) => presented(req).includes('REJECT') || mode.get(provider) === 'auth-401';
+
+  // Models listing (used to test keys). Same path for OpenAI-compatible and Claude.
+  app.get<{ Params: { provider: string } }>('/:provider/v1/models', (req, reply) => {
+    calls.push({
+      provider: req.params.provider,
+      authorization: presented(req),
+      body: { path: 'models' },
+    });
+    if (rejected(req, req.params.provider)) {
+      return reply.code(401).send({
+        error: {
+          message: `Incorrect API key provided: ${presented(req)}`,
+          type: 'authentication_error',
+        },
+      });
+    }
+    if (mode.get(req.params.provider) === 'fail-500')
+      return reply.code(500).send({ error: { message: 'down' } });
+    return { object: 'list', data: [{ id: 'upstream-model' }], has_more: false };
+  });
+  app.get<{ Params: { provider: string } }>('/:provider/v1beta/models', (req, reply) => {
+    calls.push({
+      provider: req.params.provider,
+      authorization: presented(req),
+      body: { path: 'models' },
+    });
+    if (rejected(req, req.params.provider)) {
+      return reply.code(403).send({
+        error: {
+          code: 403,
+          message: `API key ${presented(req)} is invalid`,
+          status: 'PERMISSION_DENIED',
+        },
+      });
+    }
+    return { models: [{ name: 'models/upstream-model' }] };
+  });
 
   app.post<{ Params: { provider: string } }>(
     '/:provider/v1/chat/completions',
@@ -45,10 +90,11 @@ export async function startMockUpstream() {
 
       if (m === 'fail-500')
         return reply.code(500).send({ error: { message: 'upstream exploded' } });
-      if (m === 'auth-401') {
+      if (m === 'auth-401' || presented(req).includes('REJECT')) {
         return reply.code(401).send({
           error: {
-            message: 'Incorrect API key provided: sk-plat-SECRET-123456',
+            // Real providers echo part of the presented key; we echo all of it.
+            message: `Incorrect API key provided: ${presented(req)}`,
             code: 'invalid_api_key',
           },
         });
@@ -159,8 +205,8 @@ export async function startMockUpstream() {
     const err = (status: number, type: string, message: string) =>
       reply.code(status).send({ type: 'error', error: { type, message } });
     if (m === 'fail-500') return err(500, 'api_error', 'upstream exploded');
-    if (m === 'auth-401')
-      return err(401, 'authentication_error', 'invalid x-api-key sk-ant-SECRET-123456');
+    if (m === 'auth-401' || presented(req).includes('REJECT'))
+      return err(401, 'authentication_error', `invalid x-api-key ${presented(req)}`);
     if (m === 'bad-400') return err(400, 'invalid_request_error', 'max_tokens: must be positive');
     if (m === 'hang') return new Promise(() => undefined);
 
@@ -289,12 +335,8 @@ export async function startMockUpstream() {
       const err = (code: number, status: string, message: string) =>
         reply.code(code).send({ error: { code, message, status } });
       if (m === 'fail-500') return err(500, 'INTERNAL', 'upstream exploded');
-      if (m === 'auth-401')
-        return err(
-          403,
-          'PERMISSION_DENIED',
-          'API key AIzaSECRET123456789012345678901 was reported as leaked',
-        );
+      if (m === 'auth-401' || presented(req).includes('REJECT'))
+        return err(403, 'PERMISSION_DENIED', `API key ${presented(req)} was reported as leaked`);
       if (m === 'bad-400')
         return err(400, 'INVALID_ARGUMENT', 'Invalid value at generation_config.temperature');
       if (m === 'hang') return new Promise(() => undefined);

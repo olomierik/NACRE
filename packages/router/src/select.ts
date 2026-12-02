@@ -104,6 +104,8 @@ export function selectProviders(
   // Route-level filtering.
   let sawCapableRoute = false;
   let sawResaleBlocked = false;
+  let byokConfigured = false;
+  const invalidByok = new Set<string>();
   const usable: Omit<Candidate, 'score'>[] = [];
   for (const model of fits) {
     for (const route of catalog.routes) {
@@ -114,10 +116,16 @@ export function selectProviders(
       sawCapableRoute = true;
 
       const credential = ctx.credentialFor(provider);
+      if (credential === 'byok_invalid') {
+        byokConfigured = true;
+        invalidByok.add(provider.id);
+        continue;
+      }
       if (credential === null) {
         if (!provider.resaleAllowed) sawResaleBlocked = true;
         continue;
       }
+      if (credential === 'byok') byokConfigured = true;
       const stats = ctx.statsFor(provider.id, model.id);
       if (circuitPhase(stats.circuit, ctx.now) === 'open') continue;
       if (route.maxConcurrency !== null && stats.inFlight >= route.maxConcurrency) continue;
@@ -125,18 +133,30 @@ export function selectProviders(
     }
   }
 
-  if (usable.length === 0) {
+  // An account with its own key in play never lands on platform billing unless it opted in.
+  const allowed =
+    byokConfigured && !req.platformFallback
+      ? usable.filter((c) => c.credential === 'byok')
+      : usable;
+
+  if (allowed.length === 0) {
+    if (invalidByok.size > 0) {
+      return {
+        ok: false,
+        error: { kind: 'byok_invalid', model: req.model, providerIds: [...invalidByok] },
+      };
+    }
     const kind = sawCapableRoute && sawResaleBlocked ? 'byok_required' : 'no_provider_available';
     return { ok: false, error: { kind, model: req.model } };
   }
 
   const weights: Weights = { ...DEFAULT_WEIGHTS, ...alias?.weights };
   const price = normalize(
-    usable.map((c) => Number(c.route.costInMicrosPer1M + c.route.costOutMicrosPer1M)),
+    allowed.map((c) => Number(c.route.costInMicrosPer1M + c.route.costOutMicrosPer1M)),
   );
-  const latency = normalize(usable.map((c) => ctx.statsFor(c.provider.id, c.model.id).ewmaTtftMs));
+  const latency = normalize(allowed.map((c) => ctx.statsFor(c.provider.id, c.model.id).ewmaTtftMs));
 
-  const scored: Candidate[] = usable.map((c, i) => {
+  const scored: Candidate[] = allowed.map((c, i) => {
     const stats = ctx.statsFor(c.provider.id, c.model.id);
     const score =
       weights.price * (price[i] as number) +
@@ -146,12 +166,19 @@ export function selectProviders(
     return { ...c, score };
   });
 
-  // Requested-model candidates first, then fallback models; by score within each group.
-  // Stable: ties keep alias order, then catalogue route order.
-  const rank = (c: Candidate) => (fallbackModelIds.has(c.model.id) ? 1 : 0);
+  // Requested-model candidates first, then fallback models; within each, the account's own
+  // keys before platform keys; then by score. Stable: ties keep alias, then catalogue order.
+  const modelRank = (c: Candidate) => (fallbackModelIds.has(c.model.id) ? 1 : 0);
+  const credentialRank = (c: Candidate) => (c.credential === 'byok' ? 0 : 1);
   const candidates = scored
     .map((c, i) => ({ c, i }))
-    .sort((a, b) => rank(a.c) - rank(b.c) || a.c.score - b.c.score || a.i - b.i)
+    .sort(
+      (a, b) =>
+        modelRank(a.c) - modelRank(b.c) ||
+        credentialRank(a.c) - credentialRank(b.c) ||
+        a.c.score - b.c.score ||
+        a.i - b.i,
+    )
     .map(({ c }) => c);
   return { ok: true, isAlias: alias !== undefined, candidates };
 }

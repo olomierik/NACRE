@@ -16,7 +16,10 @@
     "SEED_ADMIN_EMAILS",
     "NACRE_MASTER_KEY",
     "RATE_LIMIT_RPM_PER_KEY",
-    "RATE_LIMIT_RPM_PER_ACCOUNT"
+    "RATE_LIMIT_RPM_PER_ACCOUNT",
+    "BYOK_FEE_BPS_FREE",
+    "BYOK_FEE_BPS_PRO",
+    "BYOK_FEE_BPS_TEAM"
   ],
   "tasks": {
     "build": {

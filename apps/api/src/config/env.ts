@@ -27,6 +27,13 @@ export const envSchema = z.object({
   /** Requests per minute allowed per API key and per account (token bucket). */
   RATE_LIMIT_RPM_PER_KEY: z.coerce.number().int().positive().default(600),
   RATE_LIMIT_RPM_PER_ACCOUNT: z.coerce.number().int().positive().default(1200),
+  /**
+   * BYOK platform fee per plan, in basis points of the equivalent token value at our list
+   * price (100 = 1 %). Founder decision (PRODUCT.md "BYOK platform fee"); 0 until set.
+   */
+  BYOK_FEE_BPS_FREE: z.coerce.number().int().min(0).max(10_000).default(0),
+  BYOK_FEE_BPS_PRO: z.coerce.number().int().min(0).max(10_000).default(0),
+  BYOK_FEE_BPS_TEAM: z.coerce.number().int().min(0).max(10_000).default(0),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -168,6 +168,35 @@ Format: date — decision — why — source (if any).
   0.05–0.1x of input; usage currently folds them into `prompt_tokens`. M4 must price
   cache tokens separately.
 
+## Bring your own key (M3c)
+
+- **2026-12-02 — One saved key per provider per account**, envelope-encrypted with AAD bound
+  to `byok:<accountId>:<providerId>`; decrypted only in memory for the request that uses it;
+  APIs return only the last 4 characters. Keys are verified with the provider (list-models
+  call) before saving; a rejected key is not saved. Providers that serve their model list
+  without auth (e.g. OpenRouter) can't be verified up front — a bad key there is caught on
+  first use.
+- **2026-12-02 — Policies:** `byok_first` (default) uses the account's key for a provider when
+  it has one, otherwise the platform key; `byok_only` never uses platform keys;
+  `platform_only` ignores saved keys. Platform keys still require `resaleAllowed`.
+- **2026-12-02 — No silent move to paid usage.** If any provider that can serve a request has
+  the account's own key (valid, rejected, or temporarily unhealthy), platform-key candidates
+  are excluded unless the account turned on `allowPlatformFallback`. Account keys are tried
+  before platform keys regardless of price.
+- **2026-12-02 — Rejected keys:** an upstream 401/403 on an account key marks it `invalid`,
+  writes an audit entry and notifies the owner; the request returns 403
+  `provider_key_invalid`, and later requests fail fast until the key is replaced or re-tested.
+  Customer-key auth failures and rate limits don't count against the provider's circuit
+  breaker.
+- **2026-12-02 — Notifications are logged** until a transactional email provider is chosen
+  (Supabase only sends auth emails). `Notifier` is the seam to plug one in.
+- **2026-12-02 — BYOK platform fee** = plan-specific basis points of the equivalent token value
+  at our list price, rounded up (env `BYOK_FEE_BPS_FREE/PRO/TEAM`, default 0 — **founder
+  decision** between this and a flat monthly plan, per PRODUCT.md). Computed and logged per
+  request now; charged via the ledger in M4. Upstream cost for BYOK requests is 0.
+- **2026-12-02 — `allowModelFallback`** is now an account setting the router honours (try an
+  equivalent model from the requested model's alias group, after the requested model).
+
 ## VERIFY status
 
 - **ARCH VERIFY 3 (Pearl-subsidised models on Together) — partially resolved, still open.**

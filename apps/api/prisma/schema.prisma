@@ -3,10 +3,10 @@
 // the init migration and test/rls.test.ts): Supabase exposes `public` through its Data API.
 
 generator client {
-  provider             = "prisma-client"
-  output               = "../src/generated/prisma"
-  moduleFormat         = "esm"
-  importFileExtension  = "js"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
 }
 
 datasource db {
@@ -51,8 +51,10 @@ model Account {
   creditLimitMicros BigInt        @default(0) @map("credit_limit_micros")
   createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  owner   User     @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
-  apiKeys ApiKey[]
+  owner       User                 @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  apiKeys     ApiKey[]
+  credentials ProviderCredential[]
+  settings    AccountSettings?
 
   @@index([ownerUserId])
   @@map("accounts")
@@ -160,30 +162,31 @@ model ModelAlias {
 
 /// An upstream API we route to. New providers start with resale disabled.
 model Provider {
-  id                       String          @id @default(uuid(7)) @db.Uuid
-  slug                     String          @unique
-  name                     String
-  adapter                  ProviderAdapter
-  kind                     ProviderKind    @default(platform)
-  baseUrl                  String          @map("base_url")
+  id                    String          @id @default(uuid(7)) @db.Uuid
+  slug                  String          @unique
+  name                  String
+  adapter               ProviderAdapter
+  kind                  ProviderKind    @default(platform)
+  baseUrl               String          @map("base_url")
   /// Platform API key, AES-256-GCM envelope-encrypted (lib/crypto/envelope.ts).
-  platformKeyCiphertext    Bytes?          @map("platform_key_ciphertext")
-  platformKeyWrappedKey    Bytes?          @map("platform_key_wrapped_key")
-  platformKeyLast4         String?         @map("platform_key_last4")
+  platformKeyCiphertext Bytes?          @map("platform_key_ciphertext")
+  platformKeyWrappedKey Bytes?          @map("platform_key_wrapped_key")
+  platformKeyLast4      String?         @map("platform_key_last4")
   /// Founder-reviewed: may we resell this provider with our platform key?
-  resaleAllowed            Boolean         @default(false) @map("resale_allowed")
-  extraHeaders             Json            @default("{}") @map("extra_headers")
+  resaleAllowed         Boolean         @default(false) @map("resale_allowed")
+  extraHeaders          Json            @default("{}") @map("extra_headers")
   /// Request params this provider rejects; stripped before forwarding.
-  unsupportedParams        String[]        @default([]) @map("unsupported_params")
+  unsupportedParams     String[]        @default([]) @map("unsupported_params")
   /// Max wait for response headers / first token.
-  firstTokenTimeoutMs      Int             @default(30000) @map("first_token_timeout_ms")
-  status                   ProviderStatus  @default(active)
+  firstTokenTimeoutMs   Int             @default(30000) @map("first_token_timeout_ms")
+  status                ProviderStatus  @default(active)
   /// 0..1, used by the router (miners start low in Phase 2).
-  trustScore               Float           @default(1) @map("trust_score")
-  createdAt                DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt                DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  trustScore            Float           @default(1) @map("trust_score")
+  createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  routes ProviderModel[]
+  routes      ProviderModel[]
+  credentials ProviderCredential[]
 
   @@map("providers")
 }
@@ -209,4 +212,68 @@ model ProviderModel {
   @@id([providerId, modelId])
   @@index([modelId])
   @@map("provider_models")
+}
+
+// ---------------------------------------------------------------------------
+// Bring your own key (M3c)
+// ---------------------------------------------------------------------------
+
+enum CredentialStatus {
+  valid
+  invalid
+}
+
+enum ByokPolicy {
+  /// Use the account's own key when it has one for the provider; otherwise the platform key.
+  byok_first
+  /// Only ever use the account's own keys.
+  byok_only
+  /// Ignore saved keys; always use platform keys.
+  platform_only
+}
+
+enum Plan {
+  free
+  pro
+  team
+}
+
+/// A developer's own provider API key. Envelope-encrypted (lib/crypto/envelope.ts),
+/// decrypted only in memory per request, never returned by any API (last 4 only).
+model ProviderCredential {
+  id              String           @id @default(uuid(7)) @db.Uuid
+  accountId       String           @map("account_id") @db.Uuid
+  providerId      String           @map("provider_id") @db.Uuid
+  keyCiphertext   Bytes            @map("key_ciphertext")
+  wrappedDataKey  Bytes            @map("wrapped_data_key")
+  last4           String
+  status          CredentialStatus @default(valid)
+  lastCheckedAt   DateTime?        @map("last_checked_at") @db.Timestamptz(3)
+  /// Why it was marked invalid (safe, provider-generic text — never the key).
+  lastError       String?          @map("last_error")
+  createdByUserId String           @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Restrict)
+
+  @@unique([accountId, providerId])
+  @@map("provider_credentials")
+}
+
+model AccountSettings {
+  accountId             String     @id @map("account_id") @db.Uuid
+  byokPolicy            ByokPolicy @default(byok_first) @map("byok_policy")
+  /// Opt-in: may requests that have a BYOK route fall back to paid platform keys?
+  allowPlatformFallback Boolean    @default(false) @map("allow_platform_fallback")
+  /// Opt-in: may a concrete-model request fall back to an equivalent model?
+  allowModelFallback    Boolean    @default(false) @map("allow_model_fallback")
+  logPrompts            Boolean    @default(false) @map("log_prompts")
+  plan                  Plan       @default(free)
+  updatedAt             DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("account_settings")
 }

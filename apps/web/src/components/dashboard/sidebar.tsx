@@ -9,6 +9,7 @@ import {
   LayoutDashboardIcon,
   LogOutIcon,
   MessageSquareCodeIcon,
+  PlugZapIcon,
   ShieldIcon,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -31,6 +32,7 @@ const NAV: { title?: string; items: NavItem[] }[] = [
     items: [
       { href: '/dashboard', label: 'Overview', icon: <LayoutDashboardIcon /> },
       { href: '/dashboard/keys', label: 'API keys', icon: <KeyRoundIcon /> },
+      { href: '/dashboard/provider-keys', label: 'Provider keys', icon: <PlugZapIcon /> },
       { href: '/dashboard/models', label: 'Models', icon: <BoxesIcon />, soon: true },
       {
         href: '/dashboard/playground',

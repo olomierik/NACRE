@@ -8,7 +8,9 @@ import type { AccessTokenVerifier } from './auth/verifier.js';
 import type { Env } from './config/env.js';
 import type { Db } from './lib/db.js';
 import { encodeMasterKey } from './lib/crypto/master-key.js';
+import { logNotifier, type Notifier } from './lib/notify.js';
 import type { RedisClient } from './lib/redis.js';
+import { byokRoutes } from './modules/byok/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
 import { catalogCache, type CatalogCache } from './modules/inference/catalog.js';
 import { inferenceRoutes } from './modules/inference/routes.js';
@@ -32,6 +34,8 @@ export interface AppDeps {
   redis: RedisClient;
   /** Optional: tests pass one to invalidate between cases. */
   catalog?: CatalogCache;
+  /** Optional: defaults to logging notifications. */
+  notifier?: Notifier;
   verifier: AccessTokenVerifier;
   mfa: MfaLookup;
   /** Tests only: capture log output (honours LOG_LEVEL even when NODE_ENV=test). */
@@ -79,13 +83,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   healthRoutes(app, { db: deps.db, redis: deps.redis });
   meRoutes(app, { db: deps.db, guards, mfa: deps.mfa });
   keysRoutes(app, { db: deps.db, redis: deps.redis, guards });
+  const masterKey = encodeMasterKey(env.NACRE_MASTER_KEY);
+  const catalog = deps.catalog ?? catalogCache(deps.db);
+  byokRoutes(app, { db: deps.db, guards, catalog, masterKey });
   inferenceRoutes(app, {
     env,
     db: deps.db,
     redis: deps.redis,
-    catalog: deps.catalog ?? catalogCache(deps.db),
+    catalog,
     stats: statsStore(deps.redis),
-    masterKey: encodeMasterKey(env.NACRE_MASTER_KEY),
+    masterKey,
+    notifier: deps.notifier ?? logNotifier(app.log),
   });
 
   app.addHook('onClose', async () => {

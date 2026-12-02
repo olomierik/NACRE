@@ -7,6 +7,7 @@ import type { Db } from '../../lib/db.js';
 export interface ProviderInfo {
   id: string;
   slug: string;
+  name: string;
   adapter: AdapterKind;
   baseUrl: string;
   extraHeaders: Record<string, string>;
@@ -107,6 +108,7 @@ export async function loadCatalog(db: Db): Promise<LoadedCatalog> {
         {
           id: p.id,
           slug: p.slug,
+          name: p.name,
           adapter: p.adapter,
           baseUrl: p.baseUrl,
           extraHeaders: headersSchema.parse(p.extraHeaders),
