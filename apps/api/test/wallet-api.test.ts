@@ -151,7 +151,7 @@ describe('/wallet API', () => {
     const wrongNet = await post('/wallet/utxos', { addresses: [MAINNET_ADDR] });
     expect(errorOf(wrongNet)).toMatchObject({
       code: 'invalid_address',
-      message: 'Invalid address: address is for mainnet, not regtest',
+      message: 'Invalid address: This is a Pearl mainnet address; this wallet is on regtest.',
     });
     expect(wrongNet.body).not.toContain(MAINNET_ADDR);
     expect((await post('/wallet/utxos', { addresses: ['0xdeadbeef'] })).statusCode).toBe(400);

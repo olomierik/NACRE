@@ -1,7 +1,4 @@
-import { HDKey } from '@scure/bip32';
-import { mnemonicToSeedSync } from '@scure/bip39';
-import { hex } from '@scure/base';
-import * as btc from '@scure/btc-signer';
+import { CHANGE, RECEIVE, WalletAccount, planTransaction } from '@nacre/wallet-core';
 import type { FastifyInstance } from 'fastify';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -12,14 +9,15 @@ import type { Db } from '../src/lib/db.js';
 import { buildTestApp, resetDb } from './helpers.js';
 
 /**
- * M7 acceptance against a REAL pearld on regtest (opt-in; CI skips it). Needs a node with
+ * M7 + M8 acceptance against a REAL pearld on regtest (opt-in; CI skips it). Needs a node with
  * --txindex mining past coinbase maturity (101+ blocks) to the first BIP-86 address of the
  * public BIP-39 test mnemonic below, and the official oyster wallet created from that same
  * mnemonic. See docs/SETUP.md "Pearl regtest".
  *
  * Oyster cannot sign without broadcasting (wallet/wallet/wallet.go SignTransaction is
- * "not currently implemented" at pearl@88b0d21), so the payment is signed here with the
- * audited @scure libraries; the node accepting it, and oyster seeing it arrive, is the check.
+ * "not currently implemented" at pearl@88b0d21), so the payment is planned and signed by
+ * Nacre's own @nacre/wallet-core; the node accepting it, and oyster seeing it arrive, is
+ * the check.
  *
  *   PEARL_LIVE_RPC_URL=http://127.0.0.1:18334 PEARL_LIVE_RPC_USER=… PEARL_LIVE_RPC_PASS=…
  *   OYSTER_RPC_URL=http://127.0.0.1:18332 OYSTER_RPC_USER=… OYSTER_RPC_PASS=…
@@ -31,11 +29,8 @@ const live = Boolean(env.PEARL_LIVE_RPC_URL && env.OYSTER_RPC_URL);
 // Public test vector (BIP-39). Test funds on a private regtest chain only.
 const TEST_MNEMONIC =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
-/** Regtest params: HRP rprl, coin type 1 (pearl@88b0d21 node/chaincfg/params.go). */
-const REGTEST = { bech32: 'rprl', pubKeyHash: 0x6f, scriptHash: 0xc4, wif: 0xef };
-const key = HDKey.fromMasterSeed(mnemonicToSeedSync(TEST_MNEMONIC)).derive("m/86'/1'/0'/0/0");
-const xOnly = (key.publicKey ?? new Uint8Array(33)).slice(1);
-const MINING_ADDRESS = btc.p2tr(xOnly, undefined, REGTEST).address;
+const account = WalletAccount.fromMnemonic(TEST_MNEMONIC, 'regtest');
+const MINING_ADDRESS = account.address(RECEIVE, 0).address;
 
 describe.skipIf(!live)('regtest: real pearld + official wallet', () => {
   let node: PearlRpc;
@@ -84,8 +79,8 @@ describe.skipIf(!live)('regtest: real pearld + official wallet', () => {
     expect(tip.height).toBe(r.tip);
   }, 600_000);
 
-  it('fetches UTXOs and history, and broadcasts a signed payment the official wallet receives', async () => {
-    // Oyster's first address from the same mnemonic is the one we derive (BIP-86).
+  it('builds a payment with wallet-core from /wallet data, broadcasts it, and the official wallet receives it', async () => {
+    // Oyster's first address from the same mnemonic is the one wallet-core derives (BIP-86).
     expect(MINING_ADDRESS).toBe('rprl1p8wpt9v4frpf3tkn0srd97pksgsxc5hs52lafxwru9kgeephvs7rqpdsa55');
     await indexer.syncOnce();
     const utxos = (await post('/wallet/utxos', { addresses: [MINING_ADDRESS] })).json<{
@@ -106,25 +101,34 @@ describe.skipIf(!live)('regtest: real pearld + official wallet', () => {
     const txout = await node.call<{ value: string | number }>('gettxout', [coin.txid, coin.vout]);
     expect(BigInt(coin.valueGrains)).toBe(prlToGrains(txout.value));
 
-    // Pay a fresh address of the official wallet, signing a BIP-341 key-path spend.
+    // Pay a fresh address of the official wallet: wallet-core picks coins, prices the fee
+    // from /wallet/fee-estimate and returns change to this wallet.
+    const fees = (await app.inject({ method: 'GET', url: '/wallet/fee-estimate' })).json<{
+      normal: string;
+    }>();
     const dest = await wallet.call<string>('getnewaddress');
-    const fee = 10_000n; // grains; well above min relay for a ~111 vB tx
-    const sendGrains = BigInt(coin.valueGrains) - fee;
-    const tx = new btc.Transaction();
-    tx.addInput({
-      txid: coin.txid,
-      index: coin.vout,
-      witnessUtxo: { script: hex.decode(coin.scriptHex), amount: BigInt(coin.valueGrains) },
-      tapInternalKey: xOnly,
+    const sendGrains = 1_000n * 100_000_000n; // 1,000 PRL
+    const plan = planTransaction({
+      network: 'regtest',
+      utxos: utxos.map((u) => ({
+        txid: u.txid,
+        vout: u.vout,
+        valueGrains: BigInt(u.valueGrains),
+        scriptHex: u.scriptHex,
+        spendable: u.spendable,
+        chain: RECEIVE,
+        index: 0,
+      })),
+      recipients: [{ address: dest, grains: sendGrains }],
+      feeRate: BigInt(fees.normal),
+      change: { ...account.address(CHANGE, 0), chain: CHANGE },
     });
-    tx.addOutputAddress(dest, sendGrains, REGTEST);
-    tx.sign(key.privateKey ?? new Uint8Array(32));
-    tx.finalize();
+    const tx = account.signTransaction(plan);
 
     const res = await post('/wallet/broadcast', { rawTxHex: tx.hex });
     expect(res.statusCode, res.body).toBe(200);
     const { txid } = res.json<{ txid: string }>();
-    expect(txid).toBe(tx.id);
+    expect(txid).toBe(tx.txid);
     expect(await node.call<string[]>('getrawmempool')).toContain(txid);
     // A retried broadcast is idempotent.
     const again = await post('/wallet/broadcast', { rawTxHex: tx.hex });
@@ -138,11 +142,21 @@ describe.skipIf(!live)('regtest: real pearld + official wallet', () => {
     expect(mine).toEqual([
       expect.objectContaining({ txid, valueGrains: sendGrains.toString(), confirmations: 0 }),
     ]);
-    // The spent coin is no longer offered.
-    const after = (await post('/wallet/utxos', { addresses: [MINING_ADDRESS] })).json<{
-      utxos: { txid: string; vout: number }[];
+    // The spent coins are no longer offered; the change is.
+    const changeAddr = account.address(CHANGE, 0).address;
+    const after = (await post('/wallet/utxos', { addresses: [MINING_ADDRESS, changeAddr] })).json<{
+      utxos: { txid: string; vout: number; address: string; valueGrains: string }[];
     }>().utxos;
-    expect(after.some((u) => u.txid === coin.txid && u.vout === coin.vout)).toBe(false);
+    for (const input of plan.inputs) {
+      expect(after.some((u) => u.txid === input.txid && u.vout === input.vout)).toBe(false);
+    }
+    expect(after).toContainEqual(
+      expect.objectContaining({
+        txid,
+        address: changeAddr,
+        valueGrains: plan.changeGrains.toString(),
+      }),
+    );
     const history = (await post('/wallet/history', { addresses: [dest] })).json<{
       transactions: { txid: string; netGrains: string }[];
     }>().transactions;

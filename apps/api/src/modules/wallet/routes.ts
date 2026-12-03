@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { checkAddress, type PearlNetwork } from '@nacre/wallet-core';
 import { z } from 'zod';
-import { checkPearlAddress, type PearlNetwork } from '../../chain/address.js';
 import { prlToGrains } from '../../chain/amount.js';
 import { PearlRpcError, RpcCode, type PearlRpc } from '../../chain/rpc.js';
 import type { Db } from '../../lib/db.js';
@@ -64,10 +64,11 @@ export function walletRoutes(app: FastifyInstance, deps: WalletDeps): void {
     const { addresses } = addressesBody.parse(body);
     const out = new Set<string>();
     for (const a of addresses) {
-      const c = checkPearlAddress(a, network);
-      // The reason never echoes the address itself.
+      // Same validation as the wallet itself (@nacre/wallet-core); the message names the
+      // likely mistake and never echoes the address.
+      const c = checkAddress(a, network);
       if (!c.ok) {
-        throw new AppError(400, 'invalid_request_error', `Invalid address: ${c.reason}`, {
+        throw new AppError(400, 'invalid_request_error', `Invalid address: ${c.message}`, {
           param: 'addresses',
           code: 'invalid_address',
         });

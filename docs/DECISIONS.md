@@ -378,6 +378,53 @@ Format: date — decision — why — source (if any).
   database"), so a restart means mining 101 blocks (~90 min on CPU) before coins are
   spendable again, and an `oyster` wallet must be recreated to match.
 
+## Wallet library (M8)
+
+- **2026-12-03 — `packages/wallet-core`**: pure TypeScript, no network calls, no logging,
+  browser- and React-Native-safe. Dependencies pinned exactly: `@scure/base` 2.4.0,
+  `@scure/bip32` 2.4.0, `@scure/bip39` 2.4.0, `@scure/btc-signer` 2.4.1, `@noble/hashes`
+  2.4.0. No hand-written cryptography: we only encode/decode bech32m and assemble scripts.
+- **Official-wallet compatibility** (every point from `pearl@88b0d21`): new phrases are
+  12 words; import accepts any valid English BIP-39 phrase; seed with an empty passphrase
+  (`wallet/walletsetup.go`); BIP-86 `m/86'/coin'/account'/{0,1}/i`, Taproot key path for
+  receive and change (`wallet/waddrmgr`); version-1 transactions signed with
+  `SIGHASH_DEFAULT` (`wallet/wallet/txauthor/author.go`); change at a random output
+  position (`wallet/wallet/createtx.go`). A phrase made in Nacre restores the same
+  addresses in Pearl's own wallet and vice versa.
+- **Addresses**: receive on Taproot (`prl1p…`) only; P2MR (`prl1z…`, witness v2) accepted as
+  a destination. Spending P2MR coins is out of scope until Pearl's own wallet supports it
+  (founder decision 2026-12-03). Validation names likely mistakes (Ethereum `0x…`, Bitcoin,
+  Tron, Solana, other Pearl networks) without echoing the input. The API's `/wallet` routes
+  now use the same `checkAddress` (the duplicate in `apps/api/src/chain/address.ts` is gone).
+- **Transactions**: coins chosen largest-first in a stable order; sizes are exact (key-path
+  Schnorr signatures are always 64 bytes), so `fee = vsize × rate` to the grain. Change
+  below the dust threshold (333 grains) goes to the fee. Fee rate limited to 1–10,000
+  grains/vB (the node's min relay fee and its 0.1 PRL/kvB `maxfeerate` cap). Transactions
+  over the 400,000 WU standard weight are refused. "Send max" is `planSweep`.
+- **Key handling**: `WalletAccount` keeps the account key in a true private field (`#node`),
+  so it never appears in `JSON.stringify`, `Object.keys` or React state; `toJSON()` returns
+  only network/account/path. Before signing, every input's script and every change output
+  is re-derived from the wallet's own keys, so a wrong chain/index or a tampered plan
+  cannot sign someone else's coin or send change away. Child private keys are wiped right
+  after signing, also on error; `wipe()` erases the account key on lock.
+- **Test vectors from Pearl's own code** (`packages/wallet-core/test/vectors/`):
+  - `pearl-bip86.json`: 3 phrases (12 and 24 words) × 4 networks × receive/change at
+    indices 0, 1, 2, 19, 1000, produced with Pearl's Go packages (`go-bip39`, `hdkeychain`,
+    `txscript.ComputeTaprootKeyNoScript`, `btcutil.NewAddressTaproot`) by
+    `tools/pearl-go/nacrevectors`.
+  - `oyster-regtest.json`: addresses the running official wallet handed out (receive 0–2,
+    change 0–1). Both match wallet-core exactly.
+  - `signed-tx.json`: a two-input transaction paying a Taproot and a P2MR address with
+    change, signed by wallet-core with fixed nonces and **verified by Pearl's consensus
+    code** (`blockchain.CheckTransactionSanity` + script engine with `StandardVerifyFlags`,
+    `tools/pearl-go/nacreverify`); flipping one signature byte makes it fail. CI checks that
+    wallet-core reproduces it byte for byte.
+- **Coverage**: 100% statements and branches (enforced), including a 5,000-case
+  property test that amounts survive format → parse exactly.
+- **2026-12-03 — `pnpm audit --prod` in CI** (WALLET.md). It found GHSA-7589-6fvf-x4pw
+  (ReDoS) in `effect`, which only Prisma's config loader uses; patched with a pnpm override
+  to 3.22.6.
+
 ## VERIFY status
 
 - **ARCH VERIFY 3 (Pearl-subsidised models on Together) — partially resolved, still open.**

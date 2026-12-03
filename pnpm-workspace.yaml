@@ -7,3 +7,8 @@ onlyBuiltDependencies:
   - esbuild
   - prisma
   - '@prisma/engines'
+
+# Security patches for transitive deps (keep `pnpm audit --prod` clean in CI).
+overrides:
+  # GHSA-7589-6fvf-x4pw (ReDoS), pulled in by prisma > @prisma/config.
+  'effect@<3.22.1': 3.22.6

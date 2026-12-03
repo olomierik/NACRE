@@ -24,6 +24,7 @@
     "@nacre/providers": "workspace:*",
     "@nacre/router": "workspace:*",
     "@nacre/shared": "workspace:*",
+    "@nacre/wallet-core": "workspace:*",
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/instrumentation-http": "0.301.2",
     "@opentelemetry/instrumentation-undici": "0.35.1",
@@ -41,9 +42,6 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@scure/bip32": "2.4.0",
-    "@scure/bip39": "2.4.0",
-    "@scure/btc-signer": "2.4.1",
     "@types/pg": "8.23.1",
     "openai": "7.68.0",
     "pg": "8.23.1",

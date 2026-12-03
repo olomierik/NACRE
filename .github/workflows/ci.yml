@@ -56,6 +56,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Wallet code moves money: no known-vulnerable production dependency (WALLET.md).
+      - run: pnpm audit --prod
       - run: pnpm format:check
       - run: pnpm typecheck
       - run: pnpm lint
