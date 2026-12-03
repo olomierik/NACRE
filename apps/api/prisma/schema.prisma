@@ -309,6 +309,8 @@ enum LedgerType {
   refund
   miner_earning
   payout
+  /// Gives a payout's amount back to the miner when its batch fails before paying.
+  payout_reversal
   adjustment
 }
 
@@ -444,19 +446,22 @@ enum PayoutAsset {
 
 /// A GPU owner serving inference. Endpoints are `Provider` rows with kind = miner.
 model Miner {
-  id            String      @id @default(uuid(7)) @db.Uuid
-  userId        String      @unique @map("user_id") @db.Uuid
-  displayName   String      @map("display_name")
+  id                     String      @id @default(uuid(7)) @db.Uuid
+  userId                 String      @unique @map("user_id") @db.Uuid
+  displayName            String      @map("display_name")
   /// Public Pearl address only (validated with wallet-core for PEARL_NETWORK).
-  payoutAddress String?     @map("payout_address")
-  payoutAsset   PayoutAsset @default(PRL) @map("payout_asset")
-  status        MinerStatus @default(active)
-  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  payoutAddress          String?     @map("payout_address")
+  /// When payoutAddress was last set; payouts wait PAYOUT_ADDRESS_HOLD_HOURS after it (M12).
+  payoutAddressChangedAt DateTime?   @map("payout_address_changed_at") @db.Timestamptz(3)
+  payoutAsset            PayoutAsset @default(PRL) @map("payout_asset")
+  status                 MinerStatus @default(active)
+  createdAt              DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   user          User          @relation(fields: [userId], references: [id], onDelete: Restrict)
   endpoints     Provider[]
   ledgerEntries LedgerEntry[]
+  payouts       Payout[]
 
   @@map("miners")
 }
@@ -482,4 +487,88 @@ model MinerCheck {
 
   @@index([providerId, kind, createdAt])
   @@map("miner_checks")
+}
+
+enum PayoutBatchStatus {
+  /// Prepared (weekly or by an admin); no money has moved.
+  draft
+  /// An admin set the PRL rate and approved it; miners' balances are debited.
+  approved
+  /// The payout signer has fetched it.
+  signing
+  /// The signed transaction was accepted by the node.
+  broadcast
+  /// The transaction has PAYOUT_CONFIRMATIONS confirmations.
+  confirmed
+  /// Never paid (signer refused, node rejected); debits were reversed.
+  failed
+  /// Discarded while still a draft.
+  cancelled
+}
+
+enum PayoutStatus {
+  pending
+  approved
+  broadcast
+  confirmed
+  failed
+  /// Left out of its batch (by an admin, or because the miner changed in between).
+  excluded
+  cancelled
+}
+
+/**
+ * One weekly PRL payout transaction (M12).
+ */
+model PayoutBatch {
+  id              String            @id @default(uuid(7)) @db.Uuid
+  status          PayoutBatchStatus @default(draft)
+  /// USD micro-dollars per 1 PRL, entered by the approving admin.
+  usdMicrosPerPrl BigInt?           @map("usd_micros_per_prl")
+  totalMicros     BigInt            @default(0) @map("total_micros")
+  totalGrains     BigInt?           @map("total_grains")
+  /// Exact JSON the signer receives, and the API's Ed25519 signature over it (base64).
+  payload         String?
+  signature       String?
+  txid            String?           @unique
+  /// The signed transaction (public data), kept so it can be broadcast again.
+  rawTx           String?           @map("raw_tx")
+  feeGrains       BigInt?           @map("fee_grains")
+  failureReason   String?           @map("failure_reason")
+  /// Null when the weekly schedule prepared it.
+  createdById     String?           @map("created_by_id") @db.Uuid
+  approvedById    String?           @map("approved_by_id") @db.Uuid
+  approvedAt      DateTime?         @map("approved_at") @db.Timestamptz(3)
+  broadcastAt     DateTime?         @map("broadcast_at") @db.Timestamptz(3)
+  confirmedAt     DateTime?         @map("confirmed_at") @db.Timestamptz(3)
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  payouts Payout[]
+
+  @@index([status, createdAt])
+  @@map("payout_batches")
+}
+
+model Payout {
+  id           String       @id @default(uuid(7)) @db.Uuid
+  batchId      String       @map("batch_id") @db.Uuid
+  minerId      String       @map("miner_id") @db.Uuid
+  /// Unpaid earnings when the batch was prepared (integer micro-dollars).
+  amountMicros BigInt       @map("amount_micros")
+  /// Set at approval: amountMicros converted at the batch rate, rounded down.
+  amountGrains BigInt?      @map("amount_grains")
+  /// The miner's payout address when the batch was prepared.
+  address      String
+  /// The miner's first payout: flagged for the approving admin.
+  firstPayout  Boolean      @map("first_payout")
+  status       PayoutStatus @default(pending)
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  batch PayoutBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  miner Miner       @relation(fields: [minerId], references: [id], onDelete: Restrict)
+
+  @@unique([batchId, minerId])
+  @@index([minerId, createdAt])
+  @@map("payouts")
 }

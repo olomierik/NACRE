@@ -21,3 +21,20 @@ export async function audit(
     },
   });
 }
+
+/** Audit record for something the system did on its own (schedules, the payout signer). */
+export async function auditSystem(
+  db: Tx,
+  entry: { action: string; target?: string; meta?: Prisma.InputJsonObject },
+): Promise<void> {
+  await db.auditLog.create({
+    data: {
+      action: entry.action,
+      actorUserId: null,
+      accountId: null,
+      target: entry.target ?? null,
+      meta: entry.meta ?? {},
+      ip: null,
+    },
+  });
+}

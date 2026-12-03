@@ -600,6 +600,87 @@ Format: date — decision — why — source (if any).
   settings. **Deferred to M12:** paying earnings out in PRL, and what happens to unpaid
   earnings when a miner is suspended (they are recorded but nothing is paid yet).
 
+## Payouts (M12)
+
+- **2026-12-03 — Founder decisions.** Miners are paid in PRL. The admin types the PRL price
+  (USD per PRL) when approving each batch, with no price feed. Minimum payout $10
+  (`PAYOUT_MIN_MICROS`). A draft batch is prepared every Monday, 00:00 UTC. USDT payouts
+  come later.
+- **How a payout works.**
+  1. The API's payout scheduler runs every 5 minutes behind the Redis lock `payouts:lock`.
+     The first round after Monday 00:00 UTC prepares a **draft** batch (`prepareBatch`).
+     Admins can also prepare one by hand.
+  2. A draft holds one payout per `active` miner whose unpaid balance (the sum of their
+     ledger rows) is at least the minimum, who has a payout address, and whose address has
+     not changed in the last `PAYOUT_ADDRESS_HOLD_HOURS` (default 48). Only one batch can be
+     open (draft, approved, signing or broadcast) at a time, enforced with a Postgres
+     advisory lock.
+  3. An admin reviews the draft on **Admin → Payouts**. First payouts (to a miner Nacre has
+     never paid) are flagged. The admin can untick payouts, enters the PRL price, and
+     approves. Every batch needs approval, which covers the plan's "admin approval for
+     first payouts".
+  4. On approval, each payout is converted to grains rounded down (`micros × 10^8 /
+     price`). In the same transaction, each payout gets a `payout` ledger row for `−micros`
+     (key `payout:<payoutId>`), so the money can't be paid twice. A payout is dropped,
+     with the reason recorded, if the admin unticked it, the miner was suspended, the
+     address changed, the balance fell below the amount, or it would be dust.
+  5. The batch payload (a JSON text: id, network, approval time, expiry, price,
+     payouts, total) is signed, byte for byte, with Ed25519 (`@noble/curves` 2.4.0) using
+     `PAYOUT_BATCH_SIGNING_KEY`. Approval expires after `PAYOUT_BATCH_TTL_HOURS` (72).
+  6. The **payout signer** (`apps/payout-signer`) polls `GET /internal/payouts/next`. That
+     moves the batch to `signing`. The signer verifies the batch and builds and signs the
+     transaction with wallet-core. It records the transaction in its journal *before*
+     reporting it to `POST /internal/payouts/batches/:id/report`.
+  7. The API checks that the transaction pays exactly the approved outputs (decoded with
+     wallet-core's `decodeTransaction`). Any other output must be change to
+     `PAYOUT_HOT_WALLET_ADDRESSES`, or, if that is unset, there may be at most one other
+     output. The API then broadcasts. The batch is `confirmed` once the indexer sees the
+     transaction `PAYOUT_CONFIRMATIONS` (6) blocks deep. If the transaction drops out of
+     the index, it is re-broadcast.
+- **Failure handling.** If the signer refuses a batch, or the node rejects the transaction,
+  the batch fails. Each payout gets a `payout_reversal` row (key
+  `payout_reversal:<payoutId>`) that gives the money back, and it goes out in the next
+  batch. A network error while broadcasting leaves the batch in `signing`. The signer then
+  re-sends the same journaled transaction, so a batch is never signed twice with different
+  inputs. Reports are idempotent.
+- **Signer security model.**
+  - The signer holds the only copy of the hot-wallet mnemonic. It reads
+    `SIGNER_MNEMONIC_FILE` (or `SIGNER_MNEMONIC`, deleted from the environment after
+    reading) and keeps the key in memory only, never logged.
+  - It needs no inbound connections: it only calls the API, with `PAYOUT_SIGNER_TOKEN`,
+    which the API compares in constant time.
+  - A stolen signer token alone can't move money. The signer only signs batches carrying
+    a valid Ed25519 signature from the API's batch key, for its own network, not expired,
+    with valid addresses, no dust, and matching totals.
+  - Its own caps limit the damage from a stolen batch key:
+    - `SIGNER_MAX_PAYOUT_PRL` (1 000)
+    - `SIGNER_MAX_BATCH_PRL` (10 000)
+    - `SIGNER_MAX_DAILY_PRL` (10 000, rolling 24 h, from its journal)
+    - `SIGNER_MAX_FEE_RATE` (100 grains/vB)
+  - The signer spends only from receive/0 and sends change to change/0 of the hot wallet's
+    account 0, so the API can check change outputs.
+  - Approval returns 503 `payouts_not_configured` until both the batch key and the signer
+    token are set.
+- **Audit trail.** Every step writes an audit row:
+  - `payout.batch_prepared`
+  - `payout.batch_approved` (with the price and exclusions)
+  - `payout.batch_claimed`
+  - `payout.batch_broadcast`
+  - `payout.batch_confirmed`
+  - `payout.batch_failed`
+  - `payout.batch_cancelled`
+
+  Steps the system takes write rows with no actor. The admin batch page shows the trail.
+- **Address changes.** Changing a payout address sets `payout_address_changed_at`, and the
+  48 h hold starts. The miner console shows when payouts resume. ARCHITECTURE also asks for
+  an **email confirmation** of address changes. That is deferred: there is no email
+  provider yet (Supabase sends only auth mail). Until then the hold and the audit log are
+  the protection.
+- **Suspended miners** keep their unpaid balance on the ledger but get no payouts until
+  reinstated (the open question from M11).
+- **Miner console:** unpaid earnings, next batch day, minimum, any hold, and payout history
+  with PRL amount, price and txid (shown once broadcast).
+
 ## GPU marketplace (proposal, not approved)
 
 - **2026-12-03 — Founder answers** to the proposal's questions: 5 % commission on the rental

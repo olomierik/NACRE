@@ -1,7 +1,7 @@
 import { randomBytes } from '@noble/hashes/utils.js';
 import { hex } from '@scure/base';
 import { p2tr, SigHash, Transaction } from '@scure/btc-signer';
-import { checkAddress } from './address.js';
+import { checkAddress, scriptToAddress } from './address.js';
 import { MAX_GRAINS } from './amount.js';
 import { WalletError } from './errors.js';
 import type { PearlNetwork } from './networks.js';
@@ -330,4 +330,46 @@ export function signPlan(
   } finally {
     for (const k of keys) k.wipe();
   }
+}
+
+export interface DecodedOutput {
+  /** The address the output pays, or null for scripts that are not v1/v2 outputs. */
+  address: string | null;
+  grains: bigint;
+  scriptHex: string;
+}
+
+export interface DecodedTransaction {
+  txid: string;
+  outputs: DecodedOutput[];
+}
+
+/**
+ * Reads a signed transaction's id and outputs, so a caller can check exactly what it pays
+ * before relaying it (Nacre's API checks payout transactions this way).
+ */
+export function decodeTransaction(rawHex: string, network: PearlNetwork): DecodedTransaction {
+  let tx: Transaction;
+  try {
+    tx = Transaction.fromRaw(hex.decode(rawHex), {
+      allowUnknownOutputs: true,
+      allowUnknownInputs: true,
+    });
+  } catch {
+    throw new WalletError('invalid_transaction', 'Not a valid Pearl transaction.');
+  }
+  const outputs: DecodedOutput[] = [];
+  for (let i = 0; i < tx.outputsLength; i++) {
+    const out = tx.getOutput(i);
+    /* v8 ignore next 3 -- a parsed transaction's outputs always have both */
+    if (!out.script || out.amount === undefined) {
+      throw new WalletError('invalid_transaction', 'Not a valid Pearl transaction.');
+    }
+    outputs.push({
+      address: scriptToAddress(out.script, network),
+      grains: out.amount,
+      scriptHex: hex.encode(out.script),
+    });
+  }
+  return { txid: tx.id, outputs };
 }

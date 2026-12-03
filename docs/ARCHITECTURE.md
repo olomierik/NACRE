@@ -39,8 +39,10 @@ balances and broadcast transactions without each user running a Pearl node.
    `usage-rollup`, `stripe-events`, `payouts`, `chain-indexer`, `spot-check`.
 3. **web** — Next.js dashboard (developer console, miner console, wallet, admin).
 4. **pearl node** — `pearld` + indexer, run by us. Testnet/regtest in dev.
-5. **payout signer** (Phase 2) — isolated process holding the hot wallet key for payouts;
-   only accepts signed, rate-limited payout batches from the worker. Never exposed publicly.
+5. **payout signer** (Phase 2, `apps/payout-signer`) — isolated process holding the hot
+   wallet key for payouts. It pulls admin-approved batches from the API, checks their
+   Ed25519 signature, applies its own caps, signs, and reports the transaction back.
+   Never exposed publicly: no inbound ports.
 
 ## Inference request flow
 1. Client calls `POST /v1/chat/completions` with `Authorization: Bearer nk_live_…`.
@@ -142,10 +144,15 @@ UsageEvent(id, requestId unique, accountId, apiKeyId, modelId, providerId,
            credentialSource[platform|byok], inputTokens, outputTokens, cachedTokens,
            priceMicros, costMicros, platformFeeMicros, latencyMs, ttftMs, status, createdAt)
 LedgerEntry(id, idempotencyKey unique, accountId?, minerId?, type[topup|usage|
-           platform_fee|subscription|refund|miner_earning|payout|adjustment], amountMicros (signed), currency, refId, createdAt)
+           platform_fee|subscription|refund|miner_earning|payout|payout_reversal|adjustment], amountMicros (signed), currency, refId, createdAt)
 StripeEvent(id, stripeEventId unique, type, processedAt)
-Payout(id, minerId, amountMicros, asset, amountUnits, address, status[pending|signed|
-       broadcast|confirmed|failed], txid?, createdAt)
+PayoutBatch(id, status[draft|approved|signing|broadcast|confirmed|failed|cancelled],
+       usdMicrosPerPrl?, totalMicros, totalGrains?, payload?, signature?, txid?, rawTx?,
+       feeGrains?, failureReason?, createdById?, approvedById?, approvedAt?, broadcastAt?,
+       confirmedAt?, createdAt)
+Payout(id, batchId, minerId, amountMicros, amountGrains?, address, firstPayout,
+       status[pending|approved|broadcast|confirmed|failed|excluded|cancelled], createdAt)
+       -- PRL only for now (M12); USDT later
 SpotCheck(id, providerId, promptId, passed, score, createdAt)
 AuditLog(id, actorUserId, action, target, meta json, ip, createdAt)
 -- wallet-chain (indexer)
@@ -177,7 +184,8 @@ The server only ever sees public addresses and signed transactions.
 - Encrypt provider API keys and TOTP secrets at rest (AES-256-GCM, key from env/KMS).
 - Strict CSP on web app, especially wallet pages (no third-party scripts there).
 - Audit log for admin actions, key creation/revocation, payout address changes
-  (payout address change → 48h payout hold + email confirmation).
+  (payout address change → 48h payout hold + email confirmation; the email part is
+  deferred until there is an email provider, see DECISIONS M12).
 - Observability: pino logs (redact auth headers, never log prompts by default),
   OpenTelemetry traces, Sentry (with wallet pages scrubbing everything).
 - Prompt/response data: not stored by default; opt-in logging per account.

@@ -183,7 +183,12 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
     }
     const address = validPayout(body.payoutAddress) ?? null;
     const miner = await db.miner.create({
-      data: { userId: auth.userId, displayName: body.displayName, payoutAddress: address },
+      data: {
+        userId: auth.userId,
+        displayName: body.displayName,
+        payoutAddress: address,
+        payoutAddressChangedAt: address ? new Date() : null,
+      },
     });
     await audit(db, req, {
       action: 'miner.registered',
@@ -208,11 +213,14 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
       where: { id: miner.id },
       data: {
         ...(body.displayName ? { displayName: body.displayName } : {}),
-        ...(address !== undefined ? { payoutAddress: address } : {}),
+        ...(address !== undefined && address !== miner.payoutAddress
+          ? // A new address starts the payout hold (PAYOUT_ADDRESS_HOLD_HOURS).
+            { payoutAddress: address, payoutAddressChangedAt: address ? new Date() : null }
+          : {}),
       },
     });
     if (address !== undefined && address !== miner.payoutAddress) {
-      // Payout address changes are always audited; the payout hold arrives with M12.
+      // Payout address changes are always audited.
       await audit(db, req, {
         action: 'miner.payout_address_changed',
         target: miner.id,

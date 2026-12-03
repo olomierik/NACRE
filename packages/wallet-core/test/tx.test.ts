@@ -1,5 +1,6 @@
 import { hex } from '@scure/base';
 import { HDKey } from '@scure/bip32';
+import { Transaction } from '@scure/btc-signer';
 import { describe, expect, it } from 'vitest';
 import {
   CHANGE,
@@ -8,6 +9,7 @@ import {
   RECEIVE,
   WalletAccount,
   WalletError,
+  decodeTransaction,
   encodeAddress,
   estimateVsize,
   estimateWeight,
@@ -339,5 +341,41 @@ describe('size estimates', () => {
     expect(estimateWeight(1, 2)).toBe(616);
     expect(estimateWeight(253, 1) - estimateWeight(252, 1)).toBe(230 + 8); // 3-byte varint
     expect(estimateWeight(70_000, 1) - estimateWeight(65_535, 1)).toBe(4465 * 230 + 8);
+  });
+});
+
+describe('decodeTransaction', () => {
+  it('reads back the id and outputs of a signed transaction', () => {
+    const plan = planTransaction(opts());
+    const signed = account.signTransaction(plan, { auxRand: AUX_RAND });
+    const decoded = decodeTransaction(signed.hex, 'regtest');
+    expect(decoded.txid).toBe(signed.txid);
+    expect(decoded.outputs).toEqual(
+      plan.outputs.map((o) => ({ address: o.address, grains: o.grains, scriptHex: o.scriptHex })),
+    );
+  });
+
+  it('reads the byte-for-byte vector Pearl’s script engine verified', () => {
+    const decoded = decodeTransaction(signedFixture.hex, 'regtest');
+    expect(decoded.txid).toBe(signedFixture.txid);
+    expect(decoded.outputs.map((o) => o.grains)).toEqual([180_000_000n, 25_000_000n, 14_999_235n]);
+  });
+
+  it('gives null for outputs that are not v1/v2 addresses, and rejects garbage', () => {
+    const tx = new Transaction({ allowUnknownOutputs: true });
+    tx.addInput({ txid: '11'.repeat(32), index: 0 });
+    tx.addOutput({ script: hex.decode('6a0100'), amount: 0n }); // OP_RETURN
+    tx.addOutput({ script: account.address(RECEIVE, 0).scriptHex, amount: 5_000n });
+    const decoded = decodeTransaction(hex.encode(tx.unsignedTx), 'regtest');
+    expect(decoded.outputs).toEqual([
+      { address: null, grains: 0n, scriptHex: '6a0100' },
+      {
+        address: account.address(RECEIVE, 0).address,
+        grains: 5_000n,
+        scriptHex: account.address(RECEIVE, 0).scriptHex,
+      },
+    ]);
+    expect(code(() => decodeTransaction('00', 'regtest'))).toBe('invalid_transaction');
+    expect(code(() => decodeTransaction('zz', 'regtest'))).toBe('invalid_transaction');
   });
 });

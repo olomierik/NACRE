@@ -84,6 +84,47 @@ export const envSchema = z.object({
   MINER_NETWORK_FEE_BPS: z.coerce.number().int().min(0).max(10_000).default(1_500),
   /** Paid-plan (premium) traffic only goes to miners with at least this trust score (0–1). */
   MINER_PREMIUM_MIN_TRUST: z.coerce.number().min(0).max(1).default(0.5),
+  /**
+   * Miner payouts (M12). The weekly schedule prepares a draft batch each Monday (UTC) of
+   * every active miner owed at least PAYOUT_MIN_MICROS whose payout address is older than
+   * PAYOUT_ADDRESS_HOLD_HOURS; an admin approves it with the PRL rate.
+   */
+  PAYOUTS: z.enum(['on', 'off']).default('on'),
+  PAYOUT_MIN_MICROS: z.coerce.bigint().min(1n).default(10_000_000n),
+  PAYOUT_ADDRESS_HOLD_HOURS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(24 * 30)
+    .default(48),
+  PAYOUT_CONFIRMATIONS: z.coerce.number().int().min(1).max(1_000).default(6),
+  /** Hours an approved batch stays payable; the signer refuses it after that. */
+  PAYOUT_BATCH_TTL_HOURS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(24 * 14)
+    .default(72),
+  /**
+   * The payout signer (apps/payout-signer) authenticates with this bearer token, and checks
+   * every batch against the Ed25519 public key of PAYOUT_BATCH_SIGNING_KEY (a base64
+   * 32-byte seed). Without both, payouts can be prepared and approved but not paid.
+   */
+  PAYOUT_SIGNER_TOKEN: z.string().min(32).optional(),
+  PAYOUT_BATCH_SIGNING_KEY: z
+    .string()
+    .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be a base64 32-byte seed')
+    .optional(),
+  /** Public addresses of the signer's hot wallet, so admins see its balance (optional). */
+  PAYOUT_HOT_WALLET_ADDRESSES: z
+    .string()
+    .optional()
+    .transform((v) =>
+      (v ?? '')
+        .split(',')
+        .map((a) => a.trim())
+        .filter(Boolean),
+    ),
   /** Optional error reporting and tracing (read by src/observability/instrument.ts). */
   SENTRY_DSN: z.url().optional(),
   SENTRY_ENVIRONMENT: z.string().optional(),

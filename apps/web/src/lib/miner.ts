@@ -77,6 +77,31 @@ export interface MinerEarnings {
   }[];
 }
 
+export type PayoutStatus =
+  'pending' | 'approved' | 'broadcast' | 'confirmed' | 'failed' | 'excluded';
+
+export interface MinerPayouts {
+  /** Integer micro-dollars, as strings. */
+  unpaidMicros: string;
+  minPayoutMicros: string;
+  nextBatchAt: string;
+  /** Payouts wait until then after a payout address change. */
+  holdUntil: string | null;
+  hasAddress: boolean;
+  payouts: {
+    id: string;
+    createdAt: string;
+    amountMicros: string;
+    /** PRL grains, set when the batch is approved. */
+    amountGrains: string | null;
+    usdMicrosPerPrl: string | null;
+    address: string;
+    status: PayoutStatus;
+    txid: string | null;
+    confirmedAt: string | null;
+  }[];
+}
+
 /** The endpoint key and launch command: returned once, kept only in component state. */
 export interface EndpointSecret {
   apiKey: string;
@@ -87,6 +112,7 @@ const k = {
   miner: ['miner'] as const,
   models: ['miner', 'models'] as const,
   earnings: ['miner', 'earnings'] as const,
+  payouts: ['miner', 'payouts'] as const,
   checks: (id: string) => ['miner', 'checks', id] as const,
 };
 
@@ -107,6 +133,14 @@ export const useMinerEarnings = (enabled: boolean) =>
   useQuery({
     queryKey: k.earnings,
     queryFn: async () => (await apiFetch<{ data: MinerEarnings }>('/api/miner/earnings')).data,
+    enabled,
+    retry: false,
+  });
+
+export const useMinerPayouts = (enabled: boolean) =>
+  useQuery({
+    queryKey: k.payouts,
+    queryFn: async () => (await apiFetch<{ data: MinerPayouts }>('/api/miner/payouts')).data,
     enabled,
     retry: false,
   });

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { formatCents, formatMicros, parseDollarsToCents } from './money';
+import {
+  formatCents,
+  formatMicros,
+  microsToGrains,
+  parseDollarsToCents,
+  parseUsdToMicros,
+} from './money';
 
 describe('formatMicros', () => {
   it('formats dollars and cents without floats', () => {
@@ -42,5 +48,23 @@ describe('parseDollarsToCents', () => {
     for (const bad of ['', '-5', '1.234', 'abc', '1e3', '0x10', '12345678']) {
       expect(parseDollarsToCents(bad)).toBeNull();
     }
+  });
+});
+
+describe('parseUsdToMicros', () => {
+  it('parses prices exactly and rejects zero, negatives and extra decimals', () => {
+    expect(parseUsdToMicros('0.25')).toBe(250_000n);
+    expect(parseUsdToMicros('$1,234.567891')).toBe(1_234_567_891n);
+    expect(parseUsdToMicros('3')).toBe(3_000_000n);
+    for (const bad of ['0', '0.000000', '-1', '1e3', '0.0000001', '', 'abc']) {
+      expect(parseUsdToMicros(bad)).toBeNull();
+    }
+  });
+});
+
+describe('microsToGrains', () => {
+  it('rounds down like the API', () => {
+    expect(microsToGrains(25_000_000n, 250_000n)).toBe(10_000_000_000n);
+    expect(microsToGrains(25_000_000n, 300_000n)).toBe(8_333_333_333n);
   });
 });

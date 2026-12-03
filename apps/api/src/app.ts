@@ -20,6 +20,9 @@ import { adminAccountRoutes } from './modules/admin/account-routes.js';
 import { adminCatalogRoutes } from './modules/admin/catalog-routes.js';
 import { adminGuard } from './modules/admin/guard.js';
 import { adminMinerRoutes } from './modules/admin/miner-routes.js';
+import { adminPayoutRoutes } from './modules/admin/payout-routes.js';
+import { payoutRoutes } from './modules/payouts/routes.js';
+import { createBatchSigner } from './modules/payouts/signing.js';
 import { minerRoutes } from './modules/miners/routes.js';
 import { modelsRoutes } from './modules/models/routes.js';
 import { usageRoutes } from './modules/usage/routes.js';
@@ -130,6 +133,32 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   usageRoutes(app, { db: deps.db, guards });
   const chainRpc = deps.chainRpc !== undefined ? deps.chainRpc : pearlRpcFromEnv(env);
+  // Batches can be signed (and so approved) only when the signer can also authenticate.
+  const batchSigner =
+    env.PAYOUT_BATCH_SIGNING_KEY && env.PAYOUT_SIGNER_TOKEN
+      ? createBatchSigner(env.PAYOUT_BATCH_SIGNING_KEY)
+      : null;
+  adminPayoutRoutes(app, {
+    db: deps.db,
+    preHandler: adminPre,
+    network: env.PEARL_NETWORK,
+    minMicros: env.PAYOUT_MIN_MICROS,
+    holdHours: env.PAYOUT_ADDRESS_HOLD_HOURS,
+    confirmations: env.PAYOUT_CONFIRMATIONS,
+    ttlHours: env.PAYOUT_BATCH_TTL_HOURS,
+    signer: batchSigner,
+    hotWalletAddresses: env.PAYOUT_HOT_WALLET_ADDRESSES,
+  });
+  payoutRoutes(app, {
+    db: deps.db,
+    guards,
+    rpc: chainRpc,
+    network: env.PEARL_NETWORK,
+    minMicros: env.PAYOUT_MIN_MICROS,
+    holdHours: env.PAYOUT_ADDRESS_HOLD_HOURS,
+    signerToken: env.PAYOUT_SIGNER_TOKEN,
+    hotWalletAddresses: env.PAYOUT_HOT_WALLET_ADDRESSES,
+  });
   walletRoutes(app, {
     db: deps.db,
     redis: deps.redis,

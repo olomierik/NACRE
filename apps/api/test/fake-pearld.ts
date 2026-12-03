@@ -58,6 +58,8 @@ export interface FakePearld {
   broadcasts: string[];
   /** Next sendrawtransaction / testmempoolaccept answer. */
   reject: { code: number; message: string } | null;
+  /** Methods answered with HTTP 503 (a transport error), to simulate an unreachable node. */
+  unreachable: Set<string>;
   feeRate: string;
   mine(txs?: ReturnType<typeof makeTx>[], salt?: string): Block;
   /** Drop the last `n` blocks (their txs return to nowhere) — for reorg tests. */
@@ -76,6 +78,7 @@ export async function startFakePearld(): Promise<FakePearld> {
     mempool: [],
     broadcasts: [],
     reject: null,
+    unreachable: new Set(),
     feeRate: '0.00002000',
     mine(txs = [], salt = '') {
       const height = state.blocks.length;
@@ -187,6 +190,10 @@ export async function startFakePearld(): Promise<FakePearld> {
         params: unknown[];
         id: number;
       };
+      if (state.unreachable.has(method)) {
+        res.writeHead(503).end('unavailable');
+        return;
+      }
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(encode({ ...(handle(method, params) as object), id }));
     });

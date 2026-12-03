@@ -68,6 +68,9 @@ importers:
       '@nacre/wallet-core':
         specifier: workspace:*
         version: link:../../packages/wallet-core
+      '@noble/curves':
+        specifier: 2.4.0
+        version: 2.4.0
       '@opentelemetry/api':
         specifier: 1.10.0
         version: 1.10.0
@@ -117,6 +120,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@nacre/payout-signer':
+        specifier: workspace:*
+        version: link:../payout-signer
       '@types/pg':
         specifier: 8.23.1
         version: 8.23.1
@@ -135,6 +141,28 @@ importers:
       tsx:
         specifier: 4.23.15
         version: 4.23.15
+
+  apps/payout-signer:
+    dependencies:
+      '@nacre/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@nacre/wallet-core':
+        specifier: workspace:*
+        version: link:../../packages/wallet-core
+      '@noble/curves':
+        specifier: 2.4.0
+        version: 2.4.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.7
+        version: 22.20.7
+      '@vitest/coverage-v8':
+        specifier: 5.1.2
+        version: 5.1.2(vitest@5.1.2)
 
   apps/web:
     dependencies:

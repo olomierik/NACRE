@@ -121,6 +121,46 @@ and Go) and run `pearld --regtest --notls --txindex --addrindex --rpcuser=… --
 env vars); it needs the node mining to the default address past 101 blocks and an `oyster`
 wallet created from the same test mnemonic (it receives the test payment).
 
+## 9. Miner payouts (payout signer)
+
+Payouts are prepared by the API and paid by `apps/payout-signer`, a separate process that
+holds the hot wallet. Run it on its own host or container with **no inbound ports**. It
+only calls the API.
+
+1. Generate two secrets and put them in the API's environment:
+
+   ```
+   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"  # PAYOUT_BATCH_SIGNING_KEY
+   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"     # PAYOUT_SIGNER_TOKEN
+   ```
+
+   The API's **Admin → Payouts** page then shows the batch-signing public key.
+2. Create the hot wallet's mnemonic on a trusted machine. The Nacre web wallet works: it
+   creates the mnemonic in the browser. Write it into a file readable only by the signer
+   (`chmod 600`). Keep only what a week of payouts needs in it.
+3. Configure the signer from `apps/payout-signer/.env.example`:
+   - `SIGNER_API_URL`
+   - `SIGNER_API_TOKEN` (the same value as `PAYOUT_SIGNER_TOKEN`)
+   - `SIGNER_BATCH_PUBLIC_KEY`
+   - `PEARL_NETWORK`
+   - `SIGNER_MNEMONIC_FILE`
+   - the caps
+   - `SIGNER_STATE_DIR` on a persistent volume. It holds the journal that stops a batch
+     being paid twice. Back it up.
+4. Build and start it: `pnpm --filter @nacre/payout-signer build && pnpm --filter
+   @nacre/payout-signer start`. Its first log line shows `fundAddress` and `changeAddress`.
+   Send PRL to `fundAddress`. Set `PAYOUT_HOT_WALLET_ADDRESSES=<fundAddress>,<changeAddress>`
+   on the API so it can show the hot-wallet balance and check change outputs.
+5. Each Monday (UTC) a draft batch appears on **Admin → Payouts**. Review it, enter the PRL
+   price, and approve. The signer pays it within `SIGNER_POLL_MS`, and the batch is
+   confirmed after `PAYOUT_CONFIRMATIONS` blocks.
+
+To turn payouts off, set `PAYOUTS=off`: no batches are prepared, and confirmations stop
+being tracked until it is turned back on. Rotating the batch key: set a new
+`PAYOUT_BATCH_SIGNING_KEY`, then update `SIGNER_BATCH_PUBLIC_KEY`. Batches approved with
+the old key are refused, and their payouts return to the miners' balances. Rotating the
+token: change both sides together.
+
 ## Local development without a Supabase project
 Plain Postgres works for the API and tests. The API's 2FA check reads
 `auth.mfa_factors`, so create a stand-in once in your local database:

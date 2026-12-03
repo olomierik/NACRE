@@ -9,6 +9,7 @@ export type WalletErrorCode =
   | 'insufficient_funds'
   | 'no_recipients'
   | 'key_mismatch'
+  | 'invalid_transaction'
   | 'wallet_wiped';
 
 /** Every error wallet-core throws. Messages never contain keys, seeds or mnemonics. */

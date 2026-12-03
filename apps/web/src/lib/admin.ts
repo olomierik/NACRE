@@ -157,8 +157,60 @@ export interface AdminMinerRow {
   }[];
 }
 
+export type PayoutBatchStatus =
+  'draft' | 'approved' | 'signing' | 'broadcast' | 'confirmed' | 'failed' | 'cancelled';
+
+export interface AdminPayoutBatchRow {
+  id: string;
+  status: PayoutBatchStatus;
+  payouts: number;
+  /** Integer micro-dollars / grains, as strings. */
+  totalMicros: string;
+  totalGrains: string | null;
+  usdMicrosPerPrl: string | null;
+  txid: string | null;
+  createdAt: string;
+  approvedAt: string | null;
+  confirmedAt: string | null;
+  failureReason: string | null;
+}
+
+export interface AdminPayouts {
+  config: {
+    configured: boolean;
+    signerPublicKey: string | null;
+    network: string;
+    minPayoutMicros: string;
+    addressHoldHours: number;
+    confirmations: number;
+    nextBatchAt: string;
+  };
+  hotWallet: { addresses: string[]; totalGrains: string; spendableGrains: string } | null;
+  batches: AdminPayoutBatchRow[];
+}
+
+export interface AdminPayoutBatch extends Omit<AdminPayoutBatchRow, 'payouts'> {
+  feeGrains: string | null;
+  broadcastAt: string | null;
+  payouts: {
+    id: string;
+    minerId: string;
+    minerName: string;
+    email: string;
+    address: string;
+    amountMicros: string;
+    amountGrains: string | null;
+    firstPayout: boolean;
+    status:
+      'pending' | 'approved' | 'broadcast' | 'confirmed' | 'failed' | 'excluded' | 'cancelled';
+  }[];
+  history: { action: string; actorUserId: string | null; meta: unknown; createdAt: string }[];
+}
+
 const k = {
   miners: ['admin', 'miners'] as const,
+  payouts: ['admin', 'payouts'] as const,
+  payoutBatch: (id: string) => ['admin', 'payouts', id] as const,
   overview: ['admin', 'overview'] as const,
   providers: ['admin', 'providers'] as const,
   models: ['admin', 'models'] as const,
@@ -195,6 +247,22 @@ export const useAdminMiners = () =>
   useQuery({
     queryKey: k.miners,
     queryFn: async () => (await apiFetch<{ data: AdminMinerRow[] }>('/api/admin/miners')).data,
+    retry: false,
+  });
+
+export const useAdminPayouts = () =>
+  useQuery({
+    queryKey: k.payouts,
+    queryFn: async () => (await apiFetch<{ data: AdminPayouts }>('/api/admin/payouts')).data,
+    retry: false,
+  });
+
+export const useAdminPayoutBatch = (id: string | null) =>
+  useQuery({
+    queryKey: k.payoutBatch(id ?? ''),
+    queryFn: async () =>
+      (await apiFetch<{ data: AdminPayoutBatch }>(`/api/admin/payouts/${id ?? ''}`)).data,
+    enabled: id !== null,
     retry: false,
   });
 

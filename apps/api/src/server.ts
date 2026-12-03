@@ -5,6 +5,7 @@ import { pearlRpcFromEnv } from './chain/from-env.js';
 import { createIndexer } from './chain/indexer.js';
 import { encodeMasterKey } from './lib/crypto/master-key.js';
 import { createMinerScheduler } from './modules/miners/scheduler.js';
+import { createPayoutScheduler } from './modules/payouts/scheduler.js';
 import { createDbMfaLookup } from './auth/mfa.js';
 import { createSupabaseVerifier } from './auth/verifier.js';
 import { EnvError, parseEnv } from './config/env.js';
@@ -58,6 +59,22 @@ async function main(): Promise<void> {
     miners.start();
     app.addHook('onClose', () => {
       miners.stop();
+    });
+  }
+
+  if (env.PAYOUTS === 'on') {
+    const payouts = createPayoutScheduler({
+      db,
+      redis,
+      rpc: chainRpc,
+      minMicros: env.PAYOUT_MIN_MICROS,
+      holdHours: env.PAYOUT_ADDRESS_HOLD_HOURS,
+      confirmations: env.PAYOUT_CONFIRMATIONS,
+      log: app.log,
+    });
+    payouts.start();
+    app.addHook('onClose', () => {
+      payouts.stop();
     });
   }
 

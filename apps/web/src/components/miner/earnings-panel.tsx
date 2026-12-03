@@ -62,7 +62,7 @@ export function EarningsPanel({
         <Stat
           label="Earned · all time"
           value={formatMicros(earnings.allTimeMicros)}
-          note="Paid out in PRL (coming next)"
+          note="Paid out weekly in PRL"
         />
         <Stat
           label="Requests served · 30 days"

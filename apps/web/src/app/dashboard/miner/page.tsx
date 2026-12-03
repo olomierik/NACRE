@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/dashboard/page-header';
 import { AddEndpointDialog } from '@/components/miner/add-endpoint-dialog';
 import { EarningsPanel } from '@/components/miner/earnings-panel';
 import { EndpointCard } from '@/components/miner/endpoint-card';
+import { PayoutsPanel } from '@/components/miner/payouts-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -18,6 +19,7 @@ import {
   type MinerProfile,
   useMiner,
   useMinerEarnings,
+  useMinerPayouts,
   useRegisterMiner,
   useUpdateMiner,
 } from '@/lib/miner';
@@ -45,7 +47,8 @@ const payoutHint = (
     <a href="/dashboard/wallet" className="underline">
       Nacre wallet
     </a>
-    . You can set it later. Payouts start in a later release.
+    . Payouts are weekly in PRL; after a change, they wait a short safety period before using the
+    new address.
   </p>
 );
 
@@ -213,6 +216,7 @@ export default function MinerPage() {
   const profile = miner.data?.miner ?? null;
   const endpoints = miner.data?.endpoints ?? [];
   const earnings = useMinerEarnings(profile !== null && !mfaMissing);
+  const payouts = useMinerPayouts(profile !== null && !mfaMissing);
   const statsById = new Map((earnings.data?.endpoints ?? []).map((e) => [e.id, e]));
 
   return (
@@ -249,6 +253,7 @@ export default function MinerPage() {
         <>
           <ProfileCard key={profile.payoutAddress ?? ''} miner={profile} />
           <EarningsPanel earnings={earnings.data} error={earnings.error} />
+          <PayoutsPanel payouts={payouts.data} error={payouts.error} />
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="font-semibold">Endpoints</h2>
             <p className="text-xs text-muted-foreground">
