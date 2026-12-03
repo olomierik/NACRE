@@ -181,6 +181,11 @@ describe('/wallet API', () => {
     expect(ok.statusCode).toBe(200);
     expect(ok.json<{ txid: string }>().txid).toMatch(/^[0-9a-f]{64}$/);
     expect(node.broadcasts).toEqual(['0100000000010abc']);
+    // Retrying a broadcast the node already has succeeds with the same txid (idempotent).
+    const retry = await post('/wallet/broadcast', { rawTxHex: '0100000000010abc' });
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json()).toEqual(ok.json());
+    expect(node.broadcasts).toHaveLength(1);
 
     node.reject = { code: -26, message: 'min relay fee not met' };
     const rejected = await post('/wallet/broadcast', { rawTxHex: 'abcd' });

@@ -343,6 +343,11 @@ Format: date — decision — why — source (if any).
   (`@scure/base` 2.4.0). UTXOs already spent by a pending transaction are not offered;
   coinbase outputs are `spendable` only after 100 confirmations (`CoinbaseMaturity`).
   Broadcast runs `testmempoolaccept` first so rejections come back with the node's reason.
+  Its `maxfeerate` param is required by pearld (`node/btcjson/chainsvrcmds.go`); we pass `0`,
+  which applies the node's default cap of 0.1 PRL/kvB (`node/rpcserver.go`) and so rejects
+  absurd fees. Broadcast is **idempotent**: if the node already has the transaction (mempool,
+  or a block with `--txindex`), a retry returns the same `txid` instead of an error, so a
+  client retrying after a timeout is never told a sent payment failed.
   Fee estimates are grains/vB, never below the 1 grain/vB min relay fee.
 - **2026-12-03 — Node connection:** RPC over TLS pinned to pearld's own `rpc.cert`
   (`PEARL_RPC_CERT`), or `--notls` on a private network only. At startup the API refuses to
@@ -356,6 +361,22 @@ Format: date — decision — why — source (if any).
   `abandon … about`, gives `rprl1p8wpt9v4frpf3tkn0srd97pksgsxc5hs52lafxwru9kgeephvs7rqpdsa55`
   at `m/86'/1'/0'/0/0`: the same witness program as the published BIP-86 test vector for that
   path, so Pearl derivation is standard BIP-86 with only the HRP changed (input for M8).
+- **2026-12-03 — Live broadcast test signs with `@scure`, not Oyster.** Oyster cannot sign
+  without broadcasting: `signrawtransaction` returns "signing arbitrary transactions is not
+  currently implemented" (`wallet/wallet/wallet.go` `SignTransaction` at `88b0d21`), and only
+  `sendtoaddress`/`sendmany` sign. So the test derives the key from the public test mnemonic
+  with `@scure/bip39` 2.4.0 + `@scure/bip32` 2.4.0, checks the address equals Oyster's, signs a
+  BIP-341 key-path spend with `@scure/btc-signer` 2.4.1 (test-only devDependencies, pinned),
+  and broadcasts through `/wallet/broadcast`. **Result: pearld accepted it** (mempool, then a
+  block), and Oyster reports the payment to its fresh address to the grain. This answers
+  WALLET VERIFY 4 in practice: Pearl's tx format and sighash are Bitcoin segwit v1, and
+  `@scure/btc-signer` produces valid Pearl transactions. The live run also caught that
+  `testmempoolaccept` needs its second param (see `/wallet` API above).
+- **2026-12-03 — Regtest mining:** use `generate N`. `setgenerate true` idles with no peers
+  (`node/mining/cpuminer/cpuminer.go`: waits while `ConnectedCount() == 0`). pearld also
+  **deletes the regtest chain on every start** (`node/btcd.go`, "Removing regression test
+  database"), so a restart means mining 101 blocks (~90 min on CPU) before coins are
+  spendable again, and an `oyster` wallet must be recreated to match.
 
 ## VERIFY status
 

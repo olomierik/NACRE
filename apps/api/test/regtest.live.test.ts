@@ -1,7 +1,11 @@
+import { HDKey } from '@scure/bip32';
+import { mnemonicToSeedSync } from '@scure/bip39';
+import { hex } from '@scure/base';
+import * as btc from '@scure/btc-signer';
 import type { FastifyInstance } from 'fastify';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { grainsToPrl, prlToGrains } from '../src/chain/amount.js';
+import { prlToGrains } from '../src/chain/amount.js';
 import { createIndexer, type ChainIndexer } from '../src/chain/indexer.js';
 import { createPearlRpc, type PearlRpc } from '../src/chain/rpc.js';
 import type { Db } from '../src/lib/db.js';
@@ -9,15 +13,29 @@ import { buildTestApp, resetDb } from './helpers.js';
 
 /**
  * M7 acceptance against a REAL pearld on regtest (opt-in; CI skips it). Needs a node with
- * --txindex mining to MINING_ADDRESS past coinbase maturity, and the official oyster wallet
- * holding that address (it signs; Nacre's own signer is M8). See docs/SETUP.md "Pearl regtest".
+ * --txindex mining past coinbase maturity (101+ blocks) to the first BIP-86 address of the
+ * public BIP-39 test mnemonic below, and the official oyster wallet created from that same
+ * mnemonic. See docs/SETUP.md "Pearl regtest".
+ *
+ * Oyster cannot sign without broadcasting (wallet/wallet/wallet.go SignTransaction is
+ * "not currently implemented" at pearl@88b0d21), so the payment is signed here with the
+ * audited @scure libraries; the node accepting it, and oyster seeing it arrive, is the check.
  *
  *   PEARL_LIVE_RPC_URL=http://127.0.0.1:18334 PEARL_LIVE_RPC_USER=… PEARL_LIVE_RPC_PASS=…
  *   OYSTER_RPC_URL=http://127.0.0.1:18332 OYSTER_RPC_USER=… OYSTER_RPC_PASS=…
- *   OYSTER_PASSPHRASE=… MINING_ADDRESS=rprl1p… pnpm --filter @nacre/api exec vitest run test/regtest.live.test.ts
+ *   pnpm --filter @nacre/api exec vitest run test/regtest.live.test.ts
  */
 const env = process.env;
-const live = Boolean(env.PEARL_LIVE_RPC_URL && env.OYSTER_RPC_URL && env.MINING_ADDRESS);
+const live = Boolean(env.PEARL_LIVE_RPC_URL && env.OYSTER_RPC_URL);
+
+// Public test vector (BIP-39). Test funds on a private regtest chain only.
+const TEST_MNEMONIC =
+  'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+/** Regtest params: HRP rprl, coin type 1 (pearl@88b0d21 node/chaincfg/params.go). */
+const REGTEST = { bech32: 'rprl', pubKeyHash: 0x6f, scriptHash: 0xc4, wif: 0xef };
+const key = HDKey.fromMasterSeed(mnemonicToSeedSync(TEST_MNEMONIC)).derive("m/86'/1'/0'/0/0");
+const xOnly = (key.publicKey ?? new Uint8Array(33)).slice(1);
+const MINING_ADDRESS = btc.p2tr(xOnly, undefined, REGTEST).address;
 
 describe.skipIf(!live)('regtest: real pearld + official wallet', () => {
   let node: PearlRpc;
@@ -66,12 +84,16 @@ describe.skipIf(!live)('regtest: real pearld + official wallet', () => {
     expect(tip.height).toBe(r.tip);
   }, 600_000);
 
-  it('fetches UTXOs and history, and broadcasts a transaction signed by the official wallet', async () => {
-    const utxos = (await post('/wallet/utxos', { addresses: [env.MINING_ADDRESS] })).json<{
+  it('fetches UTXOs and history, and broadcasts a signed payment the official wallet receives', async () => {
+    // Oyster's first address from the same mnemonic is the one we derive (BIP-86).
+    expect(MINING_ADDRESS).toBe('rprl1p8wpt9v4frpf3tkn0srd97pksgsxc5hs52lafxwru9kgeephvs7rqpdsa55');
+    await indexer.syncOnce();
+    const utxos = (await post('/wallet/utxos', { addresses: [MINING_ADDRESS] })).json<{
       utxos: {
         txid: string;
         vout: number;
         valueGrains: string;
+        scriptHex: string;
         spendable: boolean;
         coinbase: boolean;
       }[];
@@ -84,24 +106,29 @@ describe.skipIf(!live)('regtest: real pearld + official wallet', () => {
     const txout = await node.call<{ value: string | number }>('gettxout', [coin.txid, coin.vout]);
     expect(BigInt(coin.valueGrains)).toBe(prlToGrains(txout.value));
 
+    // Pay a fresh address of the official wallet, signing a BIP-341 key-path spend.
     const dest = await wallet.call<string>('getnewaddress');
-    const fee = 10_000n; // grains
+    const fee = 10_000n; // grains; well above min relay for a ~111 vB tx
     const sendGrains = BigInt(coin.valueGrains) - fee;
-    const unsigned = await node.call<string>('createrawtransaction', [
-      [{ txid: coin.txid, vout: coin.vout }],
-      // createrawtransaction takes PRL amounts; exact for this magnitude.
-      { [dest]: Number(grainsToPrl(sendGrains)) },
-    ]);
-    await wallet.call('walletpassphrase', [env.OYSTER_PASSPHRASE ?? '', 60]);
-    const signed = await wallet.call<{ hex: string; complete: boolean }>('signrawtransaction', [
-      unsigned,
-    ]);
-    expect(signed.complete).toBe(true);
+    const tx = new btc.Transaction();
+    tx.addInput({
+      txid: coin.txid,
+      index: coin.vout,
+      witnessUtxo: { script: hex.decode(coin.scriptHex), amount: BigInt(coin.valueGrains) },
+      tapInternalKey: xOnly,
+    });
+    tx.addOutputAddress(dest, sendGrains, REGTEST);
+    tx.sign(key.privateKey ?? new Uint8Array(32));
+    tx.finalize();
 
-    const res = await post('/wallet/broadcast', { rawTxHex: signed.hex });
+    const res = await post('/wallet/broadcast', { rawTxHex: tx.hex });
     expect(res.statusCode, res.body).toBe(200);
     const { txid } = res.json<{ txid: string }>();
+    expect(txid).toBe(tx.id);
     expect(await node.call<string[]>('getrawmempool')).toContain(txid);
+    // A retried broadcast is idempotent.
+    const again = await post('/wallet/broadcast', { rawTxHex: tx.hex });
+    expect(again.json()).toEqual({ txid });
 
     // Pending: visible to the wallet API straight away.
     await indexer.syncOnce();
@@ -112,7 +139,7 @@ describe.skipIf(!live)('regtest: real pearld + official wallet', () => {
       expect.objectContaining({ txid, valueGrains: sendGrains.toString(), confirmations: 0 }),
     ]);
     // The spent coin is no longer offered.
-    const after = (await post('/wallet/utxos', { addresses: [env.MINING_ADDRESS] })).json<{
+    const after = (await post('/wallet/utxos', { addresses: [MINING_ADDRESS] })).json<{
       utxos: { txid: string; vout: number }[];
     }>().utxos;
     expect(after.some((u) => u.txid === coin.txid && u.vout === coin.vout)).toBe(false);
@@ -122,7 +149,7 @@ describe.skipIf(!live)('regtest: real pearld + official wallet', () => {
     expect(history[0]).toMatchObject({ txid, netGrains: sendGrains.toString() });
 
     // Confirmed once the (continuously mining) node includes it in a block.
-    const deadline = Date.now() + 240_000;
+    const deadline = Date.now() + 300_000;
     for (;;) {
       await indexer.syncOnce();
       mine = (await post('/wallet/utxos', { addresses: [dest] })).json<{ utxos: typeof mine }>()
@@ -131,5 +158,9 @@ describe.skipIf(!live)('regtest: real pearld + official wallet', () => {
       await new Promise((r) => setTimeout(r, 5_000));
     }
     expect(mine[0]?.confirmations).toBeGreaterThanOrEqual(1);
+
+    // The official wallet sees the payment, to the grain.
+    const received = await wallet.call<string | number>('getreceivedbyaddress', [dest, 1]);
+    expect(prlToGrains(received)).toBe(sendGrains);
   }, 600_000);
 });

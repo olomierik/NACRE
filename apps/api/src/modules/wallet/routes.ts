@@ -219,13 +219,29 @@ export function walletRoutes(app: FastifyInstance, deps: WalletDeps): void {
       .strict()
       .parse(req.body);
     const hex = rawTxHex.toLowerCase();
+    let txid: string | undefined;
+    /**
+     * Broadcasting is idempotent: a client retrying after a timeout must not be told its
+     * payment failed when the node already has it (mempool, or a block with --txindex).
+     */
+    const known = async (id: string): Promise<boolean> => {
+      try {
+        await rpc.call('getrawtransaction', [id, 0]);
+        return true;
+      } catch {
+        return false;
+      }
+    };
     try {
-      // Dry run first so policy failures come back with the node's reason.
-      const [check] = await rpc.call<{ allowed: boolean; 'reject-reason'?: string }[]>(
-        'testmempoolaccept',
-        [[hex]],
-      );
+      // Dry run first so policy failures come back with the node's reason. maxfeerate is a
+      // required param; 0 applies the node's default cap of 0.1 PRL/kvB, which rejects
+      // absurd fees (pearl@88b0d21 node/btcjson/chainsvrcmds.go, node/rpcserver.go).
+      const [check] = await rpc.call<
+        { txid?: string; allowed: boolean; 'reject-reason'?: string }[]
+      >('testmempoolaccept', [[hex], 0]);
+      txid = check?.txid;
       if (check && !check.allowed) {
+        if (txid !== undefined && (await known(txid))) return { txid };
         throw new AppError(
           400,
           'invalid_request_error',
@@ -233,27 +249,19 @@ export function walletRoutes(app: FastifyInstance, deps: WalletDeps): void {
           { code: 'tx_rejected' },
         );
       }
-      const txid = await rpc.call<string>('sendrawtransaction', [hex]);
-      req.log.info({ txid }, 'wallet broadcast');
-      return { txid };
+      const sent = await rpc.call<string>('sendrawtransaction', [hex]);
+      req.log.info({ txid: sent }, 'wallet broadcast');
+      return { txid: sent };
     } catch (e) {
       if (e instanceof AppError) throw e;
       if (e instanceof PearlRpcError && !e.isTransport) {
-        if (e.code === RpcCode.VerifyAlreadyInChain) {
-          throw new AppError(
-            409,
-            'invalid_request_error',
-            'This transaction is already confirmed.',
-            {
-              code: 'already_in_chain',
-            },
-          );
-        }
+        if (e.code === RpcCode.VerifyAlreadyInChain && txid !== undefined) return { txid };
         if (e.code === RpcCode.Deserialization) {
           throw new AppError(400, 'invalid_request_error', 'Not a valid Pearl transaction.', {
             code: 'invalid_transaction',
           });
         }
+        if (txid !== undefined && (await known(txid))) return { txid };
         throw new AppError(
           400,
           'invalid_request_error',

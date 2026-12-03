@@ -109,14 +109,17 @@ PEARL_RPC_PASS=nacre-regtest
 
 The API indexes the chain in the background and serves `/wallet/*`. Mine blocks with
 `prlctl --regtest --notls --rpcuser=nacre --rpcpass=nacre-regtest generate 1` (about a minute
-per block on CPU; coins are spendable after 100 confirmations). The default mining address
+per block on CPU; coins are spendable after 100 confirmations). Don't use `setgenerate true`:
+pearld's CPU miner waits for peers, so on a lone regtest node it never mines. pearld wipes
+its regtest chain every time it starts, so after a restart you mine from block 0 again. The default mining address
 comes from the **public** BIP-39 test mnemonic `abandon … about`; use it on regtest only. To
 mine to your own wallet, set `PEARL_MINING_ADDRESS`.
 
 Without Docker, build the binaries from the Pearl repo (`task build:blockchain`, needs Rust
 and Go) and run `pearld --regtest --notls --txindex --addrindex --rpcuser=… --rpcpass=…
 --miningaddr=…`. The real-node test is `test/regtest.live.test.ts` (see its header for the
-env vars); it needs an `oyster` wallet holding the mining address.
+env vars); it needs the node mining to the default address past 101 blocks and an `oyster`
+wallet created from the same test mnemonic (it receives the test payment).
 
 ## Local development without a Supabase project
 Plain Postgres works for the API and tests. The API's 2FA check reads

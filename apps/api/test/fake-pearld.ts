@@ -138,18 +138,23 @@ export async function startFakePearld(): Promise<FakePearld> {
         const t = [...state.mempool, ...state.blocks.flatMap((b) => b.txs)].find(
           (x) => x.txid === params[0],
         );
-        return t
-          ? { result: txJson(t), error: null }
+        if (t) return { result: txJson(t), error: null };
+        // Accepted broadcasts are "in the mempool" too.
+        return state.broadcasts.some((raw) => hash(raw) === params[0])
+          ? { result: '00', error: null }
           : err(-5, 'No information available about transaction');
       }
       case 'estimatefee':
         return { result: `__num__${state.feeRate}`, error: null };
       case 'testmempoolaccept': {
         const raw = (params[0] as string[])[0] ?? '';
+        const rejection = state.broadcasts.includes(raw)
+          ? `already have transaction in mempool ${hash(raw)}`
+          : state.reject?.message;
         return {
           result: [
-            state.reject
-              ? { txid: hash(raw), allowed: false, 'reject-reason': state.reject.message }
+            rejection !== undefined
+              ? { txid: hash(raw), allowed: false, 'reject-reason': rejection }
               : {
                   txid: hash(raw),
                   allowed: true,
