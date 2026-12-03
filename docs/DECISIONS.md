@@ -321,6 +321,42 @@ Format: date — decision — why — source (if any).
   placeholder uptime claims, per DESIGN.md). Terms and privacy pages remain placeholders
   pending legal review.
 
+## Pearl chain service (M7)
+
+- **2026-12-03 — Own indexer on pearld RPC** (no Electrum-style server exists for Pearl).
+  `chain_blocks` + `chain_txouts` hold **every** output on the best chain plus the mempool
+  (null heights), not only registered addresses, so a wallet restored from its seed sees full
+  history with no rescan. The chain is young, so this stays small; revisit (address-only
+  indexing or `--addrindex`) if it grows. Reorgs: each pass walks back to the last block whose
+  hash still matches the node and rolls back above it; each block is written in one
+  transaction. Mempool state is rebuilt every pass (2 s), so evicted transactions disappear.
+  ARCHITECTURE's `WatchedAddress` table is not needed with a full index.
+- **2026-12-03 — Exact amounts from JSON.** pearld writes amounts as exact 8-decimal numbers
+  (`node/rpc_amount.go`), but `JSON.parse` would turn them into floats. The RPC client
+  parses with source-text access and keeps every number written with a fraction as text;
+  `prlToGrains` converts it to BigInt grains. A test caught that deciding by value is wrong:
+  `20999999999.99999999` parses to the float `21000000000` (looks like a safe integer).
+  Requires Node ≥ 22 (`engines` raised; `.nvmrc` and CI already use 22).
+- **2026-12-03 — `/wallet` API** (public, per-IP rate limit, no auth): `utxos`, `history`,
+  `fee-estimate`, `broadcast`, `tip`. Addresses go in POST bodies (never URLs) and are never
+  logged. Addresses are validated as bech32m witness v1/v2 with the configured network's HRP
+  (`@scure/base` 2.4.0). UTXOs already spent by a pending transaction are not offered;
+  coinbase outputs are `spendable` only after 100 confirmations (`CoinbaseMaturity`).
+  Broadcast runs `testmempoolaccept` first so rejections come back with the node's reason.
+  Fee estimates are grains/vB, never below the 1 grain/vB min relay fee.
+- **2026-12-03 — Node connection:** RPC over TLS pinned to pearld's own `rpc.cert`
+  (`PEARL_RPC_CERT`), or `--notls` on a private network only. At startup the API refuses to
+  index if the node's chain differs from `PEARL_NETWORK`. Read-only RPCs retry with backoff;
+  `sendrawtransaction` is never retried blindly.
+- **2026-12-03 — Regtest verified with the real node:** pearld 1.6.1 built from the official
+  source (commit `88b0d21`) with the user's approval. Regtest mines on CPU at about one block
+  a minute (each block carries a ZK proof), so the real-node test
+  (`test/regtest.live.test.ts`) is opt-in; CI uses an in-memory fake node with the same RPC
+  shapes. The official oyster wallet, created from the BIP-39 test mnemonic
+  `abandon … about`, gives `rprl1p8wpt9v4frpf3tkn0srd97pksgsxc5hs52lafxwru9kgeephvs7rqpdsa55`
+  at `m/86'/1'/0'/0/0`: the same witness program as the published BIP-86 test vector for that
+  path, so Pearl derivation is standard BIP-86 with only the HRP changed (input for M8).
+
 ## VERIFY status
 
 - **ARCH VERIFY 3 (Pearl-subsidised models on Together) — partially resolved, still open.**

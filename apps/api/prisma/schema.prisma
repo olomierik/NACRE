@@ -373,3 +373,42 @@ model StripeEvent {
 
   @@map("stripe_events")
 }
+
+// ---------------------------------------------------------------------------
+// Pearl chain index (M7). Every output on the chain, so any wallet can see its full
+// history without registering addresses first. Values are integer grains.
+// ---------------------------------------------------------------------------
+
+/// A block in our view of the best chain. Rolled back on reorg.
+model ChainBlock {
+  height   Int      @id
+  hash     String   @unique
+  prevHash String   @map("prev_hash")
+  time     DateTime @db.Timestamptz(3)
+  txCount  Int      @map("tx_count")
+
+  @@map("chain_blocks")
+}
+
+/// A transaction output. `height` is null while the creating transaction is in the
+/// mempool; `spentHeight` is null while unspent or spent only in the mempool.
+model ChainTxOut {
+  txid        String
+  vout        Int
+  /// Decoded address (bech32m), or null for non-address outputs (e.g. OP_RETURN).
+  address     String?
+  valueGrains BigInt  @map("value_grains")
+  scriptHex   String  @map("script_hex")
+  height      Int?
+  coinbase    Boolean @default(false)
+  spentByTxid String? @map("spent_by_txid")
+  spentByVin  Int?    @map("spent_by_vin")
+  spentHeight Int?    @map("spent_height")
+
+  @@id([txid, vout])
+  @@index([address])
+  @@index([height])
+  @@index([spentHeight])
+  @@index([spentByTxid])
+  @@map("chain_txouts")
+}

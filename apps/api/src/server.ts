@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from './app.js';
+import { pearlRpcFromEnv } from './chain/from-env.js';
+import { createIndexer } from './chain/indexer.js';
 import { createDbMfaLookup } from './auth/mfa.js';
 import { createSupabaseVerifier } from './auth/verifier.js';
 import { EnvError, parseEnv } from './config/env.js';
@@ -15,13 +17,30 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 async function main(): Promise<void> {
   const env = parseEnv();
   const db = createDb(env.DATABASE_URL);
+  const chainRpc = pearlRpcFromEnv(env);
   const app = await buildApp({
     env,
     db,
     redis: createRedis(env.REDIS_URL),
     verifier: createSupabaseVerifier(env.SUPABASE_URL),
     mfa: createDbMfaLookup(db),
+    chainRpc,
   });
+
+  if (chainRpc && env.PEARL_INDEXER === 'on') {
+    // Never index a different chain than the one addresses are validated for.
+    const info = await chainRpc.call<{ chain: string }>('getblockchaininfo');
+    if (info.chain !== env.PEARL_NETWORK) {
+      throw new EnvError(
+        `PEARL_NETWORK is ${env.PEARL_NETWORK} but the node at PEARL_RPC_URL is on ${info.chain}`,
+      );
+    }
+    const indexer = createIndexer({ db, rpc: chainRpc, log: app.log });
+    indexer.start();
+    app.addHook('onClose', () => {
+      indexer.stop();
+    });
+  }
 
   const shutdown = (signal: string) => {
     app.log.info({ signal }, 'shutting down');

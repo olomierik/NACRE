@@ -49,6 +49,20 @@ export const envSchema = z.object({
    * of api.stripe.com. Refused in production.
    */
   STRIPE_API_BASE: z.url().optional(),
+  /**
+   * Pearl chain (wallet API + indexer). Optional: without PEARL_RPC_URL the /wallet routes
+   * return 503 and the indexer does not start. Network names from pearld chaincfg.
+   */
+  PEARL_NETWORK: z.enum(['mainnet', 'testnet', 'testnet2', 'regtest']).default('regtest'),
+  PEARL_RPC_URL: z.url({ protocol: /^https?$/ }).optional(),
+  PEARL_RPC_USER: z.string().optional(),
+  PEARL_RPC_PASS: z.string().optional(),
+  /** Path to pearld's rpc.cert (PEM) to pin its self-signed TLS certificate. */
+  PEARL_RPC_CERT: z.string().optional(),
+  /** Per-IP limit for the public /wallet API. */
+  WALLET_RATE_LIMIT_RPM: z.coerce.number().int().positive().default(120),
+  /** Run the chain indexer in this process (default on when PEARL_RPC_URL is set). */
+  PEARL_INDEXER: z.enum(['on', 'off']).default('on'),
   /** Optional error reporting and tracing (read by src/observability/instrument.ts). */
   SENTRY_DSN: z.url().optional(),
   SENTRY_ENVIRONMENT: z.string().optional(),

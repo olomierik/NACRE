@@ -21,6 +21,9 @@ import { adminCatalogRoutes } from './modules/admin/catalog-routes.js';
 import { adminGuard } from './modules/admin/guard.js';
 import { modelsRoutes } from './modules/models/routes.js';
 import { usageRoutes } from './modules/usage/routes.js';
+import { walletRoutes } from './modules/wallet/routes.js';
+import { pearlRpcFromEnv } from './chain/from-env.js';
+import type { PearlRpc } from './chain/rpc.js';
 import { inferenceRoutes } from './modules/inference/routes.js';
 import { statsStore } from './modules/inference/stats-store.js';
 import { keysRoutes } from './modules/keys/routes.js';
@@ -46,6 +49,8 @@ export interface AppDeps {
   notifier?: Notifier;
   /** Optional: defaults to Stripe when STRIPE_SECRET_KEY is set, else billing is disabled. */
   payments?: Payments | null;
+  /** Pearl node RPC; defaults to one built from PEARL_RPC_URL (null = chain features off). */
+  chainRpc?: PearlRpc | null;
   verifier: AccessTokenVerifier;
   mfa: MfaLookup;
   /** Tests only: capture log output (honours LOG_LEVEL even when NODE_ENV=test). */
@@ -113,6 +118,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   adminCatalogRoutes(app, { env, db: deps.db, catalog, masterKey, preHandler: adminPre });
   adminAccountRoutes(app, { db: deps.db, redis: deps.redis, holds, preHandler: adminPre });
   usageRoutes(app, { db: deps.db, guards });
+  const chainRpc = deps.chainRpc !== undefined ? deps.chainRpc : pearlRpcFromEnv(env);
+  walletRoutes(app, {
+    db: deps.db,
+    redis: deps.redis,
+    rpc: chainRpc,
+    network: env.PEARL_NETWORK,
+    ratePerMinute: env.WALLET_RATE_LIMIT_RPM,
+  });
   inferenceRoutes(app, {
     env,
     db: deps.db,
@@ -126,6 +139,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   app.addHook('onClose', async () => {
+    chainRpc?.close();
     await deps.db.$disconnect();
     // quit() lets in-flight commands (e.g. post-stream stats) finish first.
     await deps.redis.quit().catch(() => {

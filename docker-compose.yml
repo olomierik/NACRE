@@ -1,4 +1,5 @@
-# Local development dependencies. A Pearl node (regtest/testnet) is added in Phase 2 (M7).
+# Local development dependencies. `docker compose --profile chain up` also starts a Pearl
+# regtest node (built from the official source at the commit verified in docs/DECISIONS.md).
 services:
   postgres:
     image: postgres:16-alpine
@@ -26,5 +27,27 @@ services:
       timeout: 3s
       retries: 10
 
+  pearld:
+    profiles: ['chain']
+    build:
+      # Official Pearl repository, pinned to the verified commit (docs/DECISIONS.md, M7).
+      context: https://github.com/pearl-research-labs/pearl.git#88b0d21d078979265b869a3397c9ece76defcb08
+      dockerfile: node/Dockerfile
+    command:
+      - --regtest
+      - --notls # private dev network only; production pins TLS via PEARL_RPC_CERT
+      - --rpcuser=nacre
+      - --rpcpass=nacre-regtest
+      - --rpclisten=0.0.0.0:18334
+      - --txindex
+      - --addrindex
+      # Set to an address from your regtest wallet to mine to it (generate RPC).
+      - --miningaddr=${PEARL_MINING_ADDRESS:-rprl1p8wpt9v4frpf3tkn0srd97pksgsxc5hs52lafxwru9kgeephvs7rqpdsa55}
+    ports:
+      - '127.0.0.1:18334:18334'
+    volumes:
+      - pearldata:/root/.pearld
+
 volumes:
   pgdata:
+  pearldata:

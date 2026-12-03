@@ -95,6 +95,29 @@ Optional: `TOPUP_MIN_CENTS` (default 500) and `TOPUP_MAX_CENTS` (default 100000)
   site footer and dashboard.
 - **Load test:** see [loadtest/README.md](../loadtest/README.md).
 
+## 8. Pearl regtest (wallet API development)
+
+With Docker: `docker compose --profile chain up -d pearld` builds `pearld` from the official
+Pearl source (pinned commit) and runs it on regtest with `--txindex`. Then set:
+
+```
+PEARL_NETWORK=regtest
+PEARL_RPC_URL=http://127.0.0.1:18334
+PEARL_RPC_USER=nacre
+PEARL_RPC_PASS=nacre-regtest
+```
+
+The API indexes the chain in the background and serves `/wallet/*`. Mine blocks with
+`prlctl --regtest --notls --rpcuser=nacre --rpcpass=nacre-regtest generate 1` (about a minute
+per block on CPU; coins are spendable after 100 confirmations). The default mining address
+comes from the **public** BIP-39 test mnemonic `abandon … about`; use it on regtest only. To
+mine to your own wallet, set `PEARL_MINING_ADDRESS`.
+
+Without Docker, build the binaries from the Pearl repo (`task build:blockchain`, needs Rust
+and Go) and run `pearld --regtest --notls --txindex --addrindex --rpcuser=… --rpcpass=…
+--miningaddr=…`. The real-node test is `test/regtest.live.test.ts` (see its header for the
+env vars); it needs an `oyster` wallet holding the mining address.
+
 ## Local development without a Supabase project
 Plain Postgres works for the API and tests. The API's 2FA check reads
 `auth.mfa_factors`, so create a stand-in once in your local database:

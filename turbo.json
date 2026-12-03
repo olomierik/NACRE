@@ -33,7 +33,14 @@
     "SENTRY_DSN",
     "SENTRY_ENVIRONMENT",
     "OTEL_EXPORTER_OTLP_ENDPOINT",
-    "OTEL_SERVICE_NAME"
+    "OTEL_SERVICE_NAME",
+    "PEARL_NETWORK",
+    "PEARL_RPC_URL",
+    "PEARL_RPC_USER",
+    "PEARL_RPC_PASS",
+    "PEARL_RPC_CERT",
+    "PEARL_INDEXER",
+    "WALLET_RATE_LIMIT_RPM"
   ],
   "tasks": {
     "build": {
