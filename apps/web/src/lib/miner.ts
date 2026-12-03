@@ -15,10 +15,26 @@ export interface MinerProfile {
   createdAt: string;
 }
 
+/** What the Nacre agent on an endpoint's GPU box last reported (apps/agent). */
+export interface AgentStatus {
+  connected: boolean;
+  tokenPrefix: string | null;
+  version: string | null;
+  gpus: { name: string; memoryMiB: number; computeCap: string }[];
+  vllmHealthy: boolean;
+  node: { height: number; headers: number; synced: boolean; peers: number } | null;
+  pool: boolean;
+  connectedAt: string | null;
+  lastSeenAt: string | null;
+}
+
 export interface MinerEndpoint {
   id: string;
   name: string;
-  url: string;
+  /** `agent`: reached through the Nacre agent's outbound connection; no public URL. */
+  connection: 'https' | 'agent';
+  url: string | null;
+  agent: AgentStatus | null;
   model: { slug: string; servedAs: string } | null;
   status: EndpointStatus;
   onboarded: boolean;
@@ -102,11 +118,13 @@ export interface MinerPayouts {
   }[];
 }
 
-/** The endpoint key and launch command: returned once, kept only in component state. */
-export interface EndpointSecret {
-  apiKey: string;
-  command: string;
-}
+/**
+ * Returned once, kept only in component state: the endpoint key and miner launch command
+ * (HTTPS endpoints), or the agent token and installer command (agent endpoints).
+ */
+export type EndpointSecret =
+  | { kind: 'key'; apiKey: string; command: string }
+  | { kind: 'agent'; agentToken: string; command: string };
 
 const k = {
   miner: ['miner'] as const,
@@ -127,6 +145,15 @@ export const useMiner = () =>
     queryFn: () =>
       apiFetch<{ miner: MinerProfile | null; endpoints: MinerEndpoint[] }>('/api/miner'),
     retry: false,
+    // Agent endpoints report live connection state: poll fast while a box is setting up
+    // (connecting, loading the model, automatic checks), slower once it is serving.
+    refetchInterval: (q) => {
+      const agents = (q.state.data?.endpoints ?? []).filter(
+        (e) => e.connection === 'agent' && e.status !== 'suspended',
+      );
+      if (agents.some((e) => !e.agent?.connected || !e.onboarded)) return 10_000;
+      return agents.length > 0 ? 30_000 : false;
+    },
   });
 
 export const useMinerEarnings = (enabled: boolean) =>
@@ -180,18 +207,38 @@ export const useUpdateMiner = () =>
     apiFetch<{ miner: MinerProfile }>('/api/miner', json('PATCH', v)),
   );
 
+export type AddEndpointVars =
+  | { connection: 'agent'; modelSlug: string }
+  | { connection: 'https'; url: string; modelSlug: string };
+
 export const useAddEndpoint = () =>
-  useMinerMutation((v: { url: string; modelSlug: string }) =>
-    apiFetch<EndpointSecret & { endpoint: MinerEndpoint | null }>(
+  useMinerMutation(async (v: AddEndpointVars): Promise<EndpointSecret> => {
+    const r = await apiFetch<{ apiKey?: string; agentToken?: string; command: string }>(
       '/api/miner/endpoints',
       json('POST', v),
-    ),
-  );
+    );
+    return r.agentToken
+      ? { kind: 'agent', agentToken: r.agentToken, command: r.command }
+      : { kind: 'key', apiKey: r.apiKey ?? '', command: r.command };
+  });
 
 export const useRotateEndpointKey = () =>
-  useMinerMutation((id: string) =>
-    apiFetch<EndpointSecret>(`/api/miner/endpoints/${id}/rotate-key`, json('POST')),
-  );
+  useMinerMutation(async (id: string): Promise<EndpointSecret> => {
+    const r = await apiFetch<{ apiKey: string; command: string }>(
+      `/api/miner/endpoints/${id}/rotate-key`,
+      json('POST'),
+    );
+    return { kind: 'key', ...r };
+  });
+
+export const useRotateAgentToken = () =>
+  useMinerMutation(async (id: string): Promise<EndpointSecret> => {
+    const r = await apiFetch<{ agentToken: string; command: string }>(
+      `/api/miner/endpoints/${id}/rotate-agent-token`,
+      json('POST'),
+    );
+    return { kind: 'agent', ...r };
+  });
 
 export const useOnboardEndpoint = () =>
   useMinerMutation((id: string) =>
@@ -212,3 +259,10 @@ export const STEP_LABELS: Record<StepName, string> = {
   models: 'Serves exactly the declared model',
   suite: 'Answers the known-answer prompts',
 };
+
+/** Agent endpoints have no public port, so the key check becomes a private-connection check. */
+export function stepLabel(step: StepName, connection: MinerEndpoint['connection']): string {
+  return connection === 'agent' && step === 'auth_required'
+    ? 'Only reachable through Nacre'
+    : STEP_LABELS[step];
+}

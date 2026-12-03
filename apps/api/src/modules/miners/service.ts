@@ -3,6 +3,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { decryptSecret, platformKeyContext } from '../../lib/crypto/envelope.js';
 import type { Db } from '../../lib/db.js';
+import type { AgentHub } from '../agents/hub.js';
 import {
   askSuitePrompt,
   runHealthCheck,
@@ -24,6 +25,8 @@ export interface MinerServiceDeps {
   masterKey: Buffer;
   allowPrivate: boolean;
   log?: FastifyBaseLogger;
+  /** Reaches endpoints behind the Nacre agent (agent://<id>/v1). */
+  agents?: AgentHub | null;
 }
 
 /** The key Nacre presents to a miner endpoint (vLLM `--api-key`). Shown to the miner once. */
@@ -67,6 +70,7 @@ function targetOf(deps: MinerServiceDeps, ep: EndpointRow): MinerTarget {
       platformKeyContext(ep.id),
     ),
     allowPrivate: deps.allowPrivate,
+    agents: deps.agents ?? null,
   };
 }
 

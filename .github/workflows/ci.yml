@@ -56,6 +56,12 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # apps/agent is Python; its pnpm scripts run through uv (versions pinned in uv.lock).
+      - uses: astral-sh/setup-uv@v7
+        with:
+          working-directory: apps/agent
+      - run: uv sync --frozen
+        working-directory: apps/agent
       # Wallet code moves money: no known-vulnerable production dependency (WALLET.md).
       - run: pnpm audit --prod
       - run: pnpm format:check

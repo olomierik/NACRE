@@ -44,7 +44,13 @@ export function adminMinerRoutes(app: FastifyInstance, deps: AdminMinerDeps): vo
         endpoints: m.endpoints.map((e) => ({
           id: e.id,
           name: e.name,
-          url: e.baseUrl.replace(/\/v1$/, ''),
+          connection: e.connection,
+          url: e.connection === 'agent' ? null : e.baseUrl.replace(/\/v1$/, ''),
+          // Agent endpoints: set while a socket is open; lastSeenAt is refreshed about every minute.
+          agent:
+            e.connection === 'agent'
+              ? { connectedAt: e.agentConnectedAt, lastSeenAt: e.agentSeenAt }
+              : null,
           model: e.routes[0]?.model.slug ?? null,
           status: e.status,
           onboarded: e.onboardedAt !== null,

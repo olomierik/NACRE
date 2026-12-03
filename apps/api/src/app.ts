@@ -24,6 +24,8 @@ import { adminPayoutRoutes } from './modules/admin/payout-routes.js';
 import { payoutRoutes } from './modules/payouts/routes.js';
 import { createBatchSigner } from './modules/payouts/signing.js';
 import { minerRoutes } from './modules/miners/routes.js';
+import { createAgentHub, type AgentHub } from './modules/agents/hub.js';
+import { agentRoutes } from './modules/agents/routes.js';
 import { modelsRoutes } from './modules/models/routes.js';
 import { usageRoutes } from './modules/usage/routes.js';
 import { walletRoutes } from './modules/wallet/routes.js';
@@ -34,6 +36,13 @@ import { statsStore } from './modules/inference/stats-store.js';
 import { keysRoutes } from './modules/keys/routes.js';
 import { meRoutes } from './modules/me/routes.js';
 import { errorHandlerPlugin } from './plugins/error-handler.js';
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    /** WebSockets of connected miner agents (M13); the miner scheduler uses it too. */
+    agents: AgentHub;
+  }
+}
 
 /** Header paths that must never reach logs. */
 export const REDACT_PATHS = [
@@ -123,13 +132,27 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   adminCatalogRoutes(app, { env, db: deps.db, catalog, masterKey, preHandler: adminPre });
   adminAccountRoutes(app, { db: deps.db, redis: deps.redis, holds, preHandler: adminPre });
   adminMinerRoutes(app, { db: deps.db, preHandler: adminPre });
+  const agents = await createAgentHub({ redis: deps.redis, log: app.log });
+  app.decorate('agents', agents);
+  const allowPrivate = env.MINER_ALLOW_PRIVATE_URLS === 'true';
   minerRoutes(app, {
     db: deps.db,
     redis: deps.redis,
     guards,
     masterKey,
     network: env.PEARL_NETWORK,
-    allowPrivate: env.MINER_ALLOW_PRIVATE_URLS === 'true',
+    allowPrivate,
+    agents,
+    publicUrl: env.API_PUBLIC_URL,
+  });
+  await agentRoutes(app, {
+    db: deps.db,
+    redis: deps.redis,
+    hub: agents,
+    network: env.PEARL_NETWORK,
+    minerDeps: { db: deps.db, masterKey, allowPrivate, log: app.log, agents },
+    images: { agent: env.AGENT_IMAGE, miner: env.AGENT_MINER_IMAGE, node: env.AGENT_NODE_IMAGE },
+    publicUrl: env.API_PUBLIC_URL,
   });
   usageRoutes(app, { db: deps.db, guards });
   const chainRpc = deps.chainRpc !== undefined ? deps.chainRpc : pearlRpcFromEnv(env);
@@ -176,9 +199,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     notifier: deps.notifier ?? logNotifier(app.log),
     holds,
     guards,
+    agents,
   });
 
   app.addHook('onClose', async () => {
+    await agents.close();
     chainRpc?.close();
     await deps.db.$disconnect();
     // quit() lets in-flight commands (e.g. post-stream stats) finish first.

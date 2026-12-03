@@ -19,15 +19,33 @@ import { Label } from '@/components/ui/label';
 import { type EndpointSecret, useAddEndpoint, useMinableModels } from '@/lib/miner';
 import { SecretPanel } from './secret-panel';
 
+const CONNECTIONS = [
+  {
+    value: 'agent',
+    title: 'Nacre agent (recommended)',
+    description:
+      'One command on the GPU box sets up Pearl’s node, the miner and the agent. No open ports, no TLS setup; updates itself.',
+  },
+  {
+    value: 'https',
+    title: 'My own HTTPS endpoint',
+    description:
+      'You run Pearl’s vLLM miner yourself behind a public HTTPS address, and Nacre calls it with an endpoint key.',
+  },
+] as const;
+
 export function AddEndpointDialog({
   open,
   onOpenChange,
+  hasPayoutAddress,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
+  hasPayoutAddress: boolean;
 }) {
   const models = useMinableModels(open);
   const add = useAddEndpoint();
+  const [connection, setConnection] = useState<'agent' | 'https'>('agent');
   const [url, setUrl] = useState('');
   const [modelSlug, setModelSlug] = useState('');
   const [secret, setSecret] = useState<EndpointSecret | null>(null);
@@ -41,6 +59,7 @@ export function AddEndpointDialog({
       setSecret(null);
       setUrl('');
       setModelSlug('');
+      setConnection('agent');
       add.reset();
     }
   }
@@ -48,10 +67,12 @@ export function AddEndpointDialog({
   function onSubmit(e: SubmitEvent) {
     e.preventDefault();
     add.mutate(
-      { url: url.trim(), modelSlug: chosen },
+      connection === 'agent'
+        ? { connection, modelSlug: chosen }
+        : { connection, url: url.trim(), modelSlug: chosen },
       {
         onSuccess: (r) => {
-          setSecret({ apiKey: r.apiKey, command: r.command });
+          setSecret(r);
         },
       },
     );
@@ -71,13 +92,17 @@ export function AddEndpointDialog({
             <DialogHeader>
               <DialogTitle>Endpoint added</DialogTitle>
               <DialogDescription>
-                Start (or restart) your miner with this key, then press “Run checks”.
+                {secret.kind === 'agent'
+                  ? 'Run the command on your GPU box. Nacre runs the checks on its own once the model is loaded.'
+                  : 'Start (or restart) your miner with this key, then press “Run checks”.'}
               </DialogDescription>
             </DialogHeader>
             <SecretPanel secret={secret} />
             <DialogFooter>
               <DialogClose asChild>
-                <Button>I’ve saved the key</Button>
+                <Button>
+                  {secret.kind === 'agent' ? 'I’ve copied the command' : 'I’ve saved the key'}
+                </Button>
               </DialogClose>
             </DialogFooter>
           </>
@@ -115,27 +140,63 @@ export function AddEndpointDialog({
                     ))}
                   </select>
                 </div>
-                <div className="grid gap-1.5">
-                  <Label htmlFor="ep-url">Public URL of your vLLM server</Label>
-                  <Input
-                    id="ep-url"
-                    className="font-mono"
-                    placeholder="https://gpu1.example.com"
-                    inputMode="url"
-                    autoComplete="off"
-                    spellCheck={false}
-                    required
-                    maxLength={500}
-                    value={url}
-                    onChange={(e) => {
-                      setUrl(e.target.value);
-                    }}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    HTTPS on a public address, with no path (Nacre adds <code>/v1</code>). Put a TLS
-                    proxy such as Caddy in front of port 8000.
+                <fieldset className="grid gap-2">
+                  <legend className="mb-1.5 text-sm font-medium">How Nacre reaches the GPU</legend>
+                  {CONNECTIONS.map((c) => (
+                    <label
+                      key={c.value}
+                      className={`cursor-pointer rounded-lg border p-3 transition ${
+                        connection === c.value
+                          ? 'border-nacre bg-white/[0.03]'
+                          : 'border-white/[0.08] hover:border-white/[0.16]'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="ep-connection"
+                        value={c.value}
+                        className="sr-only"
+                        checked={connection === c.value}
+                        onChange={() => {
+                          setConnection(c.value);
+                        }}
+                      />
+                      <span className="block text-sm font-medium">{c.title}</span>
+                      <span className="mt-1 block text-xs text-muted-foreground">
+                        {c.description}
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+                {connection === 'agent' && !hasPayoutAddress && (
+                  <p className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-warning">
+                    Set a payout address on this page first. The installer sends block rewards to it
+                    (or pass <code>NACRE_REWARD_ADDRESS</code> to the installer).
                   </p>
-                </div>
+                )}
+                {connection === 'https' && (
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="ep-url">Public URL of your vLLM server</Label>
+                    <Input
+                      id="ep-url"
+                      className="font-mono"
+                      placeholder="https://gpu1.example.com"
+                      inputMode="url"
+                      autoComplete="off"
+                      spellCheck={false}
+                      required
+                      maxLength={500}
+                      value={url}
+                      onChange={(e) => {
+                        setUrl(e.target.value);
+                      }}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      HTTPS on a public address, with no path (Nacre adds <code>/v1</code>). Put a
+                      TLS proxy such as Caddy in front of port 8000.
+                    </p>
+                  </div>
+                )}
               </>
             )}
             <DialogFooter>
@@ -147,7 +208,7 @@ export function AddEndpointDialog({
               <Button
                 type="submit"
                 variant="nacre"
-                disabled={add.isPending || !url.trim() || !chosen}
+                disabled={add.isPending || !chosen || (connection === 'https' && !url.trim())}
               >
                 {add.isPending && <Loader2Icon className="animate-spin" />} Add endpoint
               </Button>

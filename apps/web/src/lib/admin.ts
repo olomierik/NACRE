@@ -147,7 +147,10 @@ export interface AdminMinerRow {
   endpoints: {
     id: string;
     name: string;
-    url: string;
+    connection: 'https' | 'agent';
+    /** Null for agent endpoints (no public address). */
+    url: string | null;
+    agent: { connectedAt: string | null; lastSeenAt: string | null } | null;
     model: string | null;
     status: ProviderStatus;
     onboarded: boolean;

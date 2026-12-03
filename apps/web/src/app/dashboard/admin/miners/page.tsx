@@ -100,6 +100,16 @@ function StatusDialog({ miner }: { miner: AdminMinerRow }) {
   );
 }
 
+/** Agent endpoints have no URL; the agent refreshes lastSeenAt about once a minute. */
+function agentLabel(agent: AdminMinerRow['endpoints'][number]['agent']): string {
+  const seen = agent?.lastSeenAt ? Date.parse(agent.lastSeenAt) : 0;
+  const live = Boolean(agent?.connectedAt) && Date.now() - seen < 3 * 60_000;
+  if (live) return 'Nacre agent · connected';
+  return seen
+    ? `Nacre agent · last seen ${dateFmt.format(new Date(seen))}`
+    : 'Nacre agent · never connected';
+}
+
 const endpointVariant = (s: string) =>
   s === 'active' ? 'live' : s === 'suspended' ? 'destructive' : 'soon';
 
@@ -150,7 +160,7 @@ export default function AdminMinersPage() {
                           {e.healthFailures > 0 && ` · ${String(e.healthFailures)} health fails`}
                         </span>
                         <div className="w-full font-mono text-[11px] break-all text-muted-foreground">
-                          {e.url}
+                          {e.url ?? agentLabel(e.agent)}
                         </div>
                       </li>
                     ))}

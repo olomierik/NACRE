@@ -161,6 +161,31 @@ being tracked until it is turned back on. Rotating the batch key: set a new
 the old key are refused, and their payouts return to the miners' balances. Rotating the
 token: change both sides together.
 
+## 10. Miner agent
+
+Miners connect GPUs with **Miner → Add GPU → Nacre agent**: the console shows a one-line
+command (`curl -fsSL <api>/agent/install.sh | sudo NACRE_TOKEN='nat_…' bash`) for the GPU
+box. For that to work in production:
+
+1. Set `API_PUBLIC_URL` to the API's public HTTPS URL. The command and the agent's
+   `wss://` URL are built from it. Without it they come from each request's host, which is
+   wrong behind some proxies.
+2. Make sure the proxy in front of the API passes WebSocket upgrades on `/agent/v1/connect`
+   and does not cut idle connections in under 60 s (agents send a heartbeat every 15 s).
+3. Deploy the API with `apps/agent/install.sh` next to it (the API serves it from the
+   repository checkout; `GET /agent/install.sh` returns 404 `installer_missing` otherwise).
+4. Publish the agent image: bump `apps/agent/nacre_agent/__init__.py`'s `__version__`, then
+   push the tag `agent-v<version>`. The **Agent image** workflow tests the agent and pushes
+   `ghcr.io/<owner>/nacre-agent:<version>` and `:latest`. Make the package public in
+   GitHub (Packages → nacre-agent → settings) so boxes can pull it without logging in.
+   `AGENT_IMAGE`, `AGENT_MINER_IMAGE` and `AGENT_NODE_IMAGE` choose what boxes run.
+
+Local development: `cd apps/agent && uv sync && uv run pytest`. To run the agent against a
+local API without a GPU, create an agent endpoint in the console, then run
+`NACRE_CONNECT_URL=ws://localhost:4000/agent/v1/connect NACRE_TOKEN=nat_… VLLM_API_KEY=x
+uv run nacre-agent`. It connects and reports vLLM as down until something serves
+127.0.0.1:8000.
+
 ## Local development without a Supabase project
 Plain Postgres works for the API and tests. The API's 2FA check reads
 `auth.mfa_factors`, so create a stand-in once in your local database:

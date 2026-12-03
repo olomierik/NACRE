@@ -697,6 +697,109 @@ Format: date — decision — why — source (if any).
     admin page showed all five audit steps, and the miner console showed the confirmed
     payout with its txid and $0 unpaid. Re-running the signer signed nothing.
 
+## Miner agent (M13)
+
+- **2026-12-03 — Founder decisions.** (1) The installer runs Pearl's official `pearld` on
+  the box ("local node, pool optional"): block rewards go to the miner's own address, and
+  a pool URL is optional. (2) **Auto-update: always the latest images.** The founder chose
+  this over admin-approved versions (my recommendation). The box pulls `:latest` for the
+  agent, Pearl's miner and Pearl's node every 6 hours. A broken release reaches every box
+  within about 7 hours, so a bad agent image is fixed by pushing a new tag, not by rolling
+  boxes back. (3) Both connection types stay: the agent (recommended) and a miner's own
+  HTTPS endpoint (M10). (4) The agent image goes to GHCR
+  (`ghcr.io/<owner>/nacre-agent`), built only on `agent-v*` tags
+  (`.github/workflows/agent-release.yml`; the tag must match `nacre_agent.__version__`).
+- **How it connects.** An agent endpoint is a `providers` row with `kind=miner`,
+  `connection=agent` and base URL `agent://<id>/v1`; it has no public address. The agent
+  opens one outbound WebSocket to `GET /agent/v1/connect`, authenticated with an **agent
+  token** (`nat_` + 32 random bytes, base64url). The token is shown once and stored as a
+  SHA-256 hash plus an 8-character prefix, like API keys (rule 7). Requests to `agent://`
+  URLs (gateway, onboarding, health and spot checks) go down that socket as `req` frames
+  and come back as `res` / `data` (base64) / `end` frames, so streaming, cancellation and
+  the M11 earnings path are unchanged. Protocol v1 is in
+  `apps/api/src/modules/agents/protocol.ts`: hello/welcome, a heartbeat every 15 s (a
+  socket is closed after 45 s of silence), frames up to 1 MiB, at most 32 requests in
+  flight.
+- **Security.**
+  - Only `/health`, `/v1/models` and `/v1/chat/completions` (GET/POST) can be tunnelled,
+    with only the `accept` and `content-type` headers. Both the API and the agent check this.
+  - vLLM listens on 127.0.0.1 with a key that is generated on the box and never sent to
+    Nacre. The agent adds it, and Nacre's endpoint key is never sent down the socket.
+  - A rotated token or a suspension closes the socket within 60 s.
+  - The installer passes the token to curl in a header file, not on the command line.
+  - Secrets on the box (`/opt/nacre/agent.env`, `miner.env`, `pearld.conf`) are root-only
+    (mode 600); `compose.yaml` holds none.
+  - Nothing on the box listens on a public interface: pearld runs with `nolisten=1`
+    (outbound peers only), RPC on 127.0.0.1.
+- **Several API instances.** The instance holding an agent's socket records itself in Redis
+  (`agent:at:<endpointId>`, 45 s, refreshed by heartbeats). Another instance relays requests
+  to it over pub/sub (`agent:i:<instanceId>`), so any instance can serve any agent.
+- **Onboarding** is automatic: once the agent reports vLLM healthy, the API runs the M10
+  checks at most every 2 minutes (sharing the manual "Run checks" cooldown). For agent
+  endpoints the "requests need your key" step is replaced by "only reachable through
+  Nacre", since the GPU has no public port.
+- **Verified here.** The API side has integration tests with a fake agent across two API
+  instances sharing Redis. They cover local and relayed requests, streaming to the OpenAI
+  SDK with earnings, cancel on client disconnect, agent disconnect mid-request, token
+  rotation and replacement, the path allow-list, the config endpoint, the installer route
+  and auto-onboarding. The Python agent has 38 tests (pytest; ruff and mypy strict); 18 of
+  them run the real installer in dry-run mode against a fake Nacre and validate the
+  generated `compose.yaml` with `docker compose config`. **Dev servers by hand:** in the
+  miner console, *Add GPU → Nacre agent* showed the one-line command. The real Python agent
+  (configured as the installer would, without Docker) connected to the dev API with that
+  token and was auto-onboarded within a second, since the local vLLM stand-in was healthy.
+  The endpoint went Active and served the check suite through the tunnel. *Rotate token*
+  dropped the agent 60 s later, the agent backed off as refused, and the console showed
+  "Agent offline". Neither the token nor the local vLLM key appeared in any API response
+  after creation, in the agent's logs or on its status page. **Not verified here:** a real
+  H100 (there is no GPU or Docker daemon in this environment). The acceptance test
+  ("fresh Ubuntu + NVIDIA box joins in < 15 minutes") must be run by the founder; see
+  `apps/agent/README.md`.
+- **Sources for the installer.**
+  - Docker Engine on Ubuntu: [docs](https://docs.docker.com/engine/install/ubuntu/), from
+    docker/docs `content/manuals/engine/install/ubuntu.md` (commit 12deae4). Supported:
+    Ubuntu 22.04, 24.04, 26.04, 26.10.
+  - NVIDIA Container Toolkit:
+    [docs](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html),
+    from NVIDIA/cloud-native-docs `container-toolkit/install-guide.md` (commit 94bba7d). We
+    install the latest toolkit (the guide pins a version), and add `--yes` to `gpg` so the
+    installer can be re-run.
+  - Compose GPU reservations: [docs](https://docs.docker.com/compose/how-tos/gpu-support/)
+    (`driver: nvidia`, `count`, `capabilities` required).
+  - vLLM reads its API key from `VLLM_API_KEY` when `--api-key` is not given
+    (vllm-project/vllm `vllm/entrypoints/serve/middleware/register.py`, commit 1213b79), so
+    the key stays off the command line.
+- **Verified Pearl facts used by the installer** (pearl@88b0d21):
+  - Pearl's images are `ghcr.io/pearl-research-labs/pearl/vllm-miner`
+    ([miner_docker_release.yml](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/.github/workflows/miner_docker_release.yml), `:latest`
+    when marked) and `…/pearl/pearld`
+    ([blockchain_release.yml](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/.github/workflows/blockchain_release.yml)). Defaults are
+    in `AGENT_MINER_IMAGE` / `AGENT_NODE_IMAGE`.
+  - The miner image runs `pearl-gateway`, then `vllm serve "$@"`, so its arguments are the
+    model and vLLM flags ([entrypoint.sh](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/miner/vllm-miner/entrypoint.sh)). The README's
+    run line sets `MINER_NO_GATEWAY=0`, `HF_TOKEN`, `--shm-size 8g` and the Hugging Face
+    cache volume ([README.md](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/miner/vllm-miner/README.md)).
+  - Gateway settings ([config.py](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/miner/pearl-gateway/src/pearl_gateway/config.py)):
+    `PEARLD_RPC_URL`, `PEARLD_RPC_USER`, `PEARLD_RPC_PASSWORD` and `PEARLD_MINING_ADDRESS`
+    (required in solo mode). Setting `POOL_STRATUM_URL` switches to pool mode, which needs
+    `POOL_ADDRESS` (or the mining address) and takes an optional `POOL_WORKER`. In pool mode
+    the gateway does not use pearld
+    ([pearl_gateway.py](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/miner/pearl-gateway/src/pearl_gateway/pearl_gateway.py)), so the
+    installer leaves the node out. Stratum URLs are `stratum+tcp`, `+ssl` or `+tls`
+    ([comm/stratum.py](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/miner/pearl-gateway/src/pearl_gateway/comm/stratum.py)). The
+    miner RPC listens on localhost:8337 by default.
+  - pearld options ([node/config.go](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/node/config.go),
+    [sample-pearld.conf](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/node/sample-pearld.conf)): `configfile`, `rpcuser`,
+    `rpcpass`, `rpclisten`, `notls`, `miningaddr`, `nolisten`, `testnet`, `testnet2`,
+    `regtest`. The config file is INI with `[Application Options]`. The image's entrypoint
+    is `pearld` with volume `/root/.pearld` ([node/Dockerfile](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/node/Dockerfile)).
+  - The miner kernels are built for sm_90a only
+    ([pearl-gemm/setup.py](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/miner/pearl-gemm/setup.py)), so the installer requires
+    compute capability 9.0 (`NACRE_SKIP_GPU_CHECK=1` overrides).
+- **Rewards address.** The node mines to (or the pool pays) the miner's Nacre payout
+  address unless `NACRE_REWARD_ADDRESS` is passed. Pearl's gateway needs a Taproot address
+  (M10 verified payout addresses are). Nacre earnings stay separate (M11/M12 ledger).
+
 ## GPU marketplace (proposal, not approved)
 
 - **2026-12-03 — Founder answers** to the proposal's questions: 5 % commission on the rental

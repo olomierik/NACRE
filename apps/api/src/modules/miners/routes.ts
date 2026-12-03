@@ -8,6 +8,9 @@ import { encryptSecret, last4, platformKeyContext } from '../../lib/crypto/envel
 import type { Db } from '../../lib/db.js';
 import { AppError } from '../../lib/errors.js';
 import type { RedisClient } from '../../lib/redis.js';
+import type { AgentHub } from '../agents/hub.js';
+import { agentBaseUrl, newAgentToken } from '../agents/protocol.js';
+import { apiBaseUrl, installCommand } from '../agents/routes.js';
 import { minerEarnings } from './earnings.js';
 import { MinerNetError, parseEndpointUrl } from './net.js';
 import { loadEndpoint, newEndpointKey, onboardEndpoint, type EndpointRow } from './service.js';
@@ -19,6 +22,9 @@ export interface MinerRouteDeps {
   masterKey: Buffer;
   network: PearlNetwork;
   allowPrivate: boolean;
+  agents?: AgentHub | null;
+  /** API_PUBLIC_URL, for the agent install command. */
+  publicUrl?: string | undefined;
 }
 
 const MAX_ENDPOINTS_PER_MINER = 20;
@@ -30,9 +36,16 @@ const createMinerBody = z.object({ displayName, payoutAddress: payoutAddress.opt
 const updateMinerBody = z
   .object({ displayName: displayName.optional(), payoutAddress: payoutAddress.optional() })
   .strict();
-const createEndpointBody = z
-  .object({ url: z.string().trim().min(1).max(500), modelSlug: z.string().min(1).max(200) })
-  .strict();
+const createEndpointBody = z.union([
+  z
+    .object({
+      connection: z.literal('https').optional(),
+      url: z.string().trim().min(1).max(500),
+      modelSlug: z.string().min(1).max(200),
+    })
+    .strict(),
+  z.object({ connection: z.literal('agent'), modelSlug: z.string().min(1).max(200) }).strict(),
+]);
 const idParams = z.object({ id: z.uuid() });
 
 /** Miners are paid out, so their sessions must have passed 2FA (ARCHITECTURE.md). */
@@ -59,12 +72,42 @@ function launchCommand(model: string, key: string): string {
   ].join('\n');
 }
 
-function publicEndpoint(ep: EndpointRow) {
+const gpuSchema = z.array(
+  z.object({ name: z.string(), memoryMiB: z.number(), computeCap: z.string() }).loose(),
+);
+
+/** What the console shows about an agent: never the token, only its prefix. */
+function agentView(ep: EndpointRow, connected: boolean) {
+  if (ep.connection !== 'agent') return null;
+  const info = (ep.agentInfo ?? {}) as Record<string, unknown>;
+  const gpus = gpuSchema.safeParse(info.gpus);
+  const node = z
+    .object({ height: z.number(), headers: z.number(), synced: z.boolean(), peers: z.number() })
+    .nullable()
+    .safeParse(info.node ?? null);
+  return {
+    connected,
+    tokenPrefix: ep.agentTokenPrefix,
+    version: typeof info.version === 'string' ? info.version : null,
+    gpus: gpus.success
+      ? gpus.data.map((g) => ({ name: g.name, memoryMiB: g.memoryMiB, computeCap: g.computeCap }))
+      : [],
+    vllmHealthy: info.vllmHealthy === true,
+    node: node.success ? node.data : null,
+    pool: info.pool === true,
+    connectedAt: ep.agentConnectedAt,
+    lastSeenAt: ep.agentSeenAt,
+  };
+}
+
+function publicEndpoint(ep: EndpointRow, connected = false) {
   const route = ep.routes[0];
   return {
     id: ep.id,
     name: ep.name,
-    url: ep.baseUrl.replace(/\/v1$/, ''),
+    connection: ep.connection,
+    url: ep.connection === 'agent' ? null : ep.baseUrl.replace(/\/v1$/, ''),
+    agent: agentView(ep, connected),
     model: route ? { slug: route.model.slug, servedAs: route.upstreamModelName } : null,
     status: ep.status,
     onboarded: ep.onboardedAt !== null,
@@ -142,7 +185,14 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
         status: miner.status,
         createdAt: miner.createdAt,
       },
-      endpoints: endpoints.map(publicEndpoint),
+      endpoints: await Promise.all(
+        endpoints.map(async (ep) =>
+          publicEndpoint(
+            ep,
+            ep.connection === 'agent' && deps.agents ? await deps.agents.isConnected(ep.id) : false,
+          ),
+        ),
+      ),
     };
   });
 
@@ -240,17 +290,20 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
   app.post('/api/miner/endpoints', { preHandler: write }, async (req, reply) => {
     const body = createEndpointBody.parse(req.body);
     const miner = await activeMinerOf(req);
-    let urls: { baseUrl: string };
-    try {
-      urls = parseEndpointUrl(body.url, { allowPrivate: deps.allowPrivate });
-    } catch (e) {
-      if (e instanceof MinerNetError) {
-        throw new AppError(400, 'invalid_request_error', e.message, {
-          param: 'url',
-          code: 'invalid_url',
-        });
+    const viaAgent = body.connection === 'agent';
+    let baseUrl: string | null = null;
+    if (!viaAgent) {
+      try {
+        baseUrl = parseEndpointUrl(body.url, { allowPrivate: deps.allowPrivate }).baseUrl;
+      } catch (e) {
+        if (e instanceof MinerNetError) {
+          throw new AppError(400, 'invalid_request_error', e.message, {
+            param: 'url',
+            code: 'invalid_url',
+          });
+        }
+        throw e;
       }
-      throw e;
     }
     const model = await db.model.findUnique({ where: { slug: body.modelSlug } });
     if (!model?.active || !model.minerModelName) {
@@ -271,7 +324,10 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
       );
     }
 
+    // Agent endpoints also get an endpoint key, so routing treats every miner alike, but it is
+    // never shown or sent anywhere: the agent uses its own local vLLM key (agents/transport.ts).
     const key = newEndpointKey();
+    const agentToken = viaAgent ? newAgentToken() : null;
     const minerModelName = model.minerModelName;
     const ep = await db.$transaction(async (tx) => {
       const created = await tx.provider.create({
@@ -280,7 +336,11 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
           name: `${miner.displayName} #${String(count + 1)}`,
           adapter: 'openai_compat',
           kind: 'miner',
-          baseUrl: urls.baseUrl,
+          baseUrl: baseUrl ?? 'agent://pending/v1',
+          connection: viaAgent ? 'agent' : 'https',
+          ...(agentToken
+            ? { agentTokenHash: agentToken.hash, agentTokenPrefix: agentToken.prefix }
+            : {}),
           // Not routed until onboarding passes; M11 adds miners to routing under share caps.
           status: 'paused',
           resaleAllowed: false,
@@ -292,6 +352,7 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
       await tx.provider.update({
         where: { id: created.id },
         data: {
+          ...(viaAgent ? { baseUrl: agentBaseUrl(created.id) } : {}),
           platformKeyCiphertext: new Uint8Array(enc.ciphertext),
           platformKeyWrappedKey: new Uint8Array(enc.wrappedDataKey),
           platformKeyLast4: last4(key),
@@ -315,9 +376,17 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
     await audit(db, req, {
       action: 'miner.endpoint_added',
       target: ep.id,
-      meta: { model: model.slug },
+      meta: { model: model.slug, connection: viaAgent ? 'agent' : 'https' },
     });
     const row = await loadEndpoint(db, ep.id);
+    if (agentToken) {
+      // The token is returned once and never again (CLAUDE.md rule 7).
+      return reply.status(201).send({
+        endpoint: row ? publicEndpoint(row) : null,
+        agentToken: agentToken.token,
+        command: installCommand(apiBaseUrl(req, deps.publicUrl), agentToken.token),
+      });
+    }
     // The key is returned once and never again (CLAUDE.md rule 7 spirit, as for API keys).
     return reply.status(201).send({
       endpoint: row ? publicEndpoint(row) : null,
@@ -326,9 +395,40 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
     });
   });
 
+  /** New agent token: the old one stops working at once; a connected agent using it is dropped within a minute. */
+  app.post('/api/miner/endpoints/:id/rotate-agent-token', { preHandler: write }, async (req) => {
+    const miner = await activeMinerOf(req);
+    const ep = await ownEndpoint(req, miner.id);
+    if (ep.connection !== 'agent') {
+      throw new AppError(400, 'invalid_request_error', 'This endpoint does not use the agent.', {
+        code: 'not_an_agent_endpoint',
+      });
+    }
+    if (ep.status === 'suspended') {
+      throw new AppError(403, 'permission_error', 'This endpoint is suspended.', {
+        code: 'endpoint_suspended',
+      });
+    }
+    const token = newAgentToken();
+    await db.provider.update({
+      where: { id: ep.id },
+      data: { agentTokenHash: token.hash, agentTokenPrefix: token.prefix },
+    });
+    await audit(db, req, { action: 'miner.agent_token_rotated', target: ep.id });
+    return {
+      agentToken: token.token,
+      command: installCommand(apiBaseUrl(req, deps.publicUrl), token.token),
+    };
+  });
+
   app.post('/api/miner/endpoints/:id/rotate-key', { preHandler: write }, async (req) => {
     const miner = await activeMinerOf(req);
     const ep = await ownEndpoint(req, miner.id);
+    if (ep.connection === 'agent') {
+      throw new AppError(400, 'invalid_request_error', 'Agent endpoints use an agent token.', {
+        code: 'agent_endpoint',
+      });
+    }
     if (ep.status === 'suspended') {
       throw new AppError(403, 'permission_error', 'This endpoint is suspended.', {
         code: 'endpoint_suspended',
@@ -381,7 +481,13 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
       );
     }
     const result = await onboardEndpoint(
-      { db, masterKey: deps.masterKey, allowPrivate: deps.allowPrivate, log: req.log },
+      {
+        db,
+        masterKey: deps.masterKey,
+        allowPrivate: deps.allowPrivate,
+        log: req.log,
+        agents: deps.agents ?? null,
+      },
       ep,
     );
     const row = await loadEndpoint(db, ep.id);

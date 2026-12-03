@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import type { AgentHub } from '../agents/hub.js';
+import { agentMinerRequest } from '../agents/transport.js';
 import { minerRequest, MinerNetError, type MinerResponse } from './net.js';
 import { grade, ONBOARDING_MIN_CORRECT, SPOT_CHECK_SUITE, type SuitePrompt } from './suite.js';
 
@@ -10,8 +12,10 @@ import { grade, ONBOARDING_MIN_CORRECT, SPOT_CHECK_SUITE, type SuitePrompt } fro
  * (vllm v0.20.2 vllm/entrypoints/openai/cli_args.py, server_utils.py).
  */
 export interface MinerTarget {
-  /** OpenAI-compatible base, ending in /v1. */
+  /** OpenAI-compatible base, ending in /v1 (agent://<id>/v1 behind the Nacre agent). */
   baseUrl: string;
+  /** Needed for agent:// endpoints. */
+  agents?: AgentHub | null;
   apiKey: string;
   /** Exact model id the endpoint must serve (Model.minerModelName). */
   model: string;
@@ -44,6 +48,10 @@ function rootOf(baseUrl: string): string {
   return baseUrl.replace(/\/v1$/, '');
 }
 
+function isAgentTarget(t: MinerTarget): boolean {
+  return t.baseUrl.startsWith('agent://');
+}
+
 function failure(e: unknown): string {
   return e instanceof MinerNetError ? e.message : 'Unexpected error contacting the endpoint.';
 }
@@ -53,8 +61,18 @@ async function call(
   path: string,
   opts: { auth?: boolean; body?: unknown; timeoutMs?: number } = {},
 ): Promise<MinerResponse> {
+  const url = path === '/health' ? `${rootOf(t.baseUrl)}/health` : `${t.baseUrl}${path}`;
+  if (isAgentTarget(t)) {
+    if (!t.agents) throw new MinerNetError('connection', 'Agent connections are not enabled.');
+    // The agent adds its own vLLM key; Nacre's key is never sent to the box.
+    return agentMinerRequest(t.agents, url, {
+      method: opts.body === undefined ? 'GET' : 'POST',
+      body: opts.body,
+      timeoutMs: opts.timeoutMs ?? HEALTH_TIMEOUT_MS,
+    });
+  }
   return minerRequest({
-    url: path === '/health' ? `${rootOf(t.baseUrl)}/health` : `${t.baseUrl}${path}`,
+    url,
     method: opts.body === undefined ? 'GET' : 'POST',
     ...(opts.auth === false ? {} : { apiKey: t.apiKey }),
     body: opts.body,
@@ -179,20 +197,29 @@ export async function runOnboarding(t: MinerTarget): Promise<OnboardingResult> {
   }
   if (!steps.at(-1)?.ok) return done(false);
 
-  // Without --api-key anyone could use (and bill against) the miner's GPU.
-  try {
-    const res = await call(t, '/models', { auth: false });
-    const ok = res.status === 401 || res.status === 403;
+  // Without --api-key anyone could use (and bill against) the miner's GPU. Behind the agent
+  // vLLM listens on 127.0.0.1 only and the agent holds its key, so there is nothing to probe.
+  if (isAgentTarget(t)) {
     steps.push({
       step: 'auth_required',
-      ok,
-      message: ok
-        ? 'Requests without the key are refused.'
-        : 'The endpoint answers without a key. Start vLLM with --api-key.',
-      latencyMs: res.latencyMs,
+      ok: true,
+      message: 'Reached through the Nacre agent; the GPU has no public port.',
     });
-  } catch (e) {
-    steps.push({ step: 'auth_required', ok: false, message: failure(e) });
+  } else {
+    try {
+      const res = await call(t, '/models', { auth: false });
+      const ok = res.status === 401 || res.status === 403;
+      steps.push({
+        step: 'auth_required',
+        ok,
+        message: ok
+          ? 'Requests without the key are refused.'
+          : 'The endpoint answers without a key. Start vLLM with --api-key.',
+        latencyMs: res.latencyMs,
+      });
+    } catch (e) {
+      steps.push({ step: 'auth_required', ok: false, message: failure(e) });
+    }
   }
   if (!steps.at(-1)?.ok) return done(false);
 

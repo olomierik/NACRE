@@ -41,6 +41,7 @@ import {
 } from '../byok/state.js';
 import { ensureUserAndAccount } from '../../auth/accounts.js';
 import { authOf, type AuthGuards } from '../../auth/plugin.js';
+import type { AgentHub } from '../agents/hub.js';
 import { createMinerFetch } from '../miners/fetch.js';
 import { anonProvider } from '../usage/provider-label.js';
 import { consume } from './rate-limit.js';
@@ -61,6 +62,8 @@ export interface InferenceDeps {
   notifier: Notifier;
   holds: Holds;
   guards: AuthGuards;
+  /** Miner endpoints behind the Nacre agent (M13). */
+  agents?: AgentHub | null;
 }
 
 const CAPABILITY_TEXT = {
@@ -179,6 +182,7 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
   // Miner URLs are user input: calls to them go through the SSRF-guarded fetch.
   const minerFetch = createMinerFetch({
     allowPrivate: deps.env.MINER_ALLOW_PRIVATE_URLS === 'true',
+    agents: deps.agents ?? null,
   });
 
   async function rateLimit(req: FastifyRequest, reply: FastifyReply): Promise<void> {

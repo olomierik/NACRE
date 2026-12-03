@@ -28,7 +28,7 @@ balances and broadcast transactions without each user running a Pearl node.
    │   OpenAI, Groq, …      │
    │ anthropic adapter      │
    │ gemini adapter         │
-   │ Pearl miners ◄─────────┼── apps/agent (Phase 3, outbound WebSocket)
+   │ Pearl miners ◄─────────┼── apps/agent (outbound WebSocket, or the miner's HTTPS URL)
    └────────────────────────┘
 ```
 
@@ -120,6 +120,19 @@ Pure function: `selectProviders(request, candidates, stats, policy) → ordered 
   Failures reduce `trust_score`; repeated failures → suspended, unpaid earnings for
   flagged requests withheld.
 - Miner must declare exact model id; mismatch = suspension.
+
+## Miner agent (Phase 3, `apps/agent`)
+- A Python agent on the GPU box opens **one outbound WebSocket** to the API
+  (`/agent/v1/connect`, agent token `nat_…`). The box exposes no port: Pearl's vLLM miner
+  listens on 127.0.0.1, and the API sends inference jobs down the socket. Agent endpoints
+  have base URL `agent://<id>/v1`; the gateway and the miner checks hand those to the
+  agent hub (`apps/api/src/modules/agents`) instead of making an HTTP call.
+- With several API instances, Redis records which instance holds each agent's socket, and
+  the other instances relay requests to it over pub/sub. No new service.
+- The one-line installer (`GET /agent/install.sh`) sets up Docker, the NVIDIA Container
+  Toolkit and three containers: Pearl's `pearld` (solo mining; left out in pool mode),
+  Pearl's vLLM miner and the agent. A systemd timer pulls the latest images every 6 hours.
+  Details: DECISIONS "Miner agent (M13)".
 
 ## Data model (Prisma, abbreviated — Claude Code expands)
 ```

@@ -85,6 +85,19 @@ export const envSchema = z.object({
   /** Paid-plan (premium) traffic only goes to miners with at least this trust score (0–1). */
   MINER_PREMIUM_MIN_TRUST: z.coerce.number().min(0).max(1).default(0.5),
   /**
+   * Miner agent (M13). Images the installer runs on a GPU box. Founder decision: always the
+   * latest published images (the box re-pulls daily). Pearl's images are its official GHCR
+   * releases (pearl@88b0d21 .github/workflows/miner_docker_release.yml, blockchain_release.yml).
+   */
+  AGENT_IMAGE: z.string().min(1).default('ghcr.io/olomierik/nacre-agent:latest'),
+  AGENT_MINER_IMAGE: z
+    .string()
+    .min(1)
+    .default('ghcr.io/pearl-research-labs/pearl/vllm-miner:latest'),
+  AGENT_NODE_IMAGE: z.string().min(1).default('ghcr.io/pearl-research-labs/pearl/pearld:latest'),
+  /** Public base URL of this API, used in the agent install command (default: the request's). */
+  API_PUBLIC_URL: z.url().optional(),
+  /**
    * Miner payouts (M12). The weekly schedule prepares a draft batch each Monday (UTC) of
    * every active miner owed at least PAYOUT_MIN_MICROS whose payout address is older than
    * PAYOUT_ADDRESS_HOLD_HOURS; an admin approves it with the PRL rate.

@@ -53,6 +53,7 @@ async function main(): Promise<void> {
       masterKey: encodeMasterKey(env.NACRE_MASTER_KEY),
       allowPrivate: env.MINER_ALLOW_PRIVATE_URLS === 'true',
       log: app.log,
+      agents: app.agents,
       healthIntervalMs: env.MINER_HEALTH_INTERVAL_MS,
       spotIntervalMs: env.MINER_SPOT_INTERVAL_MS,
     });

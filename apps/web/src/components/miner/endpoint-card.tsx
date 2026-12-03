@@ -17,15 +17,17 @@ import {
 } from '@/components/ui/dialog';
 import { formatMicros } from '@/lib/money';
 import {
+  type AgentStatus,
   type EndpointSecret,
   type MinerCheckRow,
   type MinerEarnings,
   type MinerEndpoint,
   type OnboardingStep,
-  STEP_LABELS,
+  stepLabel,
   useDeleteEndpoint,
   useEndpointChecks,
   useOnboardEndpoint,
+  useRotateAgentToken,
   useRotateEndpointKey,
 } from '@/lib/miner';
 import { SecretPanel } from './secret-panel';
@@ -35,12 +37,24 @@ const fmt = (iso: string | null) => (iso ? timeFmt.format(new Date(iso)) : '—'
 
 export function EndpointStatusBadge({ ep }: { ep: MinerEndpoint }) {
   if (ep.status === 'suspended') return <Badge variant="destructive">Suspended</Badge>;
+  // An agent endpoint without its agent cannot serve, whatever its routing status.
+  if (ep.connection === 'agent' && !ep.agent?.connected) {
+    return (
+      <Badge variant="soon">{ep.agent?.lastSeenAt ? 'Agent offline' : 'Waiting for agent'}</Badge>
+    );
+  }
   if (ep.status === 'active') return <Badge variant="live">Active</Badge>;
   if (!ep.onboarded) return <Badge variant="soon">Needs checks</Badge>;
   return <Badge variant="soon">Paused · unreachable</Badge>;
 }
 
-function StepList({ steps }: { steps: OnboardingStep[] }) {
+function StepList({
+  steps,
+  connection,
+}: {
+  steps: OnboardingStep[];
+  connection: MinerEndpoint['connection'];
+}) {
   return (
     <ul className="grid gap-2" aria-label="Check results">
       {steps.map((s) => (
@@ -51,7 +65,7 @@ function StepList({ steps }: { steps: OnboardingStep[] }) {
             <XCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive" aria-label="Failed" />
           )}
           <div>
-            <span className="font-medium">{STEP_LABELS[s.step]}</span>
+            <span className="font-medium">{stepLabel(s.step, connection)}</span>
             <span className="text-muted-foreground"> — {s.message}</span>
             {s.answers && (
               <div className="mt-1 flex flex-wrap gap-1.5">
@@ -69,21 +83,23 @@ function StepList({ steps }: { steps: OnboardingStep[] }) {
   );
 }
 
-function checkSummary(c: MinerCheckRow): string {
+function checkSummary(c: MinerCheckRow, connection: MinerEndpoint['connection']): string {
   const d = c.detail;
   if (d && typeof d === 'object') {
     const o = d as Record<string, unknown>;
     if (typeof o.message === 'string') return o.message;
     if (Array.isArray(o.steps)) {
       const failed = (o.steps as OnboardingStep[]).find((s) => !s.ok);
-      return failed ? `${STEP_LABELS[failed.step]}: ${failed.message}` : 'All steps passed';
+      return failed
+        ? `${stepLabel(failed.step, connection)}: ${failed.message}`
+        : 'All steps passed';
     }
   }
   return c.passed ? 'Passed' : 'Failed';
 }
 
-function CheckHistory({ id }: { id: string }) {
-  const checks = useEndpointChecks(id, true);
+function CheckHistory({ ep }: { ep: MinerEndpoint }) {
+  const checks = useEndpointChecks(ep.id, true);
   if (checks.error) return <FormAlert>{checks.error.message}</FormAlert>;
   if (checks.isPending) {
     return <Loader2Icon className="mx-auto size-4 animate-spin" aria-label="Loading checks" />;
@@ -97,7 +113,9 @@ function CheckHistory({ id }: { id: string }) {
         <li key={c.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
           <span className="w-36 shrink-0 text-xs text-muted-foreground">{fmt(c.createdAt)}</span>
           <Badge variant={c.passed ? 'live' : 'destructive'}>{c.kind}</Badge>
-          <span className="min-w-0 flex-1 text-muted-foreground">{checkSummary(c)}</span>
+          <span className="min-w-0 flex-1 text-muted-foreground">
+            {checkSummary(c, ep.connection)}
+          </span>
           {c.latencyMs !== null && (
             <span className="font-mono text-xs text-muted-foreground">{c.latencyMs} ms</span>
           )}
@@ -108,7 +126,11 @@ function CheckHistory({ id }: { id: string }) {
 }
 
 function RotateKeyDialog({ ep }: { ep: MinerEndpoint }) {
-  const rotate = useRotateEndpointKey();
+  const viaAgent = ep.connection === 'agent';
+  const rotateKey = useRotateEndpointKey();
+  const rotateToken = useRotateAgentToken();
+  const rotate = viaAgent ? rotateToken : rotateKey;
+  const what = viaAgent ? 'agent token' : 'endpoint key';
   const [open, setOpen] = useState(false);
   const [secret, setSecret] = useState<EndpointSecret | null>(null);
   function close(o: boolean) {
@@ -128,7 +150,7 @@ function RotateKeyDialog({ ep }: { ep: MinerEndpoint }) {
           setOpen(true);
         }}
       >
-        Rotate key
+        {viaAgent ? 'Rotate token' : 'Rotate key'}
       </Button>
       <Dialog open={open} onOpenChange={close}>
         <DialogContent
@@ -139,11 +161,15 @@ function RotateKeyDialog({ ep }: { ep: MinerEndpoint }) {
           }}
         >
           <DialogHeader>
-            <DialogTitle>{secret ? 'New endpoint key' : 'Rotate the endpoint key?'}</DialogTitle>
+            <DialogTitle>{secret ? `New ${what}` : `Rotate the ${what}?`}</DialogTitle>
             <DialogDescription>
-              {secret
-                ? 'Restart your miner with the new key, then run the checks again.'
-                : 'The old key stops working now. The endpoint is paused until you restart your miner with the new key and its checks pass.'}
+              {viaAgent
+                ? secret
+                  ? 'Run the new command on your GPU box. It keeps the miner’s settings and only swaps the token.'
+                  : 'The old token stops working now, and the agent on your box disconnects within a minute. Run the new command on the box to reconnect.'
+                : secret
+                  ? 'Restart your miner with the new key, then run the checks again.'
+                  : 'The old key stops working now. The endpoint is paused until you restart your miner with the new key and its checks pass.'}
             </DialogDescription>
           </DialogHeader>
           {rotate.error && <FormAlert>{rotate.error.message}</FormAlert>}
@@ -151,7 +177,7 @@ function RotateKeyDialog({ ep }: { ep: MinerEndpoint }) {
           <DialogFooter>
             {secret ? (
               <DialogClose asChild>
-                <Button>I’ve saved the key</Button>
+                <Button>{viaAgent ? 'I’ve copied the command' : 'I’ve saved the key'}</Button>
               </DialogClose>
             ) : (
               <>
@@ -169,7 +195,8 @@ function RotateKeyDialog({ ep }: { ep: MinerEndpoint }) {
                     });
                   }}
                 >
-                  {rotate.isPending && <Loader2Icon className="animate-spin" />} Rotate key
+                  {rotate.isPending && <Loader2Icon className="animate-spin" />}{' '}
+                  {viaAgent ? 'Rotate token' : 'Rotate key'}
                 </Button>
               </>
             )}
@@ -201,7 +228,14 @@ function RemoveDialog({ ep }: { ep: MinerEndpoint }) {
           <DialogHeader>
             <DialogTitle>Remove this endpoint?</DialogTitle>
             <DialogDescription>
-              Nacre stops checking <code className="font-mono">{ep.url}</code> and forgets its key.
+              {ep.url ? (
+                <>
+                  Nacre stops checking <code className="font-mono">{ep.url}</code> and forgets its
+                  key.
+                </>
+              ) : (
+                'Nacre disconnects the agent and its token stops working. Stop the containers on the box with: docker compose -f /opt/nacre/compose.yaml down.'
+              )}{' '}
               Endpoints that have served traffic are kept for records.
             </DialogDescription>
           </DialogHeader>
@@ -230,6 +264,73 @@ function RemoveDialog({ ep }: { ep: MinerEndpoint }) {
   );
 }
 
+function AgentPanel({ agent, onboarded }: { agent: AgentStatus; onboarded: boolean }) {
+  let next: string | null = null;
+  if (!agent.connected) {
+    next = agent.lastSeenAt
+      ? `The agent is offline (last seen ${fmt(agent.lastSeenAt)}). Check the box: docker compose -f /opt/nacre/compose.yaml ps`
+      : 'Waiting for the agent to connect. Run the install command on your GPU box.';
+  } else if (!agent.vllmHealthy) {
+    next =
+      'The agent is connected. vLLM is still downloading or loading the model; Nacre runs the checks once it is up.';
+  } else if (!onboarded) {
+    next = 'vLLM is up. Nacre runs the checks within a couple of minutes, or press “Run checks”.';
+  }
+  const node = agent.node;
+  return (
+    <div className="mt-4 grid gap-3 rounded-lg border border-white/[0.06] bg-white/[0.02] p-4 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span
+          className={`size-2 rounded-full ${agent.connected ? 'bg-success' : 'bg-muted-foreground'}`}
+          aria-hidden
+        />
+        <span className="font-medium">{agent.connected ? 'Agent connected' : 'Agent offline'}</span>
+        {agent.version && (
+          <span className="font-mono text-xs text-muted-foreground">v{agent.version}</span>
+        )}
+      </div>
+      {next && <p className="text-muted-foreground">{next}</p>}
+      {(agent.gpus.length > 0 || agent.connectedAt) && (
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-3">
+          <div>
+            <dt className="text-xs text-muted-foreground">GPUs</dt>
+            <dd>
+              {agent.gpus.length === 0
+                ? '—'
+                : agent.gpus.map((g, i) => (
+                    <span key={i} className="block">
+                      {g.name}{' '}
+                      <span className="text-xs text-muted-foreground">
+                        {Math.round(g.memoryMiB / 1024)} GiB · sm {g.computeCap}
+                      </span>
+                    </span>
+                  ))}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">vLLM</dt>
+            <dd>{agent.vllmHealthy ? 'Serving' : 'Not ready'}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">
+              {agent.pool ? 'Mining' : 'Pearl node'}
+            </dt>
+            <dd>
+              {agent.pool
+                ? 'In a pool'
+                : node
+                  ? node.synced
+                    ? `Synced · block ${node.height.toLocaleString()} · ${String(node.peers)} peers`
+                    : `Syncing · ${node.height.toLocaleString()} of ${node.headers.toLocaleString()}`
+                  : 'Not reachable yet'}
+            </dd>
+          </div>
+        </dl>
+      )}
+    </div>
+  );
+}
+
 export function EndpointCard({
   ep,
   stats,
@@ -249,13 +350,21 @@ export function EndpointCard({
             <p className="font-medium">{ep.model?.slug ?? 'No model'}</p>
             <EndpointStatusBadge ep={ep} />
           </div>
-          <p className="mt-1 font-mono text-xs break-all text-muted-foreground">{ep.url}</p>
+          {ep.url ? (
+            <p className="mt-1 font-mono text-xs break-all text-muted-foreground">{ep.url}</p>
+          ) : (
+            <p className="mt-1 text-xs text-muted-foreground">Connected through the Nacre agent</p>
+          )}
         </div>
         <div className="flex flex-wrap gap-1">
           <Button
             variant="outline"
             size="sm"
-            disabled={onboard.isPending || ep.status === 'suspended'}
+            disabled={
+              onboard.isPending ||
+              ep.status === 'suspended' ||
+              (ep.connection === 'agent' && !ep.agent?.connected)
+            }
             onClick={() => {
               onboard.mutate(ep.id);
             }}
@@ -296,10 +405,14 @@ export function EndpointCard({
           <dd className="font-mono">{formatMicros(stats?.earnedMicros ?? '0')}</dd>
         </div>
         <div>
-          <dt className="text-xs text-muted-foreground">Key</dt>
-          <dd className="font-mono text-xs">nmk_…{ep.keyLast4 ?? '????'}</dd>
+          <dt className="text-xs text-muted-foreground">{ep.agent ? 'Agent token' : 'Key'}</dt>
+          <dd className="font-mono text-xs">
+            {ep.agent ? `${ep.agent.tokenPrefix ?? 'nat_'}…` : `nmk_…${ep.keyLast4 ?? '????'}`}
+          </dd>
         </div>
       </dl>
+
+      {ep.agent && <AgentPanel agent={ep.agent} onboarded={ep.onboarded} />}
 
       {ep.status === 'suspended' && (
         <div className="mt-4">
@@ -322,7 +435,7 @@ export function EndpointCard({
               ? 'All checks passed. The endpoint is active.'
               : 'Checks failed. Fix the first failing step and run them again.'}
           </p>
-          <StepList steps={onboard.data.steps} />
+          <StepList steps={onboard.data.steps} connection={ep.connection} />
         </div>
       )}
 
@@ -339,7 +452,7 @@ export function EndpointCard({
         </Button>
         {showHistory && (
           <div className="mt-2">
-            <CheckHistory id={ep.id} />
+            <CheckHistory ep={ep} />
           </div>
         )}
       </div>

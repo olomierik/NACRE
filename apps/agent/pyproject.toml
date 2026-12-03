@@ -1,0 +1,43 @@
+[project]
+name = "nacre-agent"
+version = "0.1.0"
+description = "Nacre miner agent: connects a GPU running Pearl's vLLM miner to the Nacre network."
+requires-python = ">=3.11"
+license = { text = "Proprietary" }
+# One runtime dependency, pinned exactly (CLAUDE.md: pin versions).
+dependencies = ["aiohttp==3.14.5"]
+
+[project.scripts]
+nacre-agent = "nacre_agent.__main__:main"
+
+[dependency-groups]
+dev = ["mypy==2.4.1", "pytest==9.2.0", "pytest-asyncio==1.5.0", "ruff==0.17.6"]
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["nacre_agent"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+packages = ["nacre_agent", "tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "SIM", "PL"]
+ignore = ["PLR2004", "PLR0913"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests run bash and docker on purpose (S603/S607).
+"tests/*" = ["S101", "S105", "S106", "S603", "S607", "PLR0915"]

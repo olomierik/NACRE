@@ -85,12 +85,14 @@ export async function buildTestApp(
     captureLogs?: boolean;
     payments?: Payments | null;
     chainRpc?: PearlRpc | null;
+    /** Share a Redis namespace with another test app (two API instances). */
+    redisPrefix?: string;
   } = {},
 ): Promise<TestApp> {
   const env = testEnv(opts.envOverrides);
   const db = createDb(env.DATABASE_URL);
   // Each test app gets its own Redis key namespace.
-  const redis = createRedis(env.REDIS_URL, `test:${randomUUID()}:`);
+  const redis = createRedis(env.REDIS_URL, opts.redisPrefix ?? `test:${randomUUID()}:`);
   const catalog = catalogCache(db, 0);
   const logs: string[] = [];
   const notifications: Notification[] = [];

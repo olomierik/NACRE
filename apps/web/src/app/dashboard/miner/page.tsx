@@ -223,7 +223,7 @@ export default function MinerPage() {
     <>
       <PageHeader
         title="Miner"
-        description="Connect GPUs running Pearl’s vLLM miner. Nacre checks each one before it gets traffic."
+        description="Connect GPUs running Pearl’s vLLM miner, with the Nacre agent or your own HTTPS endpoint. Nacre checks each one before it gets traffic."
         action={
           profile?.status === 'active' && !mfaMissing ? (
             <Button
@@ -232,12 +232,16 @@ export default function MinerPage() {
                 setAdding(true);
               }}
             >
-              <PlusIcon /> Add endpoint
+              <PlusIcon /> Add GPU
             </Button>
           ) : undefined
         }
       />
-      <AddEndpointDialog open={adding} onOpenChange={setAdding} />
+      <AddEndpointDialog
+        open={adding}
+        onOpenChange={setAdding}
+        hasPayoutAddress={Boolean(profile?.payoutAddress)}
+      />
 
       {mfaMissing ? (
         <MfaNotice />
@@ -262,7 +266,7 @@ export default function MinerPage() {
           </div>
           {endpoints.length === 0 ? (
             <Card className="px-6 py-12 text-center text-sm text-muted-foreground">
-              No endpoints yet. Add one for each GPU server you run.
+              No endpoints yet. Press “Add GPU” and run the one-line installer on each GPU box.
             </Card>
           ) : (
             <div className="grid gap-4">

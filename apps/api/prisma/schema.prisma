@@ -118,6 +118,14 @@ enum ProviderKind {
   miner
 }
 
+/// How Nacre reaches a miner endpoint.
+enum MinerConnection {
+  /// A public HTTPS URL the miner registered (M10).
+  https
+  /// The Nacre agent's outbound WebSocket (M13); baseUrl is agent://<id>/v1.
+  agent
+}
+
 enum ProviderStatus {
   active
   paused
@@ -194,6 +202,15 @@ model Provider {
   healthFailures        Int             @default(0) @map("health_failures")
   lastHealthAt          DateTime?       @map("last_health_at") @db.Timestamptz(3)
   lastSpotCheckAt       DateTime?       @map("last_spot_check_at") @db.Timestamptz(3)
+  connection            MinerConnection @default(https)
+  /// Agent endpoints: SHA-256 (hex) of the agent token; the token is shown once.
+  agentTokenHash        String?         @unique @map("agent_token_hash")
+  /// Visible start of the agent token (`nat_abcd`), to tell tokens apart.
+  agentTokenPrefix      String?         @map("agent_token_prefix")
+  /// What the agent last reported: version, GPUs, miner model, node sync (no secrets).
+  agentInfo             Json?           @map("agent_info")
+  agentConnectedAt      DateTime?       @map("agent_connected_at") @db.Timestamptz(3)
+  agentSeenAt           DateTime?       @map("agent_seen_at") @db.Timestamptz(3)
   createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
