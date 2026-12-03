@@ -680,6 +680,22 @@ Format: date — decision — why — source (if any).
   reinstated (the open question from M11).
 - **Miner console:** unpaid earnings, next batch day, minimum, any hold, and payout history
   with PRL amount, price and txid (shown once broadcast).
+- **Verified here (2026-12-03).**
+  - **Automated tests.** 12 API integration tests with a fake node cover: prepare, approve,
+    sign, broadcast, confirm; exclusions; holds; suspended miners; refusals; node
+    rejection; an unreachable node, where the debits are kept and the batch finishes on the
+    signer's retry; a duplicate report; and a refusal after a txid is stored (409).
+    `broadcastTx` has unit tests, and the signer has 20.
+  - **Real regtest chain** (`test/payouts.regtest.live.test.ts`). A batch for two miners
+    ($25 and $40 at $2.50) was signed by the real signer over HTTP and broadcast to a real
+    pearld. It was confirmed after 6 blocks. The chain paid exactly 10 and 16 PRL, both
+    balances went to $0, and the audit trail was in order (tx `2f9e2196…8583`).
+  - **Dev servers by hand.** Admin → Payouts: prepared a draft, entered $2.50, and approved.
+    The real `payout-signer` process signed it from the hot wallet and the API broadcast it
+    (tx `3b59b28d…0f04`, fee 154 grains). The node shows 12.000032 PRL to the miner and the
+    change to the hot wallet's change/0. The scheduler confirmed it 6 blocks later. The
+    admin page showed all five audit steps, and the miner console showed the confirmed
+    payout with its txid and $0 unpaid. Re-running the signer signed nothing.
 
 ## GPU marketplace (proposal, not approved)
 
