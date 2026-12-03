@@ -378,6 +378,14 @@ Format: date — decision — why — source (if any).
   database"), so a restart means mining 101 blocks (~90 min on CPU) before coins are
   spendable again, and an `oyster` wallet must be recreated to match.
 
+- **2026-12-03 — Live acceptance run (closes M7 and M8).** At regtest height 102 (first
+  coinbase past maturity), `test/regtest.live.test.ts` passed against the real pearld:
+  (1) the indexer stores every block and each stored hash equals `getblockhash` at that
+  height; (2) wallet-core builds a payment from a real coinbase output found through
+  `/wallet/utxos`, signs it, `/wallet/broadcast` puts it in pearld's mempool, a repeat
+  broadcast returns the same txid, `/wallet` history shows it at 0 then 1+ confirmations,
+  and the official oyster wallet reports the received amount to the grain.
+
 ## Wallet library (M8)
 
 - **2026-12-03 — `packages/wallet-core`**: pure TypeScript, no network calls, no logging,
@@ -464,10 +472,81 @@ Format: date — decision — why — source (if any).
   highlighted, also on the review screen; an extra confirmation above 25% of the balance
   or the user's own limit; an extra confirmation when the fee is over 10% of the amount;
   an orange banner on test networks.
-- **Deferred**: an approximate USD value (no PRL price source yet; the UI says so) and the
-  miner payout-address shortcut (M10, which adds miners).
+- **Deferred**: an approximate USD value (no PRL price source yet; the UI says so). The
+  miner payout-address shortcut was dropped in M10: the miner console links to the wallet
+  instead, so the wallet page (strict CSP) doesn't gain dashboard API calls.
+- **2026-12-03 — Real send from the browser (regtest).** The wallet UI, imported from the
+  public test phrase, sent 2.5 PRL to `m/86'/1'/0'/0/1`; txid
+  `e8a466e174dff5c45e2704c7c021d91356f177dc0e4676ec3c3cd4cf2b5a71e2`, fee 154 grains,
+  change to `m/86'/1'/0'/1/1`. pearld mined it, and the official oyster wallet (made from the
+  same test phrase in M8) lists it with `gettransaction` as a 2.5 PRL receive, 1
+  confirmation. No phrase or password appeared in any request.
 - **QR codes**: `@paulmillr/qr` 0.3.0 (pinned, same author as `@noble`/`@scure`), drawn
   as an SVG path.
+
+## Miner onboarding (M10)
+
+- **2026-12-03 — What a miner endpoint is (ARCH VERIFY 4, resolved).** One running Pearl
+  vLLM miner: its `entrypoint.sh` starts `pearl-gateway` and then `exec vllm serve "$@"`,
+  and the README runs it as `docker run … -p 8000:8000 … vllm_miner:latest
+  pearl-ai/Llama-3.1-8B-Instruct-pearl --host 0.0.0.0 --port 8000`
+  ([entrypoint.sh](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/miner/vllm-miner/entrypoint.sh),
+  [README.md](https://github.com/pearl-research-labs/pearl/blob/88b0d21d078979265b869a3397c9ece76defcb08/miner/vllm-miner/README.md);
+  `pyproject.toml` pins `vllm==0.20.2`). In vLLM v0.20.2: `GET /health`
+  (`vllm/entrypoints/serve/instrumentator/health.py`), `GET /v1/models`
+  (`openai/models/api_router.py`), `POST /v1/chat/completions`
+  (`openai/chat_completion/api_router.py`), and `--api-key` (`openai/cli_args.py`), which
+  makes `/v1/*` require `Authorization: Bearer <key>`.
+- **Endpoint key.** Nacre generates a random key per endpoint (`nmk_` + 32 random bytes),
+  stores it envelope-encrypted like a platform key (AES-256-GCM, last 4 shown), and shows it
+  once with the launch command (Pearl's README command plus `--api-key`). Only Nacre can
+  then use the GPU through that URL. Rotating the key pauses the endpoint until it passes
+  onboarding again.
+- **Network safety (SSRF).** Miner URLs are user input, so `modules/miners/net.ts` requires
+  `https`, rejects credentials, query strings, `localhost` and private/reserved addresses
+  (IPv4, IPv6, IPv4-mapped), checks **every** DNS answer at connect time (custom `lookup`,
+  so a rebinding DNS can't swap in a private IP), follows no redirects, caps responses at
+  256 KiB and enforces a deadline. `MINER_ALLOW_PRIVATE_URLS=true` lifts the address rules
+  for development and tests; the API refuses to start with it in production.
+- **Onboarding** (`checks.ts`), in order, stopping at the first failure: `/health` answers;
+  `/v1/models` **without** the key is refused (401/403), so the server can't be used by
+  anyone; `/v1/models` with the key lists exactly the declared model; then a known-answer
+  suite of 5 short prompts (temperature 0, seed 0, 16 tokens) where at least 4 must be
+  right and every response must name the declared model. Each run is stored as a
+  `MinerCheck` row with per-step results (never the prompt outputs). 30 s cooldown per
+  endpoint.
+- **Which models miners may serve** is data, not code (CLAUDE.md rule 11): an admin sets a
+  model's "Served by miners as" (`models.miner_model_name`) to the exact id the miner's
+  `/v1/models` reports. Blank means miners can't serve it.
+- **Health and spot checks** run in the API process every 30 s / 10 min
+  (`MINER_HEALTH_INTERVAL_MS`, `MINER_SPOT_INTERVAL_MS`), one instance at a time through a
+  Redis lock (`miner-checks:lock`), 8 endpoints in parallel. Health = `/v1/models` with the
+  key (cheap); a spot check is one known-answer completion. Only failures and recoveries
+  are stored, to keep the table small. `MINER_CHECKS=off` turns them off.
+- **Trust score** (`trust.ts`): starts at 0.20 after onboarding, +0.02 per passed spot
+  check, −0.20 per failed one, clamped to 0–1. **Paused** after 3 health failures in a row
+  (back to active on recovery). **Suspended** on any model mismatch or 3 failed spot checks
+  out of the last 10; only an admin can reinstate, and a reinstated endpoint must pass
+  onboarding again. Thresholds are first guesses, to tune with real miners in M11.
+- **2FA is required to be a miner** (miners will be paid): every write needs an `aal2`
+  session (`miner_mfa_required`). `/api/me` now also returns the session's `aal` so the
+  console can show the 2FA notice up front.
+- **Not in this milestone:** miners get no traffic (the gateway catalogue loads only
+  `platform` providers; tested) and no earnings; their routes carry cost 0 until M11 adds
+  the earnings ledger. Payout address is validated with wallet-core's `checkAddress` for the
+  server's network and every change is audited; the payout hold comes with M12.
+- **Admin**: Miners page (list, suspend/reinstate with a reason, audited). Suspending a
+  miner suspends all its endpoints.
+- **Verified here:** API tests with a fake vLLM server playing honest, wrong-answer,
+  swapped-model, down and redirecting miners (16 integration tests, plus 7 unit tests for the
+  network guard and trust rules); a browser run of the console and admin pages against it
+  (register with a mistyped then a valid payout address, add endpoint, key shown once and
+  absent from every later response, onboarding passes 4/4 steps, suspend → reinstate →
+  needs checks, rotate key).
+- **Acceptance still open:** BUILD_PLAN's check (“a rented-GPU Pearl vLLM miner passes
+  onboarding on testnet”) needs an H100-class GPU (the miner image targets sm90) running
+  Pearl's vLLM miner, which this environment doesn't have. Founder: rent one, start the
+  miner with the command the console shows, behind HTTPS, and press “Run checks”.
 
 ## VERIFY status
 

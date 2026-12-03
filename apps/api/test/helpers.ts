@@ -118,7 +118,7 @@ export async function buildTestApp(
 export async function resetDb(db: Db): Promise<void> {
   assertTestDatabase(TEST_DATABASE_URL);
   await db.$executeRawUnsafe(
-    'TRUNCATE TABLE chain_txouts, chain_blocks, ledger_entries, usage_events, stripe_events, audit_logs, api_keys, provider_credentials, account_settings, accounts, users, provider_models, model_aliases, models, providers, auth.mfa_factors RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE miner_checks, miners, chain_txouts, chain_blocks, ledger_entries, usage_events, stripe_events, audit_logs, api_keys, provider_credentials, account_settings, accounts, users, provider_models, model_aliases, models, providers, auth.mfa_factors RESTART IDENTITY CASCADE',
   );
 }
 

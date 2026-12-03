@@ -5,8 +5,10 @@ import {
   BarChart3Icon,
   BookOpenIcon,
   BoxesIcon,
+  CpuIcon,
   CreditCardIcon,
   GaugeIcon,
+  HardDriveIcon,
   KeyRoundIcon,
   LayoutDashboardIcon,
   LogOutIcon,
@@ -48,6 +50,7 @@ const NAV: { title?: string; items: NavItem[] }[] = [
       { href: '/dashboard/usage', label: 'Usage', icon: <BarChart3Icon /> },
       { href: '/dashboard/billing', label: 'Billing', icon: <CreditCardIcon /> },
       { href: '/dashboard/wallet', label: 'Wallet', icon: <WalletIcon />, fullLoad: true },
+      { href: '/dashboard/miner', label: 'Miner', icon: <CpuIcon /> },
     ],
   },
   {
@@ -66,6 +69,7 @@ const ADMIN_NAV: { title?: string; items: NavItem[] } = {
     { href: '/dashboard/admin/providers', label: 'Providers', icon: <ServerIcon /> },
     { href: '/dashboard/admin/models', label: 'Models & prices', icon: <TagIcon /> },
     { href: '/dashboard/admin/accounts', label: 'Accounts', icon: <UsersIcon /> },
+    { href: '/dashboard/admin/miners', label: 'Miners', icon: <HardDriveIcon /> },
     { href: '/dashboard/admin/audit', label: 'Audit log', icon: <ScrollTextIcon /> },
   ],
 };

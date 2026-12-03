@@ -19,6 +19,8 @@ import { catalogCache, type CatalogCache } from './modules/inference/catalog.js'
 import { adminAccountRoutes } from './modules/admin/account-routes.js';
 import { adminCatalogRoutes } from './modules/admin/catalog-routes.js';
 import { adminGuard } from './modules/admin/guard.js';
+import { adminMinerRoutes } from './modules/admin/miner-routes.js';
+import { minerRoutes } from './modules/miners/routes.js';
 import { modelsRoutes } from './modules/models/routes.js';
 import { usageRoutes } from './modules/usage/routes.js';
 import { walletRoutes } from './modules/wallet/routes.js';
@@ -117,6 +119,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const adminPre = [guards.requireUser, adminGuard(deps.db)];
   adminCatalogRoutes(app, { env, db: deps.db, catalog, masterKey, preHandler: adminPre });
   adminAccountRoutes(app, { db: deps.db, redis: deps.redis, holds, preHandler: adminPre });
+  adminMinerRoutes(app, { db: deps.db, preHandler: adminPre });
+  minerRoutes(app, {
+    db: deps.db,
+    redis: deps.redis,
+    guards,
+    masterKey,
+    network: env.PEARL_NETWORK,
+    allowPrivate: env.MINER_ALLOW_PRIVATE_URLS === 'true',
+  });
   usageRoutes(app, { db: deps.db, guards });
   const chainRpc = deps.chainRpc !== undefined ? deps.chainRpc : pearlRpcFromEnv(env);
   walletRoutes(app, {

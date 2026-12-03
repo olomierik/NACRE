@@ -1,7 +1,8 @@
 export interface Me {
   user: { id: string; email: string; role: 'developer' | 'miner' | 'admin'; createdAt: string };
   account: { id: string; name: string; status: 'active' | 'suspended' };
-  mfa: { enrolled: boolean; satisfied: boolean };
+  /** aal is the session's level: aal2 means it passed a 2FA challenge. */
+  mfa: { enrolled: boolean; satisfied: boolean; aal: 'aal1' | 'aal2' };
 }
 
 export interface ApiKeyDto {

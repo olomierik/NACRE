@@ -1,0 +1,150 @@
+'use client';
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiFetch } from './api';
+
+/** Shapes returned by apps/api/src/modules/miners/routes.ts. */
+export type EndpointStatus = 'active' | 'paused' | 'suspended';
+
+export interface MinerProfile {
+  id: string;
+  displayName: string;
+  payoutAddress: string | null;
+  payoutAsset: 'PRL' | 'USDT';
+  status: 'active' | 'suspended';
+  createdAt: string;
+}
+
+export interface MinerEndpoint {
+  id: string;
+  name: string;
+  url: string;
+  model: { slug: string; servedAs: string } | null;
+  status: EndpointStatus;
+  onboarded: boolean;
+  onboardedAt: string | null;
+  trustScore: number;
+  keyLast4: string | null;
+  health: { consecutiveFailures: number; lastCheckedAt: string | null };
+  lastSpotCheckAt: string | null;
+  createdAt: string;
+}
+
+export interface MinableModel {
+  slug: string;
+  displayName: string;
+  servedAs: string;
+  contextLength: number;
+}
+
+export type StepName = 'health' | 'auth_required' | 'models' | 'suite';
+
+export interface OnboardingStep {
+  step: StepName;
+  ok: boolean;
+  message: string;
+  latencyMs?: number;
+  answers?: { id: string; ok: boolean; latencyMs?: number }[];
+}
+
+export interface MinerCheckRow {
+  id: string;
+  kind: 'onboarding' | 'health' | 'spot';
+  passed: boolean;
+  detail: unknown;
+  latencyMs: number | null;
+  createdAt: string;
+}
+
+/** The endpoint key and launch command: returned once, kept only in component state. */
+export interface EndpointSecret {
+  apiKey: string;
+  command: string;
+}
+
+const k = {
+  miner: ['miner'] as const,
+  models: ['miner', 'models'] as const,
+  checks: (id: string) => ['miner', 'checks', id] as const,
+};
+
+const json = (method: string, body?: unknown): RequestInit => ({
+  method,
+  ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+});
+
+export const useMiner = () =>
+  useQuery({
+    queryKey: k.miner,
+    queryFn: () =>
+      apiFetch<{ miner: MinerProfile | null; endpoints: MinerEndpoint[] }>('/api/miner'),
+    retry: false,
+  });
+
+export const useMinableModels = (enabled: boolean) =>
+  useQuery({
+    queryKey: k.models,
+    queryFn: async () => (await apiFetch<{ data: MinableModel[] }>('/api/miner/models')).data,
+    enabled,
+    retry: false,
+  });
+
+export const useEndpointChecks = (id: string, enabled: boolean) =>
+  useQuery({
+    queryKey: k.checks(id),
+    queryFn: async () =>
+      (await apiFetch<{ data: MinerCheckRow[] }>(`/api/miner/endpoints/${id}/checks`)).data,
+    enabled,
+    retry: false,
+  });
+
+function useMinerMutation<TVars, TResult>(fn: (vars: TVars) => Promise<TResult>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSettled: () => qc.invalidateQueries({ queryKey: k.miner }),
+  });
+}
+
+export const useRegisterMiner = () =>
+  useMinerMutation((v: { displayName: string; payoutAddress: string | null }) =>
+    apiFetch<{ miner: MinerProfile }>('/api/miner', json('POST', v)),
+  );
+
+export const useUpdateMiner = () =>
+  useMinerMutation((v: { displayName?: string; payoutAddress?: string | null }) =>
+    apiFetch<{ miner: MinerProfile }>('/api/miner', json('PATCH', v)),
+  );
+
+export const useAddEndpoint = () =>
+  useMinerMutation((v: { url: string; modelSlug: string }) =>
+    apiFetch<EndpointSecret & { endpoint: MinerEndpoint | null }>(
+      '/api/miner/endpoints',
+      json('POST', v),
+    ),
+  );
+
+export const useRotateEndpointKey = () =>
+  useMinerMutation((id: string) =>
+    apiFetch<EndpointSecret>(`/api/miner/endpoints/${id}/rotate-key`, json('POST')),
+  );
+
+export const useOnboardEndpoint = () =>
+  useMinerMutation((id: string) =>
+    apiFetch<{ passed: boolean; steps: OnboardingStep[]; endpoint: MinerEndpoint | null }>(
+      `/api/miner/endpoints/${id}/onboard`,
+      json('POST'),
+    ),
+  );
+
+export const useDeleteEndpoint = () =>
+  useMinerMutation((id: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/miner/endpoints/${id}`, json('DELETE')),
+  );
+
+export const STEP_LABELS: Record<StepName, string> = {
+  health: 'Server is up',
+  auth_required: 'Requests need your endpoint key',
+  models: 'Serves exactly the declared model',
+  suite: 'Answers the known-answer prompts',
+};

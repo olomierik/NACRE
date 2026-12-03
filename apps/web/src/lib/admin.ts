@@ -69,6 +69,7 @@ export interface AdminModel {
   supportsVision: boolean;
   supportsJsonMode: boolean;
   active: boolean;
+  minerModelName: string | null;
   routes: AdminRoute[];
 }
 
@@ -133,7 +134,28 @@ export interface AdminAccountDetail {
   audit: AdminAuditRow[];
 }
 
+export interface AdminMinerRow {
+  id: string;
+  displayName: string;
+  email: string;
+  payoutAddress: string | null;
+  status: 'active' | 'suspended';
+  createdAt: string;
+  endpoints: {
+    id: string;
+    name: string;
+    url: string;
+    model: string | null;
+    status: ProviderStatus;
+    onboarded: boolean;
+    trustScore: number;
+    healthFailures: number;
+    lastHealthAt: string | null;
+  }[];
+}
+
 const k = {
+  miners: ['admin', 'miners'] as const,
   overview: ['admin', 'overview'] as const,
   providers: ['admin', 'providers'] as const,
   models: ['admin', 'models'] as const,
@@ -163,6 +185,13 @@ export const useAdminModels = () =>
   useQuery({
     queryKey: k.models,
     queryFn: () => apiFetch<{ data: AdminModel[]; aliases: AdminAlias[] }>('/api/admin/models'),
+    retry: false,
+  });
+
+export const useAdminMiners = () =>
+  useQuery({
+    queryKey: k.miners,
+    queryFn: async () => (await apiFetch<{ data: AdminMinerRow[] }>('/api/admin/miners')).data,
     retry: false,
   });
 

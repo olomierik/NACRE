@@ -200,5 +200,6 @@ The server only ever sees public addresses and signed transactions.
    `resaleAllowed=false` until the founder flips it in admin.
 3c. Current request/stream formats of the Anthropic and Gemini APIs — read official docs
    when building the adapters.
-4. Pearl vLLM miner exposes an OpenAI-compatible HTTP API? Which port/paths?
+4. ~~Pearl vLLM miner exposes an OpenAI-compatible HTTP API? Which port/paths?~~
+   **Resolved (M10):** yes — `vllm serve` on port 8000; see DECISIONS.md "Miner onboarding".
 5. Wallet items in `docs/WALLET.md`.

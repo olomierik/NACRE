@@ -36,6 +36,7 @@ model User {
   ownedAccounts Account[]
   apiKeys       ApiKey[]
   auditLogs     AuditLog[]
+  miner         Miner?
 
   @@index([email])
   @@map("users")
@@ -140,6 +141,9 @@ model Model {
   supportsVision         Boolean  @default(false) @map("supports_vision")
   supportsJsonMode       Boolean  @default(false) @map("supports_json_mode")
   active                 Boolean  @default(true)
+  /// Exact model id a Pearl vLLM miner must serve for this model (what its /v1/models
+  /// lists). Null = miners cannot serve this model. Admin-managed (CLAUDE.md rule 11).
+  minerModelName         String?  @map("miner_model_name")
   createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -184,12 +188,21 @@ model Provider {
   status                ProviderStatus  @default(active)
   /// 0..1, used by the router (miners start low in Phase 2).
   trustScore            Float           @default(1) @map("trust_score")
+  /// Miner endpoints only (kind = miner): owner, onboarding and health state.
+  minerId               String?         @map("miner_id") @db.Uuid
+  onboardedAt           DateTime?       @map("onboarded_at") @db.Timestamptz(3)
+  healthFailures        Int             @default(0) @map("health_failures")
+  lastHealthAt          DateTime?       @map("last_health_at") @db.Timestamptz(3)
+  lastSpotCheckAt       DateTime?       @map("last_spot_check_at") @db.Timestamptz(3)
   createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   routes      ProviderModel[]
   credentials ProviderCredential[]
+  miner       Miner?               @relation(fields: [minerId], references: [id], onDelete: Restrict)
+  checks      MinerCheck[]
 
+  @@index([minerId])
   @@map("providers")
 }
 
@@ -411,4 +424,59 @@ model ChainTxOut {
   @@index([spentHeight])
   @@index([spentByTxid])
   @@map("chain_txouts")
+}
+
+// ---------------------------------------------------------------------------
+// Compute network: miners (M10)
+// ---------------------------------------------------------------------------
+
+enum MinerStatus {
+  active
+  suspended
+}
+
+enum PayoutAsset {
+  PRL
+  USDT
+}
+
+/// A GPU owner serving inference. Endpoints are `Provider` rows with kind = miner.
+model Miner {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  userId        String      @unique @map("user_id") @db.Uuid
+  displayName   String      @map("display_name")
+  /// Public Pearl address only (validated with wallet-core for PEARL_NETWORK).
+  payoutAddress String?     @map("payout_address")
+  payoutAsset   PayoutAsset @default(PRL) @map("payout_asset")
+  status        MinerStatus @default(active)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  endpoints Provider[]
+
+  @@map("miners")
+}
+
+enum MinerCheckKind {
+  onboarding
+  health
+  spot
+}
+
+/// Results of onboarding, health and spot checks against a miner endpoint (append-only).
+model MinerCheck {
+  id         String         @id @default(uuid(7)) @db.Uuid
+  providerId String         @map("provider_id") @db.Uuid
+  kind       MinerCheckKind
+  passed     Boolean
+  /// Per-step results; never contains the endpoint key.
+  detail     Json           @default("{}")
+  latencyMs  Int?           @map("latency_ms")
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@index([providerId, kind, createdAt])
+  @@map("miner_checks")
 }

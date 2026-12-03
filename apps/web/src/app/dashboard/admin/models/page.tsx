@@ -42,6 +42,7 @@ type ModelForm = {
   supportsVision: boolean;
   supportsJsonMode: boolean;
   active: boolean;
+  minerModelName: string;
 };
 
 function ModelDialog({ model, onClose }: { model: AdminModel | null; onClose: () => void }) {
@@ -59,6 +60,7 @@ function ModelDialog({ model, onClose }: { model: AdminModel | null; onClose: ()
           supportsVision: model.supportsVision,
           supportsJsonMode: model.supportsJsonMode,
           active: model.active,
+          minerModelName: model.minerModelName ?? '',
         }
       : {
           slug: '',
@@ -72,6 +74,7 @@ function ModelDialog({ model, onClose }: { model: AdminModel | null; onClose: ()
           supportsVision: false,
           supportsJsonMode: false,
           active: false,
+          minerModelName: '',
         },
   );
   const save = useAdminMutation((body: Record<string, unknown>) =>
@@ -111,6 +114,7 @@ function ModelDialog({ model, onClose }: { model: AdminModel | null; onClose: ()
                 ...rest,
                 contextLength: Number(rest.contextLength),
                 maxOutputTokens: Number(rest.maxOutputTokens),
+                minerModelName: rest.minerModelName.trim() || null,
               },
               { onSuccess: onClose },
             );
@@ -149,6 +153,13 @@ function ModelDialog({ model, onClose }: { model: AdminModel | null; onClose: ()
               {text('maxOutputTokens', true)}
             </Field>
           </div>
+          <Field id="m-minerModelName" label="Served by miners as (optional)">
+            {text('minerModelName', true)}
+            <p className="text-xs text-muted-foreground">
+              The exact model id a Pearl miner’s <code>/v1/models</code> reports. Empty: miners
+              can’t serve this model.
+            </p>
+          </Field>
           <div className="flex flex-wrap gap-5 text-sm">
             {(
               [

@@ -63,6 +63,15 @@ export const envSchema = z.object({
   WALLET_RATE_LIMIT_RPM: z.coerce.number().int().positive().default(120),
   /** Run the chain indexer in this process (default on when PEARL_RPC_URL is set). */
   PEARL_INDEXER: z.enum(['on', 'off']).default('on'),
+  /** Run miner health and spot checks in this process (one instance at a time, Redis lock). */
+  MINER_CHECKS: z.enum(['on', 'off']).default('on'),
+  /**
+   * Development/tests only: let miner endpoints use http:// and private addresses. Refused
+   * in production, where the SSRF guard must stay on (modules/miners/net.ts).
+   */
+  MINER_ALLOW_PRIVATE_URLS: z.enum(['true', 'false']).default('false'),
+  MINER_HEALTH_INTERVAL_MS: z.coerce.number().int().min(5_000).default(30_000),
+  MINER_SPOT_INTERVAL_MS: z.coerce.number().int().min(60_000).default(600_000),
   /** Optional error reporting and tracing (read by src/observability/instrument.ts). */
   SENTRY_DSN: z.url().optional(),
   SENTRY_ENVIRONMENT: z.string().optional(),
@@ -92,6 +101,11 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
   if (result.data.NODE_ENV === 'production' && result.data.STRIPE_API_BASE) {
     throw new EnvError(
       'Invalid environment configuration:\n  - STRIPE_API_BASE: not allowed in production',
+    );
+  }
+  if (result.data.NODE_ENV === 'production' && result.data.MINER_ALLOW_PRIVATE_URLS === 'true') {
+    throw new EnvError(
+      'Invalid environment configuration:\n  - MINER_ALLOW_PRIVATE_URLS: not allowed in production',
     );
   }
   return result.data;

@@ -56,8 +56,13 @@ function stripUndefined<T extends object>(o: T): { [K in keyof T]?: Exclude<T[K]
 export async function loadCatalog(db: Db): Promise<LoadedCatalog> {
   const [models, providers, routes, aliases] = await Promise.all([
     db.model.findMany({ orderBy: { slug: 'asc' } }),
-    db.provider.findMany({ orderBy: { slug: 'asc' } }),
-    db.providerModel.findMany({ orderBy: [{ modelId: 'asc' }, { providerId: 'asc' }] }),
+    // Miner endpoints join routing in M11, under traffic-share caps; until then the
+    // gateway only sees platform providers.
+    db.provider.findMany({ where: { kind: 'platform' }, orderBy: { slug: 'asc' } }),
+    db.providerModel.findMany({
+      where: { provider: { kind: 'platform' } },
+      orderBy: [{ modelId: 'asc' }, { providerId: 'asc' }],
+    }),
     db.modelAlias.findMany({ orderBy: { alias: 'asc' } }),
   ]);
 

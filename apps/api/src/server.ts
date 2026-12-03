@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { buildApp } from './app.js';
 import { pearlRpcFromEnv } from './chain/from-env.js';
 import { createIndexer } from './chain/indexer.js';
+import { encodeMasterKey } from './lib/crypto/master-key.js';
+import { createMinerScheduler } from './modules/miners/scheduler.js';
 import { createDbMfaLookup } from './auth/mfa.js';
 import { createSupabaseVerifier } from './auth/verifier.js';
 import { EnvError, parseEnv } from './config/env.js';
@@ -18,10 +20,11 @@ async function main(): Promise<void> {
   const env = parseEnv();
   const db = createDb(env.DATABASE_URL);
   const chainRpc = pearlRpcFromEnv(env);
+  const redis = createRedis(env.REDIS_URL);
   const app = await buildApp({
     env,
     db,
-    redis: createRedis(env.REDIS_URL),
+    redis,
     verifier: createSupabaseVerifier(env.SUPABASE_URL),
     mfa: createDbMfaLookup(db),
     chainRpc,
@@ -39,6 +42,22 @@ async function main(): Promise<void> {
     indexer.start();
     app.addHook('onClose', () => {
       indexer.stop();
+    });
+  }
+
+  if (env.MINER_CHECKS === 'on') {
+    const miners = createMinerScheduler({
+      db,
+      redis,
+      masterKey: encodeMasterKey(env.NACRE_MASTER_KEY),
+      allowPrivate: env.MINER_ALLOW_PRIVATE_URLS === 'true',
+      log: app.log,
+      healthIntervalMs: env.MINER_HEALTH_INTERVAL_MS,
+      spotIntervalMs: env.MINER_SPOT_INTERVAL_MS,
+    });
+    miners.start();
+    app.addHook('onClose', () => {
+      miners.stop();
     });
   }
 

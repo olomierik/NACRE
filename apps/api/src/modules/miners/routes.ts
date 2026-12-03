@@ -1,0 +1,423 @@
+import { checkAddress, type PearlNetwork } from '@nacre/wallet-core';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { ensureUserAndAccount } from '../../auth/accounts.js';
+import { authOf, type AuthGuards } from '../../auth/plugin.js';
+import { audit } from '../../lib/audit.js';
+import { encryptSecret, last4, platformKeyContext } from '../../lib/crypto/envelope.js';
+import type { Db } from '../../lib/db.js';
+import { AppError } from '../../lib/errors.js';
+import type { RedisClient } from '../../lib/redis.js';
+import { MinerNetError, parseEndpointUrl } from './net.js';
+import { loadEndpoint, newEndpointKey, onboardEndpoint, type EndpointRow } from './service.js';
+
+export interface MinerRouteDeps {
+  db: Db;
+  redis: RedisClient;
+  guards: AuthGuards;
+  masterKey: Buffer;
+  network: PearlNetwork;
+  allowPrivate: boolean;
+}
+
+const MAX_ENDPOINTS_PER_MINER = 20;
+const ONBOARD_COOLDOWN_S = 30;
+
+const displayName = z.string().trim().min(2, 'Use at least 2 characters').max(60);
+const payoutAddress = z.string().trim().max(120).nullable();
+const createMinerBody = z.object({ displayName, payoutAddress: payoutAddress.optional() }).strict();
+const updateMinerBody = z
+  .object({ displayName: displayName.optional(), payoutAddress: payoutAddress.optional() })
+  .strict();
+const createEndpointBody = z
+  .object({ url: z.string().trim().min(1).max(500), modelSlug: z.string().min(1).max(200) })
+  .strict();
+const idParams = z.object({ id: z.uuid() });
+
+/** Miners are paid out, so their sessions must have passed 2FA (ARCHITECTURE.md). */
+function requireMinerMfa(req: FastifyRequest): Promise<void> {
+  if (authOf(req).aal !== 'aal2') {
+    throw new AppError(
+      403,
+      'permission_error',
+      'Turn on two-factor authentication and sign in with it to run a miner.',
+      { code: 'miner_mfa_required' },
+    );
+  }
+  return Promise.resolve();
+}
+
+/** The vLLM command a miner runs, following Pearl's README (miner/vllm-miner/README.md). */
+function launchCommand(model: string, key: string): string {
+  return [
+    'docker run --rm -it --gpus all -p 8000:8000 \\',
+    '  -e PEARLD_RPC_URL=<your pearld RPC URL> -e HF_TOKEN=<your Hugging Face token> \\',
+    '  -v ~/.cache/huggingface:/root/.cache/huggingface --shm-size 8g \\',
+    `  vllm_miner:latest ${model} \\`,
+    `  --host 0.0.0.0 --port 8000 --api-key ${key}`,
+  ].join('\n');
+}
+
+function publicEndpoint(ep: EndpointRow) {
+  const route = ep.routes[0];
+  return {
+    id: ep.id,
+    name: ep.name,
+    url: ep.baseUrl.replace(/\/v1$/, ''),
+    model: route ? { slug: route.model.slug, servedAs: route.upstreamModelName } : null,
+    status: ep.status,
+    onboarded: ep.onboardedAt !== null,
+    onboardedAt: ep.onboardedAt,
+    trustScore: ep.trustScore,
+    keyLast4: ep.platformKeyLast4,
+    health: { consecutiveFailures: ep.healthFailures, lastCheckedAt: ep.lastHealthAt },
+    lastSpotCheckAt: ep.lastSpotCheckAt,
+    createdAt: ep.createdAt,
+  };
+}
+
+export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
+  const { db } = deps;
+  const read = [deps.guards.requireUser, deps.guards.requireMfa];
+  const write = [deps.guards.requireUser, requireMinerMfa];
+
+  function validPayout(address: string | null | undefined): string | null | undefined {
+    if (address === undefined || address === null || address === '')
+      return address === '' ? null : address;
+    const c = checkAddress(address, deps.network);
+    if (!c.ok) {
+      throw new AppError(400, 'invalid_request_error', `Invalid payout address: ${c.message}`, {
+        param: 'payoutAddress',
+        code: 'invalid_address',
+      });
+    }
+    return c.address;
+  }
+
+  async function minerOf(req: FastifyRequest) {
+    return db.miner.findUnique({ where: { userId: authOf(req).userId } });
+  }
+
+  async function activeMinerOf(req: FastifyRequest) {
+    const miner = await minerOf(req);
+    if (!miner) {
+      throw new AppError(404, 'not_found_error', 'Register as a miner first.', {
+        code: 'not_a_miner',
+      });
+    }
+    if (miner.status !== 'active') {
+      throw new AppError(403, 'permission_error', 'This miner account is suspended.', {
+        code: 'miner_suspended',
+      });
+    }
+    return miner;
+  }
+
+  async function ownEndpoint(req: FastifyRequest, minerId: string): Promise<EndpointRow> {
+    const { id } = idParams.parse(req.params);
+    const ep = await loadEndpoint(db, id);
+    if (!ep || ep.minerId !== minerId) {
+      throw new AppError(404, 'not_found_error', 'Endpoint not found.', {
+        code: 'endpoint_not_found',
+      });
+    }
+    return ep;
+  }
+
+  app.get('/api/miner', { preHandler: read }, async (req) => {
+    const miner = await minerOf(req);
+    if (!miner) return { miner: null, endpoints: [] };
+    const endpoints = await db.provider.findMany({
+      where: { minerId: miner.id, kind: 'miner' },
+      include: { routes: { include: { model: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    return {
+      miner: {
+        id: miner.id,
+        displayName: miner.displayName,
+        payoutAddress: miner.payoutAddress,
+        payoutAsset: miner.payoutAsset,
+        status: miner.status,
+        createdAt: miner.createdAt,
+      },
+      endpoints: endpoints.map(publicEndpoint),
+    };
+  });
+
+  /** Models miners may serve, with the exact id their vLLM server must report. */
+  app.get('/api/miner/models', { preHandler: read }, async () => {
+    const models = await db.model.findMany({
+      where: { active: true, minerModelName: { not: null } },
+      orderBy: { slug: 'asc' },
+    });
+    return {
+      data: models.map((m) => ({
+        slug: m.slug,
+        displayName: m.displayName,
+        servedAs: m.minerModelName,
+        contextLength: m.contextLength,
+      })),
+    };
+  });
+
+  app.post('/api/miner', { preHandler: write }, async (req, reply) => {
+    const body = createMinerBody.parse(req.body);
+    const auth = authOf(req);
+    await ensureUserAndAccount(db, auth);
+    if (await minerOf(req)) {
+      throw new AppError(409, 'invalid_request_error', 'You are already registered as a miner.', {
+        code: 'already_miner',
+      });
+    }
+    const address = validPayout(body.payoutAddress) ?? null;
+    const miner = await db.miner.create({
+      data: { userId: auth.userId, displayName: body.displayName, payoutAddress: address },
+    });
+    await audit(db, req, {
+      action: 'miner.registered',
+      target: miner.id,
+      meta: { payoutAddress: address },
+    });
+    return reply.status(201).send({
+      miner: {
+        id: miner.id,
+        displayName: miner.displayName,
+        payoutAddress: address,
+        status: miner.status,
+      },
+    });
+  });
+
+  app.patch('/api/miner', { preHandler: write }, async (req) => {
+    const body = updateMinerBody.parse(req.body);
+    const miner = await activeMinerOf(req);
+    const address = validPayout(body.payoutAddress);
+    const updated = await db.miner.update({
+      where: { id: miner.id },
+      data: {
+        ...(body.displayName ? { displayName: body.displayName } : {}),
+        ...(address !== undefined ? { payoutAddress: address } : {}),
+      },
+    });
+    if (address !== undefined && address !== miner.payoutAddress) {
+      // Payout address changes are always audited; the payout hold arrives with M12.
+      await audit(db, req, {
+        action: 'miner.payout_address_changed',
+        target: miner.id,
+        meta: { from: miner.payoutAddress, to: address },
+      });
+    }
+    return {
+      miner: {
+        id: updated.id,
+        displayName: updated.displayName,
+        payoutAddress: updated.payoutAddress,
+        status: updated.status,
+      },
+    };
+  });
+
+  app.post('/api/miner/endpoints', { preHandler: write }, async (req, reply) => {
+    const body = createEndpointBody.parse(req.body);
+    const miner = await activeMinerOf(req);
+    let urls: { baseUrl: string };
+    try {
+      urls = parseEndpointUrl(body.url, { allowPrivate: deps.allowPrivate });
+    } catch (e) {
+      if (e instanceof MinerNetError) {
+        throw new AppError(400, 'invalid_request_error', e.message, {
+          param: 'url',
+          code: 'invalid_url',
+        });
+      }
+      throw e;
+    }
+    const model = await db.model.findUnique({ where: { slug: body.modelSlug } });
+    if (!model?.active || !model.minerModelName) {
+      throw new AppError(400, 'invalid_request_error', 'Miners cannot serve this model.', {
+        param: 'modelSlug',
+        code: 'model_not_minable',
+      });
+    }
+    const count = await db.provider.count({ where: { minerId: miner.id } });
+    if (count >= MAX_ENDPOINTS_PER_MINER) {
+      throw new AppError(
+        400,
+        'invalid_request_error',
+        `At most ${String(MAX_ENDPOINTS_PER_MINER)} endpoints per miner.`,
+        {
+          code: 'too_many_endpoints',
+        },
+      );
+    }
+
+    const key = newEndpointKey();
+    const minerModelName = model.minerModelName;
+    const ep = await db.$transaction(async (tx) => {
+      const created = await tx.provider.create({
+        data: {
+          slug: `miner-${miner.id.slice(-8)}-${String(Date.now()).slice(-6)}`,
+          name: `${miner.displayName} #${String(count + 1)}`,
+          adapter: 'openai_compat',
+          kind: 'miner',
+          baseUrl: urls.baseUrl,
+          // Not routed until onboarding passes; M11 adds miners to routing under share caps.
+          status: 'paused',
+          resaleAllowed: false,
+          trustScore: 0,
+          minerId: miner.id,
+        },
+      });
+      const enc = encryptSecret(key, deps.masterKey, platformKeyContext(created.id));
+      await tx.provider.update({
+        where: { id: created.id },
+        data: {
+          platformKeyCiphertext: new Uint8Array(enc.ciphertext),
+          platformKeyWrappedKey: new Uint8Array(enc.wrappedDataKey),
+          platformKeyLast4: last4(key),
+        },
+      });
+      // The declaration: this endpoint serves exactly this model. Prices are set in M11.
+      await tx.providerModel.create({
+        data: {
+          providerId: created.id,
+          modelId: model.id,
+          upstreamModelName: minerModelName,
+          costInMicrosPer1M: 0n,
+          costOutMicrosPer1M: 0n,
+          active: false,
+        },
+      });
+      return created;
+    });
+    await audit(db, req, {
+      action: 'miner.endpoint_added',
+      target: ep.id,
+      meta: { model: model.slug },
+    });
+    const row = await loadEndpoint(db, ep.id);
+    // The key is returned once and never again (CLAUDE.md rule 7 spirit, as for API keys).
+    return reply.status(201).send({
+      endpoint: row ? publicEndpoint(row) : null,
+      apiKey: key,
+      command: launchCommand(minerModelName, key),
+    });
+  });
+
+  app.post('/api/miner/endpoints/:id/rotate-key', { preHandler: write }, async (req) => {
+    const miner = await activeMinerOf(req);
+    const ep = await ownEndpoint(req, miner.id);
+    if (ep.status === 'suspended') {
+      throw new AppError(403, 'permission_error', 'This endpoint is suspended.', {
+        code: 'endpoint_suspended',
+      });
+    }
+    const key = newEndpointKey();
+    const enc = encryptSecret(key, deps.masterKey, platformKeyContext(ep.id));
+    await db.provider.update({
+      where: { id: ep.id },
+      data: {
+        platformKeyCiphertext: new Uint8Array(enc.ciphertext),
+        platformKeyWrappedKey: new Uint8Array(enc.wrappedDataKey),
+        platformKeyLast4: last4(key),
+        // The miner must restart vLLM with the new key, then onboard again.
+        status: 'paused',
+        onboardedAt: null,
+        healthFailures: 0,
+      },
+    });
+    await audit(db, req, { action: 'miner.endpoint_key_rotated', target: ep.id });
+    return {
+      apiKey: key,
+      command: launchCommand(ep.routes[0]?.upstreamModelName ?? '<model>', key),
+    };
+  });
+
+  app.post('/api/miner/endpoints/:id/onboard', { preHandler: write }, async (req) => {
+    const miner = await activeMinerOf(req);
+    const ep = await ownEndpoint(req, miner.id);
+    if (ep.status === 'suspended') {
+      throw new AppError(403, 'permission_error', 'This endpoint is suspended. Contact support.', {
+        code: 'endpoint_suspended',
+      });
+    }
+    const lock = await deps.redis.set(
+      `miner-onboard:${ep.id}`,
+      '1',
+      'EX',
+      ONBOARD_COOLDOWN_S,
+      'NX',
+    );
+    if (lock !== 'OK') {
+      throw new AppError(
+        429,
+        'rate_limit_error',
+        `Wait ${String(ONBOARD_COOLDOWN_S)} seconds between checks.`,
+        {
+          code: 'onboarding_cooldown',
+        },
+      );
+    }
+    const result = await onboardEndpoint(
+      { db, masterKey: deps.masterKey, allowPrivate: deps.allowPrivate, log: req.log },
+      ep,
+    );
+    const row = await loadEndpoint(db, ep.id);
+    return {
+      passed: result.passed,
+      steps: result.steps,
+      endpoint: row ? publicEndpoint(row) : null,
+    };
+  });
+
+  app.get('/api/miner/endpoints/:id/checks', { preHandler: read }, async (req) => {
+    const miner = await minerOf(req);
+    if (!miner)
+      throw new AppError(404, 'not_found_error', 'Register as a miner first.', {
+        code: 'not_a_miner',
+      });
+    const ep = await ownEndpoint(req, miner.id);
+    const checks = await db.minerCheck.findMany({
+      where: { providerId: ep.id },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+    return {
+      data: checks.map((c) => ({
+        id: c.id,
+        kind: c.kind,
+        passed: c.passed,
+        detail: c.detail,
+        latencyMs: c.latencyMs,
+        createdAt: c.createdAt,
+      })),
+    };
+  });
+
+  app.delete('/api/miner/endpoints/:id', { preHandler: write }, async (req) => {
+    const miner = await activeMinerOf(req);
+    const ep = await ownEndpoint(req, miner.id);
+    if (ep.status === 'suspended') {
+      throw new AppError(403, 'permission_error', 'Suspended endpoints are kept for review.', {
+        code: 'endpoint_suspended',
+      });
+    }
+    if (await db.usageEvent.findFirst({ where: { providerId: ep.id }, select: { id: true } })) {
+      throw new AppError(
+        409,
+        'invalid_request_error',
+        'This endpoint has served traffic and is kept for records.',
+        {
+          code: 'endpoint_has_history',
+        },
+      );
+    }
+    await db.$transaction([
+      db.providerModel.deleteMany({ where: { providerId: ep.id } }),
+      db.provider.delete({ where: { id: ep.id } }),
+    ]);
+    await audit(db, req, { action: 'miner.endpoint_removed', target: ep.id });
+    return { deleted: true };
+  });
+}

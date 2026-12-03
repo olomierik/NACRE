@@ -58,7 +58,9 @@ export function adminCatalogRoutes(app: FastifyInstance, deps: AdminCatalogDeps)
 
   // ---- Providers ----------------------------------------------------------------------
   app.get('/api/admin/providers', opts, async () => {
+    // Miner endpoints are managed on the Miners page.
     const rows = await db.provider.findMany({
+      where: { kind: 'platform' },
       orderBy: { slug: 'asc' },
       include: { _count: { select: { routes: true } } },
     });
@@ -204,6 +206,7 @@ export function adminCatalogRoutes(app: FastifyInstance, deps: AdminCatalogDeps)
         supportsVision: m.supportsVision,
         supportsJsonMode: m.supportsJsonMode,
         active: m.active,
+        minerModelName: m.minerModelName,
         routes: m.routes
           .sort((a, b) => a.provider.slug.localeCompare(b.provider.slug))
           .map((r) => ({
@@ -239,6 +242,12 @@ export function adminCatalogRoutes(app: FastifyInstance, deps: AdminCatalogDeps)
     supportsVision: z.boolean(),
     supportsJsonMode: z.boolean(),
     active: z.boolean(),
+    /** Exact id a Pearl vLLM miner reports for this model; null = miners can't serve it. */
+    minerModelName: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/, 'Use the exact model id the miner serves')
+      .nullable(),
   };
   type ModelBody = z.infer<z.ZodObject<typeof modelFields>>;
   const toModelData = (b: { [K in keyof ModelBody]?: ModelBody[K] | undefined }) => {
@@ -266,6 +275,7 @@ export function adminCatalogRoutes(app: FastifyInstance, deps: AdminCatalogDeps)
         supportsVision: z.boolean().default(false),
         supportsJsonMode: z.boolean().default(false),
         active: z.boolean().default(false),
+        minerModelName: modelFields.minerModelName.default(null),
       })
       .strict()
       .parse(req.body);
@@ -284,6 +294,7 @@ export function adminCatalogRoutes(app: FastifyInstance, deps: AdminCatalogDeps)
           supportsVision: body.supportsVision,
           supportsJsonMode: body.supportsJsonMode,
           active: body.active,
+          minerModelName: body.minerModelName,
         },
       })
       .catch((e: unknown) => uniqueViolation(e, `A model "${body.slug}" already exists.`));

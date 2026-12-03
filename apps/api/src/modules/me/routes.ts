@@ -17,7 +17,7 @@ export function meRoutes(
     return {
       user: { id: user.id, email: user.email, role: user.role, createdAt: user.createdAt },
       account: { id: account.id, name: account.name, status: account.status },
-      mfa: { enrolled: mfaEnrolled, satisfied: !mfaEnrolled || auth.aal === 'aal2' },
+      mfa: { enrolled: mfaEnrolled, satisfied: !mfaEnrolled || auth.aal === 'aal2', aal: auth.aal },
     };
   });
 }

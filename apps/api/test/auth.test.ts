@@ -104,9 +104,9 @@ describe('GET /api/me', () => {
     const sub = randomUUID();
     await enrollVerifiedFactor(db, sub);
     const aal1 = await me(bearer(await signToken({ sub, aal: 'aal1' })));
-    expect(aal1.json()).toMatchObject({ mfa: { enrolled: true, satisfied: false } });
+    expect(aal1.json()).toMatchObject({ mfa: { enrolled: true, satisfied: false, aal: 'aal1' } });
     const aal2 = await me(bearer(await signToken({ sub, aal: 'aal2' })));
-    expect(aal2.json()).toMatchObject({ mfa: { enrolled: true, satisfied: true } });
+    expect(aal2.json()).toMatchObject({ mfa: { enrolled: true, satisfied: true, aal: 'aal2' } });
   });
 
   it('refuses suspended accounts', async () => {
