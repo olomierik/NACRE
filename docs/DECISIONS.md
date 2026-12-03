@@ -600,6 +600,13 @@ Format: date — decision — why — source (if any).
   settings. **Deferred to M12:** paying earnings out in PRL, and what happens to unpaid
   earnings when a miner is suspended (they are recorded but nothing is paid yet).
 
+## GPU marketplace (proposal, not approved)
+
+- **2026-12-03 — Founder answers** to the proposal's questions: 5 % commission on the rental
+  price (plus 10 % of mined PRL), listing fee in ETH, recurring and refundable, pool rewards
+  paid directly in the block reward, owners choose PRL or USD earnings, non-mining GPUs may
+  serve inference. Details and open follow-ups: `docs/proposals/GPU_MARKETPLACE.md`.
+
 ## VERIFY status
 
 - **ARCH VERIFY 3 (Pearl-subsidised models on Together) — partially resolved, still open.**

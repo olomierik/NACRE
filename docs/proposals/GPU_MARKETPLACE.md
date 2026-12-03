@@ -1,6 +1,7 @@
 # Proposal: GPU marketplace + Nacre mining pool (feasibility, 2026-12-03)
 
-Status: **proposal, not approved**. Founder questions are at the end. Nothing here is built.
+Status: **proposal, not approved**. Founder answers (2026-12-03) are at the end, with follow-up
+questions still open. Nothing here is built.
 
 ## The idea (founder, 2026-12-03)
 - GPU owners list their GPU on Nacre, set their own price, and get paid by users who run
@@ -85,3 +86,22 @@ M12 payouts → **new: Nacre mining pool** (Stratum server, share verification, 
 3. Pool payouts: directly in the block reward (recommended, non-custodial) or a pool wallet?
 4. Rental earnings: paid out in PRL, USD, or the owner's choice?
 5. GPUs that can't mine (non-H100/H200): allow them for inference only?
+
+## Founder answers (2026-12-03)
+1. **Commission on rentals: 5 %** of the rental price, on top of the 10 % of mined PRL.
+2. **Listing fee: paid in ETH, recurring, refundable.**
+3. **Pool payouts: directly in the block reward** (non-custodial; no pool wallet).
+4. **Rental earnings: the owner chooses** PRL or USD.
+5. **GPUs that can't mine: yes**, they may serve inference (read as: listed for inference
+   only; to confirm, see below).
+
+## Follow-up questions (open)
+- **Listing fee:** how often does it recur (monthly?), and is it still 5 USD, paid as that
+  much ETH at the time of payment? (ETH needs an exchange rate source.) When is it refunded:
+  if onboarding fails, if the owner delists early (pro rata?), or both?
+- **5 % vs the current 15 %:** M11 takes a 15 % network fee on miner-served traffic at
+  Nacre's prices. In the marketplace, does the 5 % commission on the owner's price replace
+  it?
+- **USD payouts:** paying owners in USD needs a payout provider (e.g. Stripe Connect, which
+  also needs identity checks for owners). Is that acceptable, or USD as a stablecoin?
+- **Answer 5:** confirm it means non-H100/H200 GPUs can be listed to serve inference only.
