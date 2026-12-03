@@ -40,33 +40,43 @@ export function adminAccountRoutes(app: FastifyInstance, deps: AdminAccountDeps)
 
   app.get('/api/admin/overview', opts, async () => {
     const since = new Date(Date.now() - DAY);
-    const [users, accounts, suspended, usage, errors, byProvider, providers] = await Promise.all([
-      db.user.count(),
-      db.account.count(),
-      db.account.count({ where: { status: 'suspended' } }),
-      db.usageEvent.aggregate({
-        where: { createdAt: { gte: since } },
-        _count: true,
-        _sum: { priceMicros: true, costMicros: true, platformFeeMicros: true },
-      }),
-      db.usageEvent.count({ where: { createdAt: { gte: since }, status: 'error' } }),
-      db.usageEvent.groupBy({
-        by: ['providerId', 'status'],
-        where: { createdAt: { gte: since }, providerId: { not: null } },
-        _count: { _all: true },
-      }),
-      db.provider.findMany({
-        orderBy: { slug: 'asc' },
-        select: {
-          id: true,
-          slug: true,
-          name: true,
-          status: true,
-          resaleAllowed: true,
-          platformKeyLast4: true,
-        },
-      }),
-    ]);
+    const minerIds = (
+      await db.provider.findMany({ where: { kind: 'miner' }, select: { id: true } })
+    ).map((p) => p.id);
+    const [users, accounts, suspended, usage, errors, byProvider, providers, minerUsage] =
+      await Promise.all([
+        db.user.count(),
+        db.account.count(),
+        db.account.count({ where: { status: 'suspended' } }),
+        db.usageEvent.aggregate({
+          where: { createdAt: { gte: since } },
+          _count: true,
+          _sum: { priceMicros: true, costMicros: true, platformFeeMicros: true },
+        }),
+        db.usageEvent.count({ where: { createdAt: { gte: since }, status: 'error' } }),
+        db.usageEvent.groupBy({
+          by: ['providerId', 'status'],
+          where: { createdAt: { gte: since }, providerId: { not: null } },
+          _count: { _all: true },
+        }),
+        db.provider.findMany({
+          where: { kind: 'platform' },
+          orderBy: { slug: 'asc' },
+          select: {
+            id: true,
+            slug: true,
+            name: true,
+            status: true,
+            resaleAllowed: true,
+            platformKeyLast4: true,
+          },
+        }),
+        db.usageEvent.aggregate({
+          where: { createdAt: { gte: since }, providerId: { in: minerIds } },
+          _count: true,
+          _sum: { priceMicros: true, costMicros: true },
+        }),
+      ]);
     const revenue = usage._sum.priceMicros ?? 0n;
     const cost = usage._sum.costMicros ?? 0n;
     return {
@@ -81,6 +91,12 @@ export function adminAccountRoutes(app: FastifyInstance, deps: AdminAccountDeps)
           costMicros: str(cost),
           byokFeeMicros: str(usage._sum.platformFeeMicros),
           grossMarginMicros: str(revenue - cost),
+        },
+        /** Requests served by miner endpoints: what developers paid and what miners earned. */
+        miners24h: {
+          requests: minerUsage._count,
+          revenueMicros: str(minerUsage._sum.priceMicros),
+          earnedMicros: str(minerUsage._sum.costMicros),
         },
         providers: providers.map((p) => {
           const rows = byProvider.filter((g) => g.providerId === p.id);

@@ -2,7 +2,7 @@ import type { Candidate } from '@nacre/router';
 import type { ChatCompletionRequest, Usage } from '@nacre/shared';
 import type { Env } from '../config/env.js';
 import type { Db } from '../lib/db.js';
-import { byokPlatformFeeMicros, type PlanName } from '../lib/fees.js';
+import { byokPlatformFeeMicros, minerEarningMicros, type PlanName } from '../lib/fees.js';
 import { microsToUsd, tokenCostMicros } from '../lib/money.js';
 import type { RedisClient } from '../lib/redis.js';
 import type { LoadedCatalog } from '../modules/inference/catalog.js';
@@ -73,6 +73,8 @@ export function computeCharges(
     : 0n;
   const byok = candidate.credential === 'byok';
   const platformFeeMicros = byok ? byokPlatformFeeMicros(equivalentValueMicros, plan, env) : 0n;
+  // A miner is paid its share of what the developer pays; that share is our cost.
+  const miner = candidate.provider.kind === 'miner';
   return {
     inputTokens,
     outputTokens,
@@ -82,8 +84,10 @@ export function computeCharges(
     priceMicros: byok ? platformFeeMicros : equivalentValueMicros,
     costMicros: byok
       ? 0n
-      : tokenCostMicros(inputTokens, candidate.route.costInMicrosPer1M) +
-        tokenCostMicros(outputTokens, candidate.route.costOutMicrosPer1M),
+      : miner
+        ? minerEarningMicros(equivalentValueMicros, env.MINER_NETWORK_FEE_BPS)
+        : tokenCostMicros(inputTokens, candidate.route.costInMicrosPer1M) +
+          tokenCostMicros(outputTokens, candidate.route.costOutMicrosPer1M),
     platformFeeMicros,
   };
 }
@@ -93,6 +97,8 @@ export interface UsageRecord {
   accountId: string;
   apiKeyId: string | null;
   candidate: Candidate | null;
+  /** The miner that served the request, when it was a miner endpoint: credited its cost. */
+  minerId?: string | null;
   modelSlug: string;
   charges: Charges | null;
   status: 'success' | 'error' | 'client_closed';
@@ -150,6 +156,17 @@ export async function recordUsage(
         amountMicros: -charged,
         refId: r.requestId,
         description: `${r.modelSlug}${byok ? ' (BYOK platform fee)' : ''}`,
+      });
+    }
+    const earning = r.charges?.costMicros ?? 0n;
+    if (r.minerId && !byok && earning > 0n) {
+      await appendLedger(tx, {
+        idempotencyKey: `miner_earning:${r.requestId}`,
+        minerId: r.minerId,
+        type: 'miner_earning',
+        amountMicros: earning,
+        refId: r.requestId,
+        description: r.modelSlug,
       });
     }
   });

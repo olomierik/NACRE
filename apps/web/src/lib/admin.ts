@@ -15,6 +15,7 @@ export interface AdminOverview {
     byokFeeMicros: string;
     grossMarginMicros: string;
   };
+  miners24h: { requests: number; revenueMicros: string; earnedMicros: string };
   providers: {
     slug: string;
     name: string;
@@ -136,6 +137,8 @@ export interface AdminAccountDetail {
 
 export interface AdminMinerRow {
   id: string;
+  /** All-time miner_earning total, micro-dollars. */
+  earnedMicros: string;
   displayName: string;
   email: string;
   payoutAddress: string | null;

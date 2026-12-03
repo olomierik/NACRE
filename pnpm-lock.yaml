@@ -110,6 +110,9 @@ importers:
       stripe:
         specifier: 23.2.0
         version: 23.2.0(@types/node@22.20.7)
+      undici:
+        specifier: 8.14.0
+        version: 8.14.0
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -119,7 +122,7 @@ importers:
         version: 8.23.1
       openai:
         specifier: 7.68.0
-        version: 7.68.0(zod@4.6.7)
+        version: 7.68.0(undici@8.14.0)(zod@4.6.7)
       pg:
         specifier: 8.23.1
         version: 8.23.1
@@ -4197,6 +4200,10 @@ packages:
   undici-types@6.21.0:
     resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
 
+  undici@8.14.0:
+    resolution: {integrity: sha512-MqM6wqORYo0jb1WFUwFKZTFWFz6VeBMPj9op5Hq+RvlrQjISQCyLEfx5+/iqOLWC/LL1HliJ5t0NP1BgYpXeVQ==}
+    engines: {node: '>=22.19.0'}
+
   unrs-resolver@1.13.0:
     resolution: {integrity: sha512-mcPQo9Vm6kXd84d/WqMiYBi2CcA57QHBX/ev5PoUEb8b2oQzUvJ6xYsfseQblnCncgnVmCZGWiFwK7KkS5JZJA==}
 
@@ -7659,8 +7666,9 @@ snapshots:
     dependencies:
       wrappy: 1.0.2
 
-  openai@7.68.0(zod@4.6.7):
+  openai@7.68.0(undici@8.14.0)(zod@4.6.7):
     optionalDependencies:
+      undici: 8.14.0
       zod: 4.6.7
 
   optionator@0.9.4:
@@ -8403,6 +8411,8 @@ snapshots:
       which-boxed-primitive: 1.1.1
 
   undici-types@6.21.0: {}
+
+  undici@8.14.0: {}
 
   unrs-resolver@1.13.0:
     dependencies:

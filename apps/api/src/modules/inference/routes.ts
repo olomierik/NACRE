@@ -41,6 +41,7 @@ import {
 } from '../byok/state.js';
 import { ensureUserAndAccount } from '../../auth/accounts.js';
 import { authOf, type AuthGuards } from '../../auth/plugin.js';
+import { createMinerFetch } from '../miners/fetch.js';
 import { anonProvider } from '../usage/provider-label.js';
 import { consume } from './rate-limit.js';
 import type { StatsStore } from './stats-store.js';
@@ -175,6 +176,10 @@ interface Attempt {
 
 export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void {
   const requireApiKey = apiKeyGuard(deps);
+  // Miner URLs are user input: calls to them go through the SSRF-guarded fetch.
+  const minerFetch = createMinerFetch({
+    allowPrivate: deps.env.MINER_ALLOW_PRIVATE_URLS === 'true',
+  });
 
   async function rateLimit(req: FastifyRequest, reply: FastifyReply): Promise<void> {
     const key = req.apiKey;
@@ -261,6 +266,13 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
         maxOutputTokens: body.max_completion_tokens ?? body.max_tokens ?? null,
         allowModelFallback: state.allowModelFallback,
         platformFallback: state.allowPlatformFallback,
+        miners: {
+          share: deps.env.MINER_SHARE_BPS / 10_000,
+          // Routing draws, not security: Math.random is fine here.
+          roll: [Math.random(), Math.random()],
+          // Paid plans are premium traffic: only trusted miners serve it.
+          minTrust: state.plan === 'free' ? 0 : deps.env.MINER_PREMIUM_MIN_TRUST,
+        },
       },
       catalog.router,
       {
@@ -304,6 +316,7 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
           idleTimeoutMs: IDLE_TIMEOUT_MS,
           totalTimeoutMs: TOTAL_TIMEOUT_MS,
           signal: clientGone.signal,
+          ...(info.kind === 'miner' ? { fetch: minerFetch } : {}),
         },
       });
     }
@@ -351,6 +364,9 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
       usage.recorded = true;
       const full: UsageRecord = {
         ...r,
+        minerId: r.candidate
+          ? (catalog.providers.get(r.candidate.provider.id)?.minerId ?? null)
+          : null,
         requestId: req.id,
         accountId: apiKey.accountId,
         apiKeyId: apiKey.apiKeyId,

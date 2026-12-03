@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { newCircuit } from './circuit.js';
-import { effectiveCapabilities, missingCapability, selectProviders } from './select.js';
+import {
+  applyMinerPolicy,
+  effectiveCapabilities,
+  missingCapability,
+  pickWeighted,
+  selectProviders,
+} from './select.js';
 import type {
   Capabilities,
   Catalog,
@@ -8,6 +14,7 @@ import type {
   CatalogProvider,
   CatalogRoute,
   CredentialSource,
+  MinerPolicy,
   RouteContext,
   RouteRequest,
   RouteStats,
@@ -375,5 +382,132 @@ describe('selectProviders — BYOK credential policy', () => {
 
   it('is unaffected when the account has no keys', () => {
     expect(ids(selectProviders(req('vendor/a'), catalog, ctx()))).toEqual(['plat/a']);
+  });
+});
+
+describe('miner share', () => {
+  // Miner endpoints have resaleAllowed false but are always usable with credits.
+  const minerCtx = (extra: Parameters<typeof ctx>[0] = {}) =>
+    ctx({ ...extra, creds: { m1: 'platform', m2: 'platform', ...extra.creds } });
+  const catalog: Catalog = {
+    models: [model('a'), model('pearl')],
+    providers: [
+      provider('p1'),
+      provider('p2'),
+      provider('m1', { kind: 'miner', resaleAllowed: false, trustScore: 0.2 }),
+      provider('m2', { kind: 'miner', resaleAllowed: false, trustScore: 0.6 }),
+    ],
+    routes: [
+      route('p1', 'a'),
+      route('p2', 'a', { costInMicrosPer1M: 5_000_000n }),
+      route('m1', 'a', { costInMicrosPer1M: 0n, costOutMicrosPer1M: 0n }),
+      route('m2', 'a', { costInMicrosPer1M: 0n, costOutMicrosPer1M: 0n }),
+      route('m1', 'pearl'),
+      route('m2', 'pearl'),
+    ],
+    aliases: [],
+  };
+  const policy = (roll: [number, number], extra: Partial<MinerPolicy> = {}): MinerPolicy => ({
+    share: 0.1,
+    roll,
+    minTrust: 0,
+    ...extra,
+  });
+
+  it('never selects miners without a policy', () => {
+    expect(ids(selectProviders(req('vendor/a'), catalog, minerCtx()))).toEqual(['p1/a', 'p2/a']);
+    expect(ids(selectProviders(req('vendor/pearl'), catalog, minerCtx()))).toBe(
+      'no_provider_available',
+    );
+  });
+
+  it('sends a request to a miner only when the draw falls inside the share', () => {
+    const out = selectProviders(req('vendor/a', { miners: policy([0.5, 0]) }), catalog, minerCtx());
+    expect(ids(out)).toEqual(['p1/a', 'p2/a']);
+    const inShare = selectProviders(
+      req('vendor/a', { miners: policy([0.05, 0]) }),
+      catalog,
+      minerCtx(),
+    );
+    // The chosen miner first, then platform fallbacks; the other miner is left out.
+    expect(ids(inShare)).toEqual(['m1/a', 'p1/a', 'p2/a']);
+  });
+
+  it('picks miners in proportion to trust', () => {
+    // Weights 0.2 and 0.6: the first quarter of the second draw picks m1, the rest m2.
+    const pick = (r: number) =>
+      ids(selectProviders(req('vendor/a', { miners: policy([0, r]) }), catalog, minerCtx()))[0];
+    expect(pick(0)).toBe('m1/a');
+    expect(pick(0.24)).toBe('m1/a');
+    expect(pick(0.26)).toBe('m2/a');
+    expect(pick(0.99)).toBe('m2/a');
+  });
+
+  it('gives miner-only models to miners every time, other miners as fallbacks', () => {
+    const out = selectProviders(
+      req('vendor/pearl', { miners: policy([0.99, 0.9]) }),
+      catalog,
+      minerCtx(),
+    );
+    expect(ids(out)).toEqual(['m2/pearl', 'm1/pearl']);
+  });
+
+  it('keeps premium traffic off low-trust miners', () => {
+    const premium = policy([0, 0], { minTrust: 0.5 });
+    expect(ids(selectProviders(req('vendor/a', { miners: premium }), catalog, minerCtx()))[0]).toBe(
+      'm2/a',
+    );
+    const strict = policy([0, 0], { minTrust: 0.9 });
+    expect(ids(selectProviders(req('vendor/a', { miners: strict }), catalog, minerCtx()))).toEqual([
+      'p1/a',
+      'p2/a',
+    ]);
+    expect(ids(selectProviders(req('vendor/pearl', { miners: strict }), catalog, minerCtx()))).toBe(
+      'no_provider_available',
+    );
+  });
+
+  it('skips miners that are not active, circuit-broken or without a credential', () => {
+    const paused: Catalog = {
+      ...catalog,
+      providers: catalog.providers.map((p) =>
+        p.id === 'm2' ? { ...p, status: 'paused' as const } : p,
+      ),
+    };
+    expect(
+      ids(selectProviders(req('vendor/pearl', { miners: policy([0, 0.9]) }), paused, minerCtx())),
+    ).toEqual(['m1/pearl']);
+    const broken = minerCtx({
+      stats: { 'm1/pearl': { circuit: { ...newCircuit(0), openUntil: 2_000_000 } } },
+      creds: { m2: null },
+    });
+    expect(
+      ids(selectProviders(req('vendor/pearl', { miners: policy([0, 0]) }), catalog, broken)),
+    ).toBe('no_provider_available');
+  });
+
+  it('puts the account’s own keys before a chosen miner', () => {
+    const out = selectProviders(
+      req('vendor/a', { miners: policy([0, 0]), platformFallback: true }),
+      catalog,
+      minerCtx({ creds: { p2: 'byok' } }),
+    );
+    expect(ids(out)).toEqual(['p2/a', 'm1/a', 'p1/a']);
+    // Without platform fallback a BYOK account never lands on a miner (credits).
+    const own = selectProviders(
+      req('vendor/a', { miners: policy([0, 0]) }),
+      catalog,
+      minerCtx({ creds: { p2: 'byok' } }),
+    );
+    expect(ids(own)).toEqual(['p2/a']);
+  });
+
+  it('applyMinerPolicy and pickWeighted edge cases', () => {
+    expect(applyMinerPolicy([], policy([0, 0]))).toEqual({ allowed: [], chosenMiner: null });
+    const items = [{ provider: { trustScore: 0 } }, { provider: { trustScore: 0 } }];
+    // Zero trust still gets the floor weight; a roll of 1 (never drawn) lands on the last.
+    expect(pickWeighted(items, 0.4)).toBe(items[0]);
+    expect(pickWeighted(items, 0.6)).toBe(items[1]);
+    expect(pickWeighted(items, 1)).toBe(items[1]);
   });
 });

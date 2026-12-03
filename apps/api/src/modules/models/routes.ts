@@ -4,7 +4,7 @@ import { authOf, type AuthGuards } from '../../auth/plugin.js';
 import type { Db } from '../../lib/db.js';
 import { credentialFor, loadRoutingState } from '../byok/state.js';
 import type { CatalogCache } from '../inference/catalog.js';
-import { providerLabel } from '../usage/provider-label.js';
+import { MINER_NETWORK_NAME, providerLabel } from '../usage/provider-label.js';
 
 export interface ModelsDeps {
   db: Db;
@@ -44,13 +44,29 @@ export function modelsRoutes(app: FastifyInstance, deps: ModelsDeps): void {
                 {
                   ...providerLabel({ id: p.id, kind: p.kind, slug: p.slug, name: info.name }),
                   /** Nacre can serve it with its own key (and bill credits). */
-                  platform: Boolean(info.platformKey && p.resaleAllowed),
+                  platform: Boolean(info.platformKey && (p.resaleAllowed || p.kind === 'miner')),
                   yourKey: own ? own.status : null,
                   usable: credential === 'byok' || credential === 'platform',
                 },
               ];
             });
-          if (modelRoutes.length === 0) return null;
+          // Miner endpoints are listed once, as the anonymous compute network.
+          const miners = modelRoutes.filter((r) => r.name === MINER_NETWORK_NAME);
+          const routesShown = [
+            ...modelRoutes.filter((r) => r.name !== MINER_NETWORK_NAME),
+            ...(miners.length > 0
+              ? [
+                  {
+                    slug: 'nacre-compute-network',
+                    name: MINER_NETWORK_NAME,
+                    platform: true,
+                    yourKey: null,
+                    usable: miners.some((r) => r.usable),
+                  },
+                ]
+              : []),
+          ];
+          if (routesShown.length === 0) return null;
           const price = catalog.prices.get(m.id);
           const meta = catalog.modelMeta.get(m.id);
           return {
@@ -67,9 +83,9 @@ export function modelsRoutes(app: FastifyInstance, deps: ModelsDeps): void {
               vision: m.supportsVision,
               jsonMode: m.supportsJsonMode,
             },
-            byokOnly: !modelRoutes.some((r) => r.platform),
-            availableToYou: modelRoutes.some((r) => r.usable),
-            providers: modelRoutes,
+            byokOnly: !routesShown.some((r) => r.platform),
+            availableToYou: routesShown.some((r) => r.usable),
+            providers: routesShown,
           };
         })
         .filter((m) => m !== null);

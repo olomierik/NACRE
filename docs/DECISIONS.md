@@ -548,6 +548,58 @@ Format: date — decision — why — source (if any).
   Pearl's vLLM miner, which this environment doesn't have. Founder: rent one, start the
   miner with the command the console shows, behind HTTPS, and press “Run checks”.
 
+## Miner traffic & earnings (M11)
+
+- **2026-12-03 — Share policy** (`packages/router`, `applyMinerPolicy`). When a model has
+  both platform providers and onboarded miner endpoints, each request goes to the miner
+  network with probability `MINER_SHARE_BPS` / 10 000 (default 1 000 = 10 %). If it does,
+  one miner endpoint is picked at random weighted by trust score (floor 0.01) and tried
+  first, after any BYOK route; platform providers stay behind it as failover. If it
+  doesn't, miners are left out of that request. Models only miners serve go to miners every
+  time (all of them, trust-weighted order). The router stays a pure function: the gateway
+  passes the two random draws in, so tests can fix them.
+- **Paid-plan traffic** only goes to endpoints with trust ≥ `MINER_PREMIUM_MIN_TRUST`
+  (default 0.5); free-plan traffic may use any active, onboarded endpoint. If no endpoint
+  qualifies for a miner-only model, the request fails with `no_provider_available` (503).
+- **Which endpoints route:** `kind = miner` providers with `onboarded_at` set, status
+  `active`, and an `active` miner. BYOK-only accounts never reach miners (`byok_required`).
+  Fixed here: M10 created miner routes with `active = false`, so no onboarded endpoint was
+  routable. Routes are now active from creation (status and onboarding are the gate), and
+  migration `20261203120000_activate_miner_routes` fixes existing rows. A test now covers
+  the real register → onboard → `/v1/chat/completions` path.
+- **Network fee and earnings** (founder decision: 15 %). For a request a miner served, the
+  developer pays the model's normal price; the miner earns `price − floor(price ×
+  MINER_NETWORK_FEE_BPS / 10 000)` (default 1 500), so earning + fee is exactly the price,
+  in integer micro-dollars. The earning is the usage event's `cost_micros`, and in the same
+  transaction a `miner_earning` ledger row (`miner_id` set, `account_id` null, idempotency
+  key `miner_earning:<requestId>`) is appended. Failed or failed-over attempts earn
+  nothing. A database CHECK makes every ledger row belong to exactly one owner (account
+  or miner); `miner_id` is a foreign key with `ON DELETE RESTRICT`.
+- **Gateway → miner calls** use a guarded `fetch` (`modules/miners/fetch.ts`): undici 8.14.0
+  with the same connect-time DNS guard as the health checks, IP-literal hosts checked
+  directly, and redirects refused. undici 8 needs Node ≥ 22.19, so the root `engines` field
+  now says so (CI already runs Node 22).
+- **Catalogue and labels:** developers see miner endpoints as one provider, “Nacre compute
+  network”, never individual miners or their URLs. A model served by miners counts as
+  available without BYOK.
+- **Miner dashboard:** `GET /api/miner/earnings` returns all-time and 30-day earnings (from
+  the ledger), requests, errors, tokens, a 30-day daily series, and per-endpoint figures
+  (from usage events). The console shows them with exact micro-dollar amounts.
+- **Admin:** the overview adds “Served by miners · 24h” and “Miner earnings · 24h”; gross
+  margin already subtracts miner earnings because they are usage cost. The Miners page
+  shows each miner's total earnings.
+- **Verified here:** router unit tests (8 new, coverage still 100 %); 8 API tests with two
+  fake vLLM miners. In the main one, 600 requests at a 10 % share sent 31–89 to miners (the
+  bound is ±4 σ of the expected 60), the high-trust miner got more than the low-trust one,
+  and every miner-served usage event matched its ledger row exactly, per row and per miner,
+  while developer debits equalled the prices charged. Also tested: miner-only model with
+  streaming, paid-plan trust floor, failover without payment, idempotent metering, the DB
+  check, the address/redirect guard, plus the real-flow test above. Dev server: 40 real requests through a registered,
+  onboarded endpoint, all served, earnings shown in the console and admin pages.
+- **Defaults to confirm:** share 10 %, fee 15 %, paid-plan trust floor 0.5. All three are env
+  settings. **Deferred to M12:** paying earnings out in PRL, and what happens to unpaid
+  earnings when a miner is suspended (they are recorded but nothing is paid yet).
+
 ## VERIFY status
 
 - **ARCH VERIFY 3 (Pearl-subsidised models on Together) — partially resolved, still open.**

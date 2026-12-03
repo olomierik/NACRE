@@ -66,21 +66,43 @@ export async function startFakeVllm(model: string) {
         raw += c.toString();
       });
       req.on('end', () => {
-        const body = JSON.parse(raw) as { messages: { content: string }[] };
+        const body = JSON.parse(raw) as { messages: { content: string }[]; stream?: boolean };
         const prompt = body.messages.at(-1)?.content ?? '';
         const right = ANSWERS.find(([re]) => re.test(prompt))?.[1] ?? 'I do not know';
+        const content = state.mode === 'wrong' ? 'banana' : right;
+        // Token counts vary with the prompt so money rounding is exercised.
+        const usage = {
+          prompt_tokens: 7 + prompt.length,
+          completion_tokens: 3 + (prompt.length % 11),
+          total_tokens: 10 + prompt.length + (prompt.length % 11),
+        };
+        const model = state.answersAs ?? state.models[0];
+        if (body.stream === true) {
+          res.writeHead(200, { 'content-type': 'text/event-stream' });
+          const chunk = (delta: object, extra: object = {}) =>
+            `data: ${JSON.stringify({ id: 'chatcmpl-fake', object: 'chat.completion.chunk', model, choices: [{ index: 0, delta, finish_reason: null }], ...extra })}\n\n`;
+          res.write(chunk({ role: 'assistant', content }));
+          res.write(
+            `data: ${JSON.stringify({ id: 'chatcmpl-fake', object: 'chat.completion.chunk', model, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`,
+          );
+          res.write(
+            `data: ${JSON.stringify({ id: 'chatcmpl-fake', object: 'chat.completion.chunk', model, choices: [], usage })}\n\n`,
+          );
+          res.end('data: [DONE]\n\n');
+          return;
+        }
         send(200, {
           id: 'chatcmpl-fake',
           object: 'chat.completion',
-          model: state.answersAs ?? state.models[0],
+          model,
           choices: [
             {
               index: 0,
-              message: { role: 'assistant', content: state.mode === 'wrong' ? 'banana' : right },
+              message: { role: 'assistant', content },
               finish_reason: 'stop',
             },
           ],
-          usage: { prompt_tokens: 10, completion_tokens: 1, total_tokens: 11 },
+          usage,
         });
       });
       return;

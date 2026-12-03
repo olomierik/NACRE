@@ -329,8 +329,9 @@ model LedgerEntry {
   id             String     @id @default(uuid(7)) @db.Uuid
   idempotencyKey String     @unique @map("idempotency_key")
   accountId      String?    @map("account_id") @db.Uuid
-  /// Phase 2 (miner earnings / payouts).
+  /// Miner earnings / payouts. Exactly one of accountId and minerId is set (CHECK constraint).
   minerId        String?    @map("miner_id") @db.Uuid
+  miner          Miner?     @relation(fields: [minerId], references: [id], onDelete: Restrict)
   type           LedgerType
   /// Signed integer micro-dollars: credits positive, debits negative.
   amountMicros   BigInt     @map("amount_micros")
@@ -341,6 +342,7 @@ model LedgerEntry {
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([accountId, createdAt])
+  @@index([minerId, createdAt])
   @@map("ledger_entries")
 }
 
@@ -452,8 +454,9 @@ model Miner {
   createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user      User       @relation(fields: [userId], references: [id], onDelete: Restrict)
-  endpoints Provider[]
+  user          User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  endpoints     Provider[]
+  ledgerEntries LedgerEntry[]
 
   @@map("miners")
 }

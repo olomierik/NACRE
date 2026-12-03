@@ -7,6 +7,9 @@ import type { Db } from '../../lib/db.js';
 export interface ProviderInfo {
   id: string;
   slug: string;
+  kind: 'platform' | 'miner';
+  /** Set for miner endpoints: who earns for the requests they serve. */
+  minerId: string | null;
   name: string;
   adapter: AdapterKind;
   baseUrl: string;
@@ -53,14 +56,21 @@ function stripUndefined<T extends object>(o: T): { [K in keyof T]?: Exclude<T[K]
   };
 }
 
+const ROUTABLE_PROVIDER = {
+  OR: [
+    { kind: 'platform' as const },
+    { kind: 'miner' as const, onboardedAt: { not: null }, miner: { status: 'active' as const } },
+  ],
+};
+
 export async function loadCatalog(db: Db): Promise<LoadedCatalog> {
   const [models, providers, routes, aliases] = await Promise.all([
     db.model.findMany({ orderBy: { slug: 'asc' } }),
-    // Miner endpoints join routing in M11, under traffic-share caps; until then the
-    // gateway only sees platform providers.
-    db.provider.findMany({ where: { kind: 'platform' }, orderBy: { slug: 'asc' } }),
+    // Miner endpoints route only once onboarded and while their miner is active; the router
+    // then applies the miner share policy and their status/trust.
+    db.provider.findMany({ where: ROUTABLE_PROVIDER, orderBy: { slug: 'asc' } }),
     db.providerModel.findMany({
-      where: { provider: { kind: 'platform' } },
+      where: { provider: ROUTABLE_PROVIDER },
       orderBy: [{ modelId: 'asc' }, { providerId: 'asc' }],
     }),
     db.modelAlias.findMany({ orderBy: { alias: 'asc' } }),
@@ -113,6 +123,8 @@ export async function loadCatalog(db: Db): Promise<LoadedCatalog> {
         {
           id: p.id,
           slug: p.slug,
+          kind: p.kind,
+          minerId: p.minerId,
           name: p.name,
           adapter: p.adapter,
           baseUrl: p.baseUrl,

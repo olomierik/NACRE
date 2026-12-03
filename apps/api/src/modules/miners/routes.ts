@@ -8,6 +8,7 @@ import { encryptSecret, last4, platformKeyContext } from '../../lib/crypto/envel
 import type { Db } from '../../lib/db.js';
 import { AppError } from '../../lib/errors.js';
 import type { RedisClient } from '../../lib/redis.js';
+import { minerEarnings } from './earnings.js';
 import { MinerNetError, parseEndpointUrl } from './net.js';
 import { loadEndpoint, newEndpointKey, onboardEndpoint, type EndpointRow } from './service.js';
 
@@ -145,6 +146,16 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
     };
   });
 
+  app.get('/api/miner/earnings', { preHandler: read }, async (req) => {
+    const miner = await minerOf(req);
+    if (!miner) {
+      throw new AppError(404, 'not_found_error', 'Register as a miner first.', {
+        code: 'not_a_miner',
+      });
+    }
+    return { data: await minerEarnings(db, miner.id) };
+  });
+
   /** Models miners may serve, with the exact id their vLLM server must report. */
   app.get('/api/miner/models', { preHandler: read }, async () => {
     const models = await db.model.findMany({
@@ -278,7 +289,9 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
           platformKeyLast4: last4(key),
         },
       });
-      // The declaration: this endpoint serves exactly this model. Prices are set in M11.
+      // The declaration: this endpoint serves exactly this model. The route is active from the
+      // start: the provider's status and onboardedAt gate routing (catalog.ts), and the price the
+      // miner earns comes from the model's price, not this route's cost (metering.ts).
       await tx.providerModel.create({
         data: {
           providerId: created.id,
@@ -286,7 +299,7 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
           upstreamModelName: minerModelName,
           costInMicrosPer1M: 0n,
           costOutMicrosPer1M: 0n,
-          active: false,
+          active: true,
         },
       });
       return created;

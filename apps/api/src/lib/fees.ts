@@ -20,3 +20,13 @@ export function byokPlatformFeeMicros(
         : env.BYOK_FEE_BPS_FREE;
   return (equivalentValueMicros * BigInt(bps) + 9_999n) / 10_000n;
 }
+
+/**
+ * What a miner earns for a request the developer paid `priceMicros` for: the price minus
+ * Nacre's network fee (`feeBps` basis points, rounded down). Integer micro-dollars, so
+ * earning + fee always equals the price exactly.
+ */
+export function minerEarningMicros(priceMicros: bigint, feeBps: number): bigint {
+  if (priceMicros <= 0n) return 0n;
+  return priceMicros - (priceMicros * BigInt(feeBps)) / 10_000n;
+}

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../src/lib/db.js';
 import { encodeMasterKey } from '../src/lib/crypto/master-key.js';
 import type { RedisClient } from '../src/lib/redis.js';
@@ -22,7 +22,7 @@ import {
   TEST_MASTER_KEY_B64,
 } from './helpers.js';
 import { startFakeVllm } from './fake-vllm.js';
-import { seedTestCatalog } from './inference-fixtures.js';
+import { createApiKey, seedTestCatalog } from './inference-fixtures.js';
 import { startMockUpstream, type MockUpstream } from './mock-upstream.js';
 
 const SERVED = 'pearl-ai/Test-8B-Instruct-pearl';
@@ -209,11 +209,42 @@ describe('endpoints', () => {
     expect(JSON.stringify((await quiet('GET', '/api/miner')).json())).not.toContain(body.apiKey);
   });
 
-  it('keeps miners out of the gateway until M11', async () => {
-    await onboarded();
-    const loaded = await catalog.get();
-    expect(loaded.router.providers.every((p) => p.kind === 'platform')).toBe(true);
-    expect([...loaded.providers.values()].some((p) => p.slug.startsWith('miner-'))).toBe(false);
+  it('routes only onboarded endpoints of active miners', async () => {
+    const { endpoint } = await registerWithEndpoint();
+    const ids = async () => {
+      catalog.invalidate();
+      return (await catalog.get()).router.providers.map((p) => p.id);
+    };
+    expect(await ids()).not.toContain(endpoint.id); // not onboarded yet
+    vllm.state.apiKey = keysSeen.at(-1) ?? null;
+    await quiet('POST', `/api/miner/endpoints/${endpoint.id}/onboard`);
+    expect(await ids()).toContain(endpoint.id);
+    const info = (await catalog.get()).providers.get(endpoint.id);
+    expect(info).toMatchObject({ kind: 'miner', minerId: expect.any(String) as string });
+    await db.miner.updateMany({ data: { status: 'suspended' } });
+    expect(await ids()).not.toContain(endpoint.id);
+  });
+
+  it('serves gateway traffic once it passes onboarding (register → onboard → /v1)', async () => {
+    const ep = await onboarded();
+    const dev = await createApiKey(db, randomUUID(), { creditMicros: 1_000_000_000n });
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0); // the share draw picks the miner
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers: bearer(dev.secret),
+        payload: { model: 'test/echo', messages: [{ role: 'user', content: 'hello' }] },
+      });
+      expect(res.statusCode).toBe(200);
+    } finally {
+      random.mockRestore();
+    }
+    const event = await db.usageEvent.findFirstOrThrow();
+    expect(event.providerId).toBe(ep.id);
+    const earning = await db.ledgerEntry.findFirstOrThrow({ where: { type: 'miner_earning' } });
+    expect(earning).toMatchObject({ refId: event.requestId, amountMicros: event.costMicros });
+    expect(earning.amountMicros).toBeGreaterThan(0n);
   });
 
   it('hides other miners’ endpoints', async () => {

@@ -72,6 +72,18 @@ export const envSchema = z.object({
   MINER_ALLOW_PRIVATE_URLS: z.enum(['true', 'false']).default('false'),
   MINER_HEALTH_INTERVAL_MS: z.coerce.number().int().min(5_000).default(30_000),
   MINER_SPOT_INTERVAL_MS: z.coerce.number().int().min(60_000).default(600_000),
+  /**
+   * Share of a model's requests offered to miners when platform providers also serve it, in
+   * basis points (ARCHITECTURE "Routing": start at 10 %). Miner-only models ignore it.
+   */
+  MINER_SHARE_BPS: z.coerce.number().int().min(0).max(10_000).default(1_000),
+  /**
+   * Nacre's network fee on miner-served requests, in basis points of what the developer
+   * pays; the miner earns the rest. PRODUCT.md targets 10–15 %: founder decision.
+   */
+  MINER_NETWORK_FEE_BPS: z.coerce.number().int().min(0).max(10_000).default(1_500),
+  /** Paid-plan (premium) traffic only goes to miners with at least this trust score (0–1). */
+  MINER_PREMIUM_MIN_TRUST: z.coerce.number().min(0).max(1).default(0.5),
   /** Optional error reporting and tracing (read by src/observability/instrument.ts). */
   SENTRY_DSN: z.url().optional(),
   SENTRY_ENVIRONMENT: z.string().optional(),

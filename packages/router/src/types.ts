@@ -71,6 +71,23 @@ export interface RouteRequest {
    * move a BYOK user onto platform billing.
    */
   platformFallback: boolean;
+  /**
+   * Miner traffic policy (ARCHITECTURE "Miner share"). Without it, miner endpoints are
+   * never selected.
+   */
+  miners?: MinerPolicy;
+}
+
+export interface MinerPolicy {
+  /**
+   * Fraction (0..1) of requests offered to a miner when other providers can also serve the
+   * model. Models only miners serve go to miners every time.
+   */
+  share: number;
+  /** Two uniform draws in [0, 1): whether this request goes to a miner, then which miner. */
+  roll: readonly [number, number];
+  /** Only miners at or above this trust score may serve this request (premium traffic). */
+  minTrust: number;
 }
 
 export type CircuitPhase = 'closed' | 'open' | 'half_open';

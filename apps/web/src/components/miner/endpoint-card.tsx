@@ -15,9 +15,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { formatMicros } from '@/lib/money';
 import {
   type EndpointSecret,
   type MinerCheckRow,
+  type MinerEarnings,
   type MinerEndpoint,
   type OnboardingStep,
   STEP_LABELS,
@@ -228,7 +230,13 @@ function RemoveDialog({ ep }: { ep: MinerEndpoint }) {
   );
 }
 
-export function EndpointCard({ ep }: { ep: MinerEndpoint }) {
+export function EndpointCard({
+  ep,
+  stats,
+}: {
+  ep: MinerEndpoint;
+  stats?: MinerEarnings['endpoints'][number] | undefined;
+}) {
   const onboard = useOnboardEndpoint();
   const [showHistory, setShowHistory] = useState(false);
   const trust = Math.round(ep.trustScore * 100);
@@ -259,7 +267,7 @@ export function EndpointCard({ ep }: { ep: MinerEndpoint }) {
         </div>
       </div>
 
-      <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
+      <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
         <div>
           <dt className="text-xs text-muted-foreground">Serves as</dt>
           <dd className="font-mono text-xs break-all">{ep.model?.servedAs ?? '—'}</dd>
@@ -278,6 +286,14 @@ export function EndpointCard({ ep }: { ep: MinerEndpoint }) {
               </span>
             )}
           </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">Requests · 30d</dt>
+          <dd className="font-mono">{(stats?.requests ?? 0).toLocaleString()}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">Earned · 30d</dt>
+          <dd className="font-mono">{formatMicros(stats?.earnedMicros ?? '0')}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">Key</dt>

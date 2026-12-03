@@ -56,6 +56,27 @@ export interface MinerCheckRow {
   createdAt: string;
 }
 
+export interface MinerEarnings {
+  /** Integer micro-dollars, as strings. */
+  allTimeMicros: string;
+  last30d: {
+    earnedMicros: string;
+    requests: number;
+    errors: number;
+    inputTokens: string;
+    outputTokens: string;
+  };
+  daily: { date: string; earnedMicros: string }[];
+  endpoints: {
+    id: string;
+    requests: number;
+    errors: number;
+    inputTokens: string;
+    outputTokens: string;
+    earnedMicros: string;
+  }[];
+}
+
 /** The endpoint key and launch command: returned once, kept only in component state. */
 export interface EndpointSecret {
   apiKey: string;
@@ -65,6 +86,7 @@ export interface EndpointSecret {
 const k = {
   miner: ['miner'] as const,
   models: ['miner', 'models'] as const,
+  earnings: ['miner', 'earnings'] as const,
   checks: (id: string) => ['miner', 'checks', id] as const,
 };
 
@@ -78,6 +100,14 @@ export const useMiner = () =>
     queryKey: k.miner,
     queryFn: () =>
       apiFetch<{ miner: MinerProfile | null; endpoints: MinerEndpoint[] }>('/api/miner'),
+    retry: false,
+  });
+
+export const useMinerEarnings = (enabled: boolean) =>
+  useQuery({
+    queryKey: k.earnings,
+    queryFn: async () => (await apiFetch<{ data: MinerEarnings }>('/api/miner/earnings')).data,
+    enabled,
     retry: false,
   });
 

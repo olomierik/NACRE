@@ -19,6 +19,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { type AdminMinerRow, useAdminMiners, useAdminMutation } from '@/lib/admin';
+import { formatMicros } from '@/lib/money';
 
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
@@ -119,6 +120,7 @@ export default function AdminMinersPage() {
               <Th>Miner</Th>
               <Th>Status</Th>
               <Th>Endpoints</Th>
+              <Th right>Earned</Th>
               <Th>Payout address</Th>
               <Th>Joined</Th>
               <Th />
@@ -154,6 +156,9 @@ export default function AdminMinersPage() {
                     ))}
                   </ul>
                 )}
+              </Td>
+              <Td right mono>
+                {formatMicros(m.earnedMicros)}
               </Td>
               <Td mono className="max-w-56 break-all">
                 {m.payoutAddress ?? '—'}

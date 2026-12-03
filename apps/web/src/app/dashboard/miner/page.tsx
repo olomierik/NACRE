@@ -6,6 +6,7 @@ import { useState, type SubmitEvent } from 'react';
 import { FormAlert } from '@/components/auth/form-bits';
 import { PageHeader } from '@/components/dashboard/page-header';
 import { AddEndpointDialog } from '@/components/miner/add-endpoint-dialog';
+import { EarningsPanel } from '@/components/miner/earnings-panel';
 import { EndpointCard } from '@/components/miner/endpoint-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -13,7 +14,13 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ApiError } from '@/lib/api';
-import { type MinerProfile, useMiner, useRegisterMiner, useUpdateMiner } from '@/lib/miner';
+import {
+  type MinerProfile,
+  useMiner,
+  useMinerEarnings,
+  useRegisterMiner,
+  useUpdateMiner,
+} from '@/lib/miner';
 import { useMe } from '@/lib/queries';
 
 function MfaNotice() {
@@ -205,6 +212,8 @@ export default function MinerPage() {
       (miner.error.code === 'miner_mfa_required' || miner.error.code === 'mfa_required'));
   const profile = miner.data?.miner ?? null;
   const endpoints = miner.data?.endpoints ?? [];
+  const earnings = useMinerEarnings(profile !== null && !mfaMissing);
+  const statsById = new Map((earnings.data?.endpoints ?? []).map((e) => [e.id, e]));
 
   return (
     <>
@@ -239,10 +248,11 @@ export default function MinerPage() {
       ) : (
         <>
           <ProfileCard key={profile.payoutAddress ?? ''} miner={profile} />
-          <div className="mb-3 flex items-baseline justify-between">
+          <EarningsPanel earnings={earnings.data} error={earnings.error} />
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="font-semibold">Endpoints</h2>
             <p className="text-xs text-muted-foreground">
-              Miners don’t receive traffic or earnings yet; routing and payouts come next.
+              Active endpoints get a share of each model’s traffic; higher trust gets more.
             </p>
           </div>
           {endpoints.length === 0 ? (
@@ -252,7 +262,7 @@ export default function MinerPage() {
           ) : (
             <div className="grid gap-4">
               {endpoints.map((ep) => (
-                <EndpointCard key={ep.id} ep={ep} />
+                <EndpointCard key={ep.id} ep={ep} stats={statsById.get(ep.id)} />
               ))}
             </div>
           )}

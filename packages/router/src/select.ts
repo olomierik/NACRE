@@ -6,6 +6,7 @@ import type {
   Catalog,
   CatalogModel,
   CatalogRoute,
+  MinerPolicy,
   RouteContext,
   RouteRequest,
   RouteResult,
@@ -122,7 +123,8 @@ export function selectProviders(
         continue;
       }
       if (credential === null) {
-        if (!provider.resaleAllowed) sawResaleBlocked = true;
+        // Miners never take the account's own key, so they can't make it "required".
+        if (!provider.resaleAllowed && provider.kind !== 'miner') sawResaleBlocked = true;
         continue;
       }
       if (credential === 'byok') byokConfigured = true;
@@ -134,10 +136,11 @@ export function selectProviders(
   }
 
   // An account with its own key in play never lands on platform billing unless it opted in.
-  const allowed =
+  const credentialOk =
     byokConfigured && !req.platformFallback
       ? usable.filter((c) => c.credential === 'byok')
       : usable;
+  const { allowed, chosenMiner } = applyMinerPolicy(credentialOk, req.miners);
 
   if (allowed.length === 0) {
     if (invalidByok.size > 0) {
@@ -170,15 +173,59 @@ export function selectProviders(
   // keys before platform keys; then by score. Stable: ties keep alias, then catalogue order.
   const modelRank = (c: Candidate) => (fallbackModelIds.has(c.model.id) ? 1 : 0);
   const credentialRank = (c: Candidate) => (c.credential === 'byok' ? 0 : 1);
+  // The miner picked for this request goes before platform providers (it won the draw).
+  const minerRank = (c: Candidate) => (c.route === chosenMiner?.route ? 0 : 1);
   const candidates = scored
     .map((c, i) => ({ c, i }))
     .sort(
       (a, b) =>
         modelRank(a.c) - modelRank(b.c) ||
         credentialRank(a.c) - credentialRank(b.c) ||
+        minerRank(a.c) - minerRank(b.c) ||
         a.c.score - b.c.score ||
         a.i - b.i,
     )
     .map(({ c }) => c);
   return { ok: true, isAlias: alias !== undefined, candidates };
+}
+
+type Usable = Omit<Candidate, 'score'>;
+
+/**
+ * Miner share (ARCHITECTURE "Routing"): a request goes to a miner with probability
+ * `share` when non-miner providers can serve it, and always when only miners can. Among
+ * eligible miners the pick is weighted by trust score, so trusted miners get more of the
+ * miner share. When the draw goes to the platform, miners are left out entirely; when it
+ * goes to a miner, the fallbacks are platform providers (or, for miner-only models, the
+ * other miners).
+ */
+export function applyMinerPolicy(
+  usable: Usable[],
+  policy: MinerPolicy | undefined,
+): { allowed: Usable[]; chosenMiner: Usable | null } {
+  const others = usable.filter((c) => c.provider.kind !== 'miner');
+  if (!policy) return { allowed: others, chosenMiner: null };
+  const miners = usable.filter(
+    (c) => c.provider.kind === 'miner' && c.provider.trustScore >= policy.minTrust,
+  );
+  if (miners.length === 0) return { allowed: others, chosenMiner: null };
+  const minerOnly = others.length === 0;
+  if (!minerOnly && !(policy.roll[0] < policy.share)) return { allowed: others, chosenMiner: null };
+  const chosen = pickWeighted(miners, policy.roll[1]);
+  return { allowed: minerOnly ? miners : [chosen, ...others], chosenMiner: chosen };
+}
+
+/** Pick one miner with probability proportional to its trust score (floor 0.01). */
+export function pickWeighted<T extends { provider: { trustScore: number } }>(
+  items: T[],
+  roll: number,
+): T {
+  const weight = (t: T) => Math.max(t.provider.trustScore, 0.01);
+  const total = items.reduce((sum, t) => sum + weight(t), 0);
+  let point = roll * total;
+  for (const t of items) {
+    point -= weight(t);
+    if (point < 0) return t;
+  }
+  return items[items.length - 1] as T;
 }

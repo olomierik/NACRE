@@ -50,6 +50,22 @@ export default function AdminConsolePage() {
                 note={`${d.users.toLocaleString()} users · ${d.suspendedAccounts.toLocaleString()} suspended`}
               />
             </div>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <Stat
+                label="Served by miners · 24h"
+                value={d.miners24h.requests.toLocaleString()}
+                note={
+                  d.last24h.requests > 0
+                    ? `${String(Math.round((d.miners24h.requests / d.last24h.requests) * 100))}% of requests`
+                    : 'No requests yet'
+                }
+              />
+              <Stat
+                label="Miner earnings · 24h"
+                value={formatMicros(d.miners24h.earnedMicros)}
+                note={`of ${formatMicros(d.miners24h.revenueMicros)} paid by developers`}
+              />
+            </div>
             <h2 className="mt-8 mb-3 font-semibold tracking-tight">Providers</h2>
             <DataTable
               head={

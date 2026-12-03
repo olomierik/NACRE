@@ -39,6 +39,7 @@
     "jose": "6.2.19",
     "pino": "10.4.0",
     "stripe": "23.2.0",
+    "undici": "8.14.0",
     "zod": "4.6.7"
   },
   "devDependencies": {

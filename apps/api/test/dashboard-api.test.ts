@@ -100,7 +100,7 @@ describe('GET /api/catalog', () => {
     const byok = body.data.find((m) => m.id === 'test/byok-only');
     expect(byok).toMatchObject({ byokOnly: true, availableToYou: true });
     expect(byok?.providers[0]?.yourKey).toBe('valid');
-    // Miners are not routed (or listed) until M11 adds them under traffic-share caps.
+    // A miner endpoint that never passed onboarding is neither routed nor listed.
     const echo = body.data.find((m) => m.id === 'test/echo');
     expect(echo?.providers.map((p) => p.slug)).not.toContain(anonProvider(seeded.providers.b.id));
     expect(JSON.stringify(body)).not.toContain(seeded.providers.b.slug.toUpperCase());

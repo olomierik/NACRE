@@ -26,9 +26,16 @@ export function adminMinerRoutes(app: FastifyInstance, deps: AdminMinerDeps): vo
         },
       },
     });
+    const earned = await db.ledgerEntry.groupBy({
+      by: ['minerId'],
+      where: { type: 'miner_earning', minerId: { in: miners.map((m) => m.id) } },
+      _sum: { amountMicros: true },
+    });
+    const earnedBy = new Map(earned.map((e) => [e.minerId, e._sum.amountMicros ?? 0n]));
     return {
       data: miners.map((m) => ({
         id: m.id,
+        earnedMicros: (earnedBy.get(m.id) ?? 0n).toString(),
         displayName: m.displayName,
         email: m.user.email,
         payoutAddress: m.payoutAddress,

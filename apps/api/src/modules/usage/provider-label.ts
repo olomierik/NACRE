@@ -9,13 +9,15 @@ export const anonProvider = (providerId: string) =>
  * already appear in ledger descriptions, and BYOK users pick them by name). Compute-network
  * miners (Phase 2) stay anonymous: only the hashed id is ever shown.
  */
+export const MINER_NETWORK_NAME = 'Nacre compute network';
+
 export function providerLabel(p: { id: string; kind: string; slug: string; name: string }): {
   slug: string;
   name: string;
 } {
   if (p.kind === 'miner') {
     const id = anonProvider(p.id);
-    return { slug: id, name: 'Nacre compute network' };
+    return { slug: id, name: MINER_NETWORK_NAME };
   }
   return { slug: p.slug, name: p.name };
 }

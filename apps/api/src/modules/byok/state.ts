@@ -78,6 +78,12 @@ export function credentialFor(
   state: AccountRoutingState | null,
   provider: CatalogProvider,
 ): CredentialSource | 'byok_invalid' | null {
+  if (provider.kind === 'miner') {
+    // Miners are paid from credits with Nacre's endpoint key; they never take the account's
+    // own keys, and a byok_only account never uses them.
+    const hasKey = catalog.providers.get(provider.id)?.platformKey != null;
+    return hasKey && state?.policy !== 'byok_only' ? 'platform' : null;
+  }
   const platform =
     catalog.providers.get(provider.id)?.platformKey && provider.resaleAllowed ? 'platform' : null;
   if (!state || state.policy === 'platform_only') return platform;
