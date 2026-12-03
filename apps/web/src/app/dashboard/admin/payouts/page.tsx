@@ -171,10 +171,11 @@ function ApproveForm({
           <DialogHeader>
             <DialogTitle>Approve this payout?</DialogTitle>
             <DialogDescription>
-              {included.length} miner{included.length === 1 ? '' : 's'} get{' '}
+              {included.length === 1 ? '1 miner gets' : `${String(included.length)} miners get`}{' '}
               {grains !== null ? prl(grains) : ''} for {formatMicros(usd)} of earnings, at{' '}
-              {rateMicros !== null ? formatMicros(rateMicros) : ''} per PRL. Their balances are
-              debited now and the payout signer sends the transaction.
+              {rateMicros !== null ? formatMicros(rateMicros) : ''} per PRL.{' '}
+              {included.length === 1 ? 'Their balance is' : 'Their balances are'} debited now and
+              the payout signer sends the transaction.
             </DialogDescription>
           </DialogHeader>
           {approve.error && <FormAlert>{approve.error.message}</FormAlert>}
