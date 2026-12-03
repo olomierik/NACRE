@@ -147,6 +147,12 @@ describe('/wallet API', () => {
     ]);
   });
 
+  it('reports which addresses have ever received coins', async () => {
+    await scenario();
+    const res = await post('/wallet/used-addresses', { addresses: [BOB, addr(7), ALICE] });
+    expect(res.json()).toEqual({ used: [BOB, ALICE] });
+  });
+
   it('validates addresses without echoing them', async () => {
     const wrongNet = await post('/wallet/utxos', { addresses: [MAINNET_ADDR] });
     expect(errorOf(wrongNet)).toMatchObject({

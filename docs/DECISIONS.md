@@ -425,6 +425,50 @@ Format: date — decision — why — source (if any).
   (ReDoS) in `effect`, which only Prisma's config loader uses; patched with a pnpm override
   to 3.22.6.
 
+## Web wallet (M9)
+
+- **2026-12-03 — Where secrets live.** The phrase is encrypted with scrypt (N=2^17, r=8,
+  p=1, random 16-byte salt) → AES-256-GCM (WebCrypto, random 12-byte IV, non-extractable
+  key) and stored in IndexedDB (`nacre-wallet`). The additional authenticated data binds
+  the record's version, network and KDF settings, so an edited record fails to decrypt.
+  The unlocked `WalletAccount` lives in one module (`lib/wallet/session.ts`); React only
+  reads its status. Passwords and phrases are read from uncontrolled inputs at submit
+  time; the only React state holding a phrase is the create screen's word list, dropped
+  once the vault is saved. Nothing secret goes to the API: browser tests check every
+  request body.
+- **Locking**: after 5 minutes without input (pointer, keys, wheel, touch), when you leave
+  the wallet page, and on demand; locking wipes the key. Sending always asks for the
+  password again (`confirmPassword`) and signs only after that.
+- **Wallet API calls carry no login token** (`credentials: 'omit'`). The wallet is
+  non-custodial and the server has no need to link addresses to a Nacre account.
+- **Finding coins**: BIP-44-style gap limit of 20 per chain, using the new
+  `POST /wallet/used-addresses` (which addresses have ever received coins), then utxos and
+  history in batches of up to 200 addresses. A transaction touching two batches is
+  merged.
+- **Network**: a new wallet takes the network that `/wallet/tip` reports. A wallet made
+  for another network than the server's is shown locked out of balances and payments.
+- **Strict CSP on `/dashboard/wallet`** (`src/proxy.ts`, `lib/wallet/csp.ts`):
+  `script-src 'self' 'nonce-…' 'strict-dynamic'`, `connect-src` limited to the API and
+  Supabase, `object-src 'none'`, `frame-ancestors 'none'`, `no-store`. Deviation from
+  WALLET.md's literal `script-src 'self'`: Next.js's bootstrap scripts are inline, so they
+  carry a fresh per-request nonce (Next.js 16 CSP guide). Verified in a browser: every
+  inline script has the nonce and there are no CSP errors. `style-src` allows inline
+  styles (React/Radix style attributes; styles cannot run code). `next dev` adds
+  `'unsafe-eval'` and websockets for hot reload only. The sidebar opens the wallet with a
+  full page load so the CSP always applies.
+- **Mistake-proofing** (WALLET.md rules 1–7, `lib/wallet/guards.ts`, one test block per
+  rule): named wrong formats and wrong network (via `checkAddress`); the WPRL/Perle/Oyster
+  Pearl warning on Receive and on foreign-chain addresses; a red poisoning warning when an
+  address matches a saved, previously paid or own address on its first and last 4
+  characters but differs in between; pasted addresses shown in full with the middle
+  highlighted, also on the review screen; an extra confirmation above 25% of the balance
+  or the user's own limit; an extra confirmation when the fee is over 10% of the amount;
+  an orange banner on test networks.
+- **Deferred**: an approximate USD value (no PRL price source yet; the UI says so) and the
+  miner payout-address shortcut (M10, which adds miners).
+- **QR codes**: `@paulmillr/qr` 0.3.0 (pinned, same author as `@noble`/`@scure`), drawn
+  as an SVG path.
+
 ## VERIFY status
 
 - **ARCH VERIFY 3 (Pearl-subsidised models on Together) — partially resolved, still open.**

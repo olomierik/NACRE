@@ -17,6 +17,7 @@ import {
   ShieldIcon,
   TagIcon,
   UsersIcon,
+  WalletIcon,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -32,6 +33,8 @@ interface NavItem {
   label: string;
   icon: ReactNode;
   soon?: boolean;
+  /** Full page load, so the route's own security headers (the wallet's strict CSP) apply. */
+  fullLoad?: boolean;
 }
 
 const NAV: { title?: string; items: NavItem[] }[] = [
@@ -44,6 +47,7 @@ const NAV: { title?: string; items: NavItem[] }[] = [
       { href: '/dashboard/playground', label: 'Playground', icon: <MessageSquareCodeIcon /> },
       { href: '/dashboard/usage', label: 'Usage', icon: <BarChart3Icon /> },
       { href: '/dashboard/billing', label: 'Billing', icon: <CreditCardIcon /> },
+      { href: '/dashboard/wallet', label: 'Wallet', icon: <WalletIcon />, fullLoad: true },
     ],
   },
   {
@@ -120,6 +124,8 @@ export function Sidebar({
                     pathname.startsWith(`${item.href}/`));
                 const base =
                   'flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition [&_svg]:size-4';
+                const activeCls = 'bg-white/[0.07] text-foreground';
+                const idleCls = 'text-muted-foreground hover:bg-white/[0.04] hover:text-foreground';
                 return (
                   <li key={item.href}>
                     {item.soon ? (
@@ -133,17 +139,21 @@ export function Sidebar({
                           Soon
                         </Badge>
                       </span>
+                    ) : item.fullLoad ? (
+                      <a
+                        href={item.href}
+                        aria-current={active ? 'page' : undefined}
+                        className={cn(base, active ? activeCls : idleCls)}
+                      >
+                        {item.icon}
+                        {item.label}
+                      </a>
                     ) : (
                       <Link
                         href={item.href}
                         onClick={() => onNavigate?.()}
                         aria-current={active ? 'page' : undefined}
-                        className={cn(
-                          base,
-                          active
-                            ? 'bg-white/[0.07] text-foreground'
-                            : 'text-muted-foreground hover:bg-white/[0.04] hover:text-foreground',
-                        )}
+                        className={cn(base, active ? activeCls : idleCls)}
                       >
                         {item.icon}
                         {item.label}

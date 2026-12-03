@@ -134,6 +134,22 @@ export function walletRoutes(app: FastifyInstance, deps: WalletDeps): void {
     };
   });
 
+  /**
+   * Which of these addresses have ever received coins (confirmed or pending). Wallets use it
+   * for BIP-44 gap scanning: find the next unused address without asking per address.
+   */
+  app.post('/wallet/used-addresses', opts, async (req) => {
+    requireChain();
+    const addresses = parseAddresses(req.body);
+    const rows = await db.chainTxOut.findMany({
+      where: { address: { in: addresses } },
+      distinct: ['address'],
+      select: { address: true },
+    });
+    const used = new Set(rows.map((r) => r.address));
+    return { used: addresses.filter((a) => used.has(a)) };
+  });
+
   app.post('/wallet/history', opts, async (req) => {
     requireChain();
     const addresses = parseAddresses(req.body);

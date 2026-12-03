@@ -6,8 +6,8 @@ import type { NextConfig } from 'next';
 const rootEnv = path.resolve(import.meta.dirname, '../../.env');
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
-// Baseline headers for every page. A strict CSP (script-src 'self', no inline) lands with
-// the wallet pages (docs/WALLET.md); it needs nonce support across the app first.
+// Baseline headers for every page. The wallet route also gets a strict nonce-based CSP,
+// set per request in src/proxy.ts (docs/WALLET.md).
 const securityHeaders = [
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
@@ -19,7 +19,7 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  transpilePackages: ['@nacre/shared'],
+  transpilePackages: ['@nacre/shared', '@nacre/wallet-core'],
   headers() {
     return Promise.resolve([{ source: '/:path*', headers: securityHeaders }]);
   },
