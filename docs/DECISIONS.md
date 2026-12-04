@@ -878,6 +878,20 @@ Format: date — decision — why — source (if any).
 - **Open**: the iOS bundle identifier and Android package name (needed for store builds)
   are not set; they depend on the domain Nacre will publish under.
 
+## Conversions (M15) — blocked
+
+- **2026-12-04 — No official Pearl bridge exists.** Searched the official repository
+  [pearl-research-labs/pearl](https://github.com/pearl-research-labs/pearl/tree/81327bd264529c8482991980bb15ed74808f067e)
+  at commit `81327bd264529c8482991980bb15ed74808f067e` (2026-12-03) for "bridge", "wrapped",
+  "WPRL", "ERC-20", "Ethereum", "USDT" and "exchange". There is no bridge, wrapped token,
+  Ethereum contract or exchange integration; every "bridge" match is the desktop wallet's
+  Electron IPC (`apps/apps/pearl-desktop-wallet/src/types/app-bridge`). WALLET.md already
+  treats WPRL on Ethereum as **not native Pearl** (mistake-proofing rule 2). So M15 has no
+  official bridge to integrate, and none may be assumed (CLAUDE.md rule 1).
+- **Blocked on founder decisions:** which licensed third-party provider performs the
+  conversion (and whether it supports PRL at all), the outcome of the legal review and the
+  countries it covers, the conversion pairs, and Nacre's fee. Nothing is built until then.
+
 ## GPU marketplace (proposal, not approved)
 
 - **2026-12-03 — Founder answers** to the proposal's questions: 5 % commission on the rental
@@ -899,6 +913,8 @@ Format: date — decision — why — source (if any).
   older `pearl-llama-3-3-70b-instruct-turbo` URL now redirects to the generic (dedicated-only)
   Llama 3.3 70B page. → **Not seeded.** Founder: ask Together how to access the Pearl
   endpoint (dedicated endpoint? model string?) and on what terms.
+- **PRODUCT/WALLET VERIFY (official PRL ↔ WPRL bridge) — resolved 2026-12-04: none exists**
+  in the official Pearl source; see "Conversions (M15)" above.
 - **ARCH VERIFY 1, 2, 4 and WALLET VERIFY 1–6 — resolved 2026-12-02** from the official
   Pearl source; see "Verified Pearl facts" below.
 - ARCH VERIFY 3b (resale terms): founder decision; all providers default to resale off.

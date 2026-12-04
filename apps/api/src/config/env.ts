@@ -16,6 +16,13 @@ export const envSchema = z.object({
   /** e.g. https://<project-ref>.supabase.co — access tokens are verified against its JWKS. */
   SUPABASE_URL: z.url({ protocol: /^https?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+  /**
+   * Redis client timeouts. The defaults suit a Redis next to the API; raise them for a hosted
+   * Redis far away (e.g. Upstash over TLS from another continent), where connecting alone can
+   * take ~2 s and commands sent during connect would otherwise time out at boot.
+   */
+  REDIS_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(5_000),
+  REDIS_COMMAND_TIMEOUT_MS: z.coerce.number().int().positive().default(2_000),
   WEB_ORIGIN: z.url(),
   /**
    * Base64-encoded 32-byte master key for envelope encryption of provider keys.

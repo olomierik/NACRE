@@ -23,6 +23,22 @@ describe('parseEnv', () => {
     expect(() => parseEnv({ ...mock, NODE_ENV: 'production' })).toThrow(/STRIPE_API_BASE/);
   });
 
+  it('defaults the Redis timeouts and accepts longer ones for a distant Redis', () => {
+    const env = parseEnv(valid);
+    expect(env.REDIS_CONNECT_TIMEOUT_MS).toBe(5_000);
+    expect(env.REDIS_COMMAND_TIMEOUT_MS).toBe(2_000);
+    const far = parseEnv({
+      ...valid,
+      REDIS_CONNECT_TIMEOUT_MS: '15000',
+      REDIS_COMMAND_TIMEOUT_MS: '8000',
+    });
+    expect(far.REDIS_CONNECT_TIMEOUT_MS).toBe(15_000);
+    expect(far.REDIS_COMMAND_TIMEOUT_MS).toBe(8_000);
+    expect(() => parseEnv({ ...valid, REDIS_COMMAND_TIMEOUT_MS: '0' })).toThrow(
+      /REDIS_COMMAND_TIMEOUT_MS/,
+    );
+  });
+
   it('coerces the port', () => {
     expect(parseEnv({ ...valid, API_PORT: '8080' }).API_PORT).toBe(8080);
   });

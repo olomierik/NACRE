@@ -21,7 +21,10 @@ async function main(): Promise<void> {
   const env = parseEnv();
   const db = createDb(env.DATABASE_URL);
   const chainRpc = pearlRpcFromEnv(env);
-  const redis = createRedis(env.REDIS_URL);
+  const redis = createRedis(env.REDIS_URL, undefined, {
+    connectTimeoutMs: env.REDIS_CONNECT_TIMEOUT_MS,
+    commandTimeoutMs: env.REDIS_COMMAND_TIMEOUT_MS,
+  });
   const app = await buildApp({
     env,
     db,
