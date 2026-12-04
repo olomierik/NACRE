@@ -154,6 +154,12 @@ export const envSchema = z.object({
         .map((a) => a.trim())
         .filter(Boolean),
     ),
+  /**
+   * Product emails (payout address changes, rejected BYOK keys) through Resend. Optional:
+   * without a key they are only logged. EMAIL_FROM's domain must be verified in Resend.
+   */
+  RESEND_API_KEY: z.string().startsWith('re_').optional(),
+  EMAIL_FROM: z.string().min(3).default('Erica CFO Labs <no-reply@ericacfo.com>'),
   /** Optional error reporting and tracing (read by src/observability/instrument.ts). */
   SENTRY_DSN: z.url().optional(),
   SENTRY_ENVIRONMENT: z.string().optional(),

@@ -11,7 +11,8 @@ import { holds as makeHolds } from './billing/holds.js';
 import { createStripePayments, type Payments } from './billing/payments.js';
 import { billingRoutes } from './modules/billing/routes.js';
 import { encodeMasterKey } from './lib/crypto/master-key.js';
-import { logNotifier, type Notifier } from './lib/notify.js';
+import { createResendSender } from './lib/email.js';
+import { emailNotifier, logNotifier, type Notifier } from './lib/notify.js';
 import type { RedisClient } from './lib/redis.js';
 import { byokRoutes } from './modules/byok/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
@@ -109,6 +110,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.decorateRequest('apiKey', null);
 
   const guards = createAuthGuards(deps.verifier, deps.mfa);
+  const notifier =
+    deps.notifier ??
+    (env.RESEND_API_KEY
+      ? emailNotifier(
+          createResendSender({ apiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM }),
+          app.log,
+          env.WEB_ORIGIN,
+        )
+      : logNotifier(app.log));
   healthRoutes(app, { db: deps.db, redis: deps.redis });
   meRoutes(app, { db: deps.db, guards, mfa: deps.mfa });
   keysRoutes(app, { db: deps.db, redis: deps.redis, guards });
@@ -137,6 +147,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const allowPrivate = env.MINER_ALLOW_PRIVATE_URLS === 'true';
   minerRoutes(app, {
     db: deps.db,
+    notifier,
+    holdHours: env.PAYOUT_ADDRESS_HOLD_HOURS,
     redis: deps.redis,
     guards,
     masterKey,
@@ -196,7 +208,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     catalog,
     stats: statsStore(deps.redis),
     masterKey,
-    notifier: deps.notifier ?? logNotifier(app.log),
+    notifier,
     holds,
     guards,
     agents,

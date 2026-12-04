@@ -207,8 +207,8 @@ The server only ever sees public addresses and signed transactions.
 - Encrypt provider API keys and TOTP secrets at rest (AES-256-GCM, key from env/KMS).
 - Strict CSP on web app, especially wallet pages (no third-party scripts there).
 - Audit log for admin actions, key creation/revocation, payout address changes
-  (payout address change → 48h payout hold + email confirmation; the email part is
-  deferred until there is an email provider, see DECISIONS M12).
+  (payout address change → 48h payout hold + an email to the owner through Resend,
+  see DECISIONS "Product emails (M17)").
 - Observability: pino logs (redact auth headers, never log prompts by default),
   OpenTelemetry traces, Sentry (with wallet pages scrubbing everything).
 - Prompt/response data: not stored by default; opt-in logging per account.

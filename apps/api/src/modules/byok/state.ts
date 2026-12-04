@@ -150,6 +150,7 @@ export async function markCredentialInvalid(
     await deps.notifier.providerKeyInvalid({
       email: account.owner.email,
       accountId: state.accountId,
+      credentialId: own.id,
       providerName,
       last4: own.last4,
     });

@@ -20,6 +20,7 @@ import {
   resetDb,
   signToken,
   TEST_MASTER_KEY_B64,
+  type Notification,
 } from './helpers.js';
 import { startFakeVllm } from './fake-vllm.js';
 import { createApiKey, seedTestCatalog } from './inference-fixtures.js';
@@ -34,6 +35,7 @@ let db: Db;
 let redis: RedisClient;
 let catalog: CatalogCache;
 let logs: string[];
+let notifications: Notification[];
 let upstream: MockUpstream;
 let vllm: Awaited<ReturnType<typeof startFakeVllm>>;
 let userId: string;
@@ -46,7 +48,7 @@ let service: MinerServiceDeps;
 beforeAll(async () => {
   upstream = await startMockUpstream();
   vllm = await startFakeVllm(SERVED);
-  ({ app, db, redis, catalog, logs } = await buildTestApp({
+  ({ app, db, redis, catalog, logs, notifications } = await buildTestApp({
     captureLogs: true,
     envOverrides: { LOG_LEVEL: 'trace', MINER_ALLOW_PRIVATE_URLS: 'true' },
   }));
@@ -163,6 +165,19 @@ describe('miner registration', () => {
       'miner.registered',
       'miner.payout_address_changed',
     ]);
+
+    // The owner is emailed about the change, with when payouts to it resume.
+    const sent = notifications.filter((n) => n.kind === 'payout_address_changed');
+    expect(sent).toHaveLength(1);
+    const n = sent[0];
+    if (n?.kind !== 'payout_address_changed') throw new Error('no notification');
+    expect(n).toMatchObject({ from: null, to: PAYOUT, displayName: 'Ada' });
+    expect(n.email).toMatch(/@/);
+    expect((n.holdUntil?.getTime() ?? 0) - n.changedAt.getTime()).toBe(48 * 3_600_000);
+
+    // Setting the same address again is not a change: no audit row, no email.
+    await quiet('PATCH', '/api/miner', jwt, { payoutAddress: PAYOUT });
+    expect(notifications.filter((x) => x.kind === 'payout_address_changed')).toHaveLength(1);
   });
 });
 

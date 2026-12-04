@@ -53,7 +53,7 @@ describe('wallet API client', () => {
     ).rejects.toMatchObject({
       status: 502,
       code: null,
-      message: 'The Nacre server answered with an error (502).',
+      message: 'The Erica CFO Labs server answered with an error (502).',
     });
   });
 
@@ -63,7 +63,7 @@ describe('wallet API client', () => {
       createWalletFetch({ baseUrl: 'https://x', fetch: down.fn })('/wallet/tip'),
     ).rejects.toMatchObject({
       status: 0,
-      message: 'Could not reach the Nacre server. Check your connection.',
+      message: 'Could not reach the Erica CFO Labs server. Check your connection.',
     });
     const slow = vi.fn(
       (_url: string, init: RequestInit) =>
@@ -79,7 +79,7 @@ describe('wallet API client', () => {
       timeoutMs: 20,
     });
     await expect(wf('/wallet/tip')).rejects.toMatchObject({
-      message: 'The Nacre server took too long to answer.',
+      message: 'The Erica CFO Labs server took too long to answer.',
     });
   });
 });

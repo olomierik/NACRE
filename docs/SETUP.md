@@ -109,6 +109,10 @@ Optional: `TOPUP_MIN_CENTS` (default 500) and `TOPUP_MAX_CENTS` (default 100000)
   first). Admins must turn on 2FA; the console refuses sessions that haven't passed it.
 - **Error reporting:** set `SENTRY_DSN` (and optionally `SENTRY_ENVIRONMENT`). Request data,
   user identity, breadcrumbs, keys, tokens and prompts are never sent.
+- **Product emails:** set `RESEND_API_KEY` (Resend → API Keys, "Sending access" for the
+  ericacfo.com domain) on the API. It emails miners when their payout address changes and
+  developers when a provider rejects their saved key. `EMAIL_FROM` defaults to
+  `Erica CFO Labs <no-reply@ericacfo.com>`. Without the key these emails are only logged.
 - **Tracing:** set `OTEL_EXPORTER_OTLP_ENDPOINT` (any OTLP collector; standard `OTEL_*`
   variables apply). Start the API with `pnpm --filter @nacre/api start`, which loads the
   instrumentation first.

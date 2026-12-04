@@ -6,6 +6,7 @@ import { authOf, type AuthGuards } from '../../auth/plugin.js';
 import { audit } from '../../lib/audit.js';
 import { encryptSecret, last4, platformKeyContext } from '../../lib/crypto/envelope.js';
 import type { Db } from '../../lib/db.js';
+import type { Notifier } from '../../lib/notify.js';
 import { AppError } from '../../lib/errors.js';
 import type { RedisClient } from '../../lib/redis.js';
 import type { AgentHub } from '../agents/hub.js';
@@ -25,6 +26,10 @@ export interface MinerRouteDeps {
   agents?: AgentHub | null;
   /** API_PUBLIC_URL, for the agent install command. */
   publicUrl?: string | undefined;
+  /** Emails the owner when the payout address changes (ARCHITECTURE security). */
+  notifier?: Notifier;
+  /** PAYOUT_ADDRESS_HOLD_HOURS, quoted in that email. */
+  holdHours?: number;
 }
 
 const MAX_ENDPOINTS_PER_MINER = 20;
@@ -259,23 +264,40 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
     const body = updateMinerBody.parse(req.body);
     const miner = await activeMinerOf(req);
     const address = validPayout(body.payoutAddress);
+    const changed = address !== undefined && address !== miner.payoutAddress;
+    const changedAt = new Date();
     const updated = await db.miner.update({
       where: { id: miner.id },
       data: {
         ...(body.displayName ? { displayName: body.displayName } : {}),
-        ...(address !== undefined && address !== miner.payoutAddress
+        ...(changed
           ? // A new address starts the payout hold (PAYOUT_ADDRESS_HOLD_HOURS).
-            { payoutAddress: address, payoutAddressChangedAt: address ? new Date() : null }
+            { payoutAddress: address, payoutAddressChangedAt: address ? changedAt : null }
           : {}),
       },
     });
-    if (address !== undefined && address !== miner.payoutAddress) {
-      // Payout address changes are always audited.
+    if (changed) {
+      // Payout address changes are always audited, and the owner is told by email so a
+      // change they didn't make is noticed within the hold.
       await audit(db, req, {
         action: 'miner.payout_address_changed',
         target: miner.id,
         meta: { from: miner.payoutAddress, to: address },
       });
+      const holdHours = deps.holdHours ?? 48;
+      void deps.notifier
+        ?.payoutAddressChanged({
+          email: authOf(req).email,
+          minerId: miner.id,
+          displayName: updated.displayName,
+          from: miner.payoutAddress,
+          to: address,
+          changedAt,
+          holdUntil: address ? new Date(changedAt.getTime() + holdHours * 3_600_000) : null,
+        })
+        .catch((e: unknown) => {
+          req.log.error({ err: e instanceof Error ? e.message : 'unknown' }, 'notify failed');
+        });
     }
     return {
       miner: {

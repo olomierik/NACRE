@@ -704,9 +704,8 @@ Format: date — decision — why — source (if any).
   Steps the system takes write rows with no actor. The admin batch page shows the trail.
 - **Address changes.** Changing a payout address sets `payout_address_changed_at`, and the
   48 h hold starts. The miner console shows when payouts resume. ARCHITECTURE also asks for
-  an **email confirmation** of address changes. That is deferred: there is no email
-  provider yet (Supabase sends only auth mail). Until then the hold and the audit log are
-  the protection.
+  an **email confirmation** of address changes. Deferred here (no email provider yet);
+  built in M17, see "Product emails (M17)".
 - **Suspended miners** keep their unpaid balance on the ledger but get no payouts until
   reinstated (the open question from M11).
 - **Miner console:** unpaid earnings, next batch day, minimum, any hold, and payout history
@@ -908,6 +907,28 @@ Format: date — decision — why — source (if any).
   and scrypt speed on Hermes need a check on real iOS and Android devices (see SETUP §11).
 - **Open**: the iOS bundle identifier and Android package name (needed for store builds)
   are not set; they depend on the domain Nacre will publish under.
+
+## Product emails (M17)
+
+- **2026-12-04 — Resend for product emails.** The API sends its own emails through Resend's
+  HTTP API (`POST https://api.resend.com/emails`, Bearer key, required `User-Agent`,
+  `Idempotency-Key` honoured for 24 h; sources:
+  [send email](https://resend.com/docs/api-reference/emails/send-email),
+  [idempotency](https://resend.com/docs/dashboard/emails/idempotency-keys),
+  [errors](https://resend.com/docs/api-reference/errors)). Same provider and sender domain
+  as Supabase's auth mail (no-reply@ericacfo.com). `RESEND_API_KEY` is optional: without it
+  emails are only logged, as before. Timeout 10 s, 3 attempts with backoff on 429
+  `rate_limit_exceeded`, 5xx and network errors, always with the same idempotency key so a
+  retry cannot send twice. Quota and validation errors are not retried. The key never
+  appears in logs or errors.
+- **Payout address change email.** Every change (set, replace or remove) emails the
+  miner's sign-in address with the old and new address, the change time and when payouts
+  to the new address resume (`PAYOUT_ADDRESS_HOLD_HOURS`), and what to do if it wasn't them.
+  This is a notification, not a click-to-confirm link: the 48 h hold is what stops a
+  hijacked session from redirecting a payout, and the email makes sure the owner learns of
+  the change inside that window. Sending never blocks or fails the request.
+- **Rejected BYOK key email** (ARCHITECTURE "email the user") now goes out the same way;
+  it shows only the key's last 4 characters.
 
 ## Conversions (M15) — blocked
 

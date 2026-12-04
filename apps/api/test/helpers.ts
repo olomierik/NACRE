@@ -63,12 +63,12 @@ export async function signToken(opts: TokenOpts = {}): Promise<string> {
     .sign(privateKey);
 }
 
-export interface Notification {
-  email: string;
-  accountId: string;
-  providerName: string;
-  last4: string;
-}
+import type { Notifier } from '../src/lib/notify.js';
+
+/** Every notification the app tried to send, tagged with its kind. */
+export type Notification =
+  | ({ kind: 'provider_key_invalid' } & Parameters<Notifier['providerKeyInvalid']>[0])
+  | ({ kind: 'payout_address_changed' } & Parameters<Notifier['payoutAddressChanged']>[0]);
 
 export interface TestApp {
   notifications: Notification[];
@@ -99,7 +99,11 @@ export async function buildTestApp(
   const deps: AppDeps = {
     notifier: {
       providerKeyInvalid: (n) => {
-        notifications.push(n);
+        notifications.push({ kind: 'provider_key_invalid', ...n });
+        return Promise.resolve();
+      },
+      payoutAddressChanged: (n) => {
+        notifications.push({ kind: 'payout_address_changed', ...n });
         return Promise.resolve();
       },
     },
