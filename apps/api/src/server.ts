@@ -19,7 +19,11 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 async function main(): Promise<void> {
   const env = parseEnv();
-  const db = createDb(env.DATABASE_URL);
+  const db = createDb(env.DATABASE_URL, {
+    connectTimeoutMs: env.DB_CONNECT_TIMEOUT_MS,
+    txMaxWaitMs: env.DB_TX_MAX_WAIT_MS,
+    txTimeoutMs: env.DB_TX_TIMEOUT_MS,
+  });
   const chainRpc = pearlRpcFromEnv(env);
   const redis = createRedis(env.REDIS_URL, undefined, {
     connectTimeoutMs: env.REDIS_CONNECT_TIMEOUT_MS,

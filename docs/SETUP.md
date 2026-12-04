@@ -33,11 +33,34 @@ Sources for every step are the Supabase docs in
 ## 3. Database user for Prisma
 Follow guides/database/prisma.mdx: create a dedicated `prisma` user (with `bypassrls`)
 and grant it the `public` schema. Then let it read MFA status, which the API needs to
-block password-only sessions for users with 2FA enabled:
+block password-only sessions for users with 2FA enabled.
+
+The `auth` schema belongs to `supabase_admin`, and `postgres` holds `USAGE` on it without
+grant option, so `grant usage on schema auth to prisma` silently does nothing and the API
+fails with "permission denied for schema auth". Instead, run this once in the SQL Editor
+(as `postgres`): a function owned by `postgres` (which has `bypassrls`) reads the table,
+and `prisma` may only call it. `nacre_private` is not in the Data API's exposed schemas.
 
 ```sql
-grant usage on schema auth to prisma;
-grant select on auth.mfa_factors to prisma;
+create schema if not exists nacre_private;
+revoke all on schema nacre_private from public;
+
+create or replace function nacre_private.has_verified_mfa(uid uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from auth.mfa_factors
+    where user_id = uid and status = 'verified'
+  );
+$$;
+
+revoke all on function nacre_private.has_verified_mfa(uuid) from public, anon, authenticated;
+grant usage on schema nacre_private to prisma;
+grant execute on function nacre_private.has_verified_mfa(uuid) to prisma;
 ```
 
 ## 4. Environment variables
@@ -211,8 +234,9 @@ regtest, background the app for over a minute (it should lock), and how long unl
 takes (scrypt N=2^17 runs in JavaScript).
 
 ## Local development without a Supabase project
-Plain Postgres works for the API and tests. The API's 2FA check reads
-`auth.mfa_factors`, so create a stand-in once in your local database:
+Plain Postgres works for the API and tests. The API's 2FA check calls
+`nacre_private.has_verified_mfa`, which reads `auth.mfa_factors`, so create stand-ins once
+in your local database (the tests do this themselves, in `apps/api/test/global-setup.ts`):
 
 ```sql
 create schema if not exists auth;
@@ -221,6 +245,12 @@ create table if not exists auth.mfa_factors (
   user_id uuid not null,
   status text not null
 );
+create schema if not exists nacre_private;
+create or replace function nacre_private.has_verified_mfa(uid uuid)
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select exists (select 1 from auth.mfa_factors where user_id = uid and status = 'verified');
+$$;
 ```
 
 To sign in locally you still need a Supabase project (or the Supabase CLI's local stack,

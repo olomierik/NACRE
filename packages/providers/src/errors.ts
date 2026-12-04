@@ -59,6 +59,20 @@ export function fromHttpStatus(status: number, body: unknown): CanonicalError {
       retryable: true,
     });
   }
+  if (status === 402) {
+    // The provider account behind the key (ours, or the customer's own BYOK key) can't pay
+    // for this request. Not the caller's request at fault, and another provider may serve
+    // it. Upstream wording can include the account's balance, so it is not echoed.
+    // OpenRouter checks credit against max_tokens before running, hence the hint.
+    return err({
+      status: 502,
+      type: 'upstream_error',
+      message:
+        'The upstream provider account does not have enough credit for this request. A lower max_tokens may fit.',
+      code: 'upstream_insufficient_credit',
+      retryable: true,
+    });
+  }
   if (status === 404) {
     return err({
       status: 502,

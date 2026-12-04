@@ -39,6 +39,17 @@ describe('parseEnv', () => {
     );
   });
 
+  it("defaults the database timeouts to Prisma's and accepts longer ones", () => {
+    const env = parseEnv(valid);
+    expect(env.DB_CONNECT_TIMEOUT_MS).toBe(5_000);
+    expect(env.DB_TX_MAX_WAIT_MS).toBe(2_000);
+    expect(env.DB_TX_TIMEOUT_MS).toBe(5_000);
+    const far = parseEnv({ ...valid, DB_TX_MAX_WAIT_MS: '10000', DB_TX_TIMEOUT_MS: '20000' });
+    expect(far.DB_TX_MAX_WAIT_MS).toBe(10_000);
+    expect(far.DB_TX_TIMEOUT_MS).toBe(20_000);
+    expect(() => parseEnv({ ...valid, DB_TX_MAX_WAIT_MS: '-1' })).toThrow(/DB_TX_MAX_WAIT_MS/);
+  });
+
   it('treats blank values as unset, as .env.example ships them', () => {
     const env = parseEnv({
       ...valid,

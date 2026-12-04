@@ -13,6 +13,15 @@ export const envSchema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   /** Migrations only (direct/session connection, port 5432). Falls back to DATABASE_URL. */
   DIRECT_URL: z.url({ protocol: /^postgres(ql)?$/ }).optional(),
+  /**
+   * Database timeouts. The defaults (Prisma's own for transactions) suit an API in the same
+   * region as its database; raise them when the database is far away, e.g. local development
+   * against a hosted Supabase project on another continent, where opening a connection and
+   * starting a transaction can take over 2 s.
+   */
+  DB_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(5_000),
+  DB_TX_MAX_WAIT_MS: z.coerce.number().int().positive().default(2_000),
+  DB_TX_TIMEOUT_MS: z.coerce.number().int().positive().default(5_000),
   /** e.g. https://<project-ref>.supabase.co — access tokens are verified against its JWKS. */
   SUPABASE_URL: z.url({ protocol: /^https?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),

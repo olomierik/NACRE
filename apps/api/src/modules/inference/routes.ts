@@ -523,9 +523,13 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
             rejectedByokProvider = info.name;
             await markCredentialInvalid(deps, req, state, info.id, info.name);
           }
-          // A bad or rate-limited customer key says nothing about the provider's health.
+          // A bad, rate-limited or out-of-credit customer key says nothing about the
+          // provider's health.
           const customerKeyIssue =
-            byok && (ce.code === 'upstream_auth_failed' || ce.code === 'upstream_rate_limited');
+            byok &&
+            (ce.code === 'upstream_auth_failed' ||
+              ce.code === 'upstream_rate_limited' ||
+              ce.code === 'upstream_insufficient_credit');
           const providerFault = ce.retryable && ce.code !== 'client_closed' && !customerKeyIssue;
           if (providerFault) {
             await deps.stats.record(

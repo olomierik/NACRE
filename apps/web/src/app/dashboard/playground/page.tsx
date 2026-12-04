@@ -21,6 +21,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { publicEnv } from '@/env';
 import { ApiError, apiStream } from '@/lib/api';
+import { emptyReplyNote, finishLabel } from '@/lib/playground';
 import { queryKeys, useCatalog } from '@/lib/queries';
 import { requestSnippets, type ChatRequestSpec } from '@/lib/request-code';
 import { readChunk, takeSseEvents } from '@/lib/sse';
@@ -29,6 +30,8 @@ import { cn } from '@/lib/utils';
 interface Message {
   role: 'user' | 'assistant';
   content: string;
+  /** Shown instead of an empty reply (e.g. the token budget ran out); never sent upstream. */
+  note?: string;
 }
 
 interface RunInfo {
@@ -96,7 +99,8 @@ export default function PlaygroundPage() {
       model,
       messages: [
         ...(system.trim() ? [{ role: 'system' as const, content: system.trim() }] : []),
-        ...history,
+        // Empty replies are display-only; notes never go upstream.
+        ...history.filter((m) => m.content).map(({ role, content }) => ({ role, content })),
       ],
       ...(temperature !== 1 ? { temperature } : {}),
       ...(parsedMax !== undefined ? { maxTokens: parsedMax } : {}),
@@ -165,6 +169,10 @@ export default function PlaygroundPage() {
             setMessages((m) => [...m.slice(0, -1), { role: 'assistant', content: current }]);
           }
         }
+      }
+      if (!reply) {
+        const note = emptyReplyNote(run.finishReason, run.completionTokens);
+        setMessages((m) => [...m.slice(0, -1), { role: 'assistant', content: '', note }]);
       }
     } catch (e) {
       if (controller.signal.aborted) {
@@ -337,12 +345,15 @@ export default function PlaygroundPage() {
                   )}
                 >
                   <span className="sr-only">{m.role === 'user' ? 'You: ' : 'Model: '}</span>
-                  {m.content ||
+                  {/* Reasoning models often start their text with blank lines. */}
+                  {m.content.trimStart() ||
                     (running && i === messages.length - 1 ? (
                       <Loader2Icon
                         className="size-4 animate-spin text-muted-foreground"
                         aria-label="Waiting for the model"
                       />
+                    ) : m.note ? (
+                      <span className="text-muted-foreground italic">{m.note}</span>
                     ) : (
                       ''
                     ))}
@@ -376,7 +387,7 @@ export default function PlaygroundPage() {
                     ? `${String(info.promptTokens)} in · ${String(info.completionTokens ?? 0)} out`
                     : null,
                   `${String(info.ms)} ms`,
-                  info.finishReason === 'stopped' ? 'stopped' : null,
+                  finishLabel(info.finishReason),
                   info.requestId,
                 ]
                   .filter(Boolean)

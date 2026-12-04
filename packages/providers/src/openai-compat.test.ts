@@ -175,6 +175,27 @@ describe('openai_compat — non-streaming', () => {
     expect(JSON.stringify(e)).not.toContain('sk-proj');
   });
 
+  it('maps 402 to retryable upstream_insufficient_credit without echoing the balance', async () => {
+    // Shape of an OpenRouter 402 (https://openrouter.ai/docs/api_reference/errors-and-debugging).
+    const body = {
+      error: {
+        code: 402,
+        message:
+          'This request requires more credits, or fewer max_tokens. You requested up to 131072 tokens, but can only afford 1234.',
+      },
+    };
+    const e = await failure(
+      adapter.chat(req, ctx(fakeFetch(() => json(JSON.stringify(body), 402)))),
+    );
+    expect(e).toMatchObject({
+      status: 502,
+      code: 'upstream_insufficient_credit',
+      retryable: true,
+    });
+    expect(e.message).toContain('max_tokens');
+    expect(e.message).not.toContain('1234');
+  });
+
   it.each([
     [429, 429, 'upstream_rate_limited', true],
     [404, 502, 'upstream_model_unavailable', true],

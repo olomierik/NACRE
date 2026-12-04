@@ -47,6 +47,20 @@ Format: date — decision — why — source (if any).
   protected routes if the user has a verified factor in `auth.mfa_factors` → 403
   `mfa_required`. Mirrors Supabase's documented restrictive-RLS pattern
   (guides/auth/auth-mfa.mdx). Fails closed if the lookup errors.
+- **2026-12-04 — Upstream HTTP 402 → `upstream_insufficient_credit` (502, retryable).** The
+  provider account behind the key can't pay (OpenRouter checks credit against `max_tokens`
+  before running: https://openrouter.ai/docs/api_reference/errors-and-debugging). The
+  gateway tries the next provider; with a customer's BYOK key it is not counted against the
+  provider's health. The upstream message isn't echoed because it can include the balance.
+- **2026-12-04 — The 2FA lookup goes through `nacre_private.has_verified_mfa(uuid)`.**
+  Verified on our project's catalog: the `auth` schema is owned by `supabase_admin`, and
+  `postgres` has `USAGE` on it without grant option, so it cannot let `prisma` into the
+  schema (the old `grant usage on schema auth to prisma` was a silent no-op and every
+  sign-in failed with 42501 "permission denied for schema auth"). `postgres` does hold
+  `SELECT` on `auth.mfa_factors` and has `bypassrls`, so a `SECURITY DEFINER` function it
+  owns (empty `search_path`, EXECUTE only for `prisma`, in a schema the Data API doesn't
+  expose) sees every factor. Created by hand in the SQL Editor (docs/SETUP.md §3), not by a
+  Prisma migration, because migrations run as `prisma`.
 - **2026-12-02 — No CSRF tokens.** The dashboard calls the API with
   `Authorization: Bearer <access token>`, never cookies, so cross-site requests can't
   carry credentials. CORS allows only `WEB_ORIGIN`.

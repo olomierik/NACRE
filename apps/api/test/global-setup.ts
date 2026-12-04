@@ -6,8 +6,9 @@ export const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ?? 'postgresql://nacre:nacre@localhost:5432/nacre_test';
 
 /**
- * Minimal stand-in for Supabase's auth.mfa_factors (only the columns we read). On a real
- * Supabase database this table is owned by Supabase Auth.
+ * Minimal stand-in for Supabase's auth.mfa_factors (only the columns we read) and the
+ * nacre_private.has_verified_mfa function the API calls (docs/SETUP.md §3). On a real
+ * Supabase database the table is owned by Supabase Auth and the function by `postgres`.
  */
 const AUTH_STUB_SQL = `
   CREATE SCHEMA IF NOT EXISTS auth;
@@ -15,7 +16,15 @@ const AUTH_STUB_SQL = `
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id uuid NOT NULL,
     status text NOT NULL
-  );`;
+  );
+  CREATE SCHEMA IF NOT EXISTS nacre_private;
+  CREATE OR REPLACE FUNCTION nacre_private.has_verified_mfa(uid uuid)
+  RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+  AS $$
+    SELECT EXISTS (
+      SELECT 1 FROM auth.mfa_factors WHERE user_id = uid AND status = 'verified'
+    );
+  $$;`;
 
 /**
  * Tests truncate tables between cases, so refuse to run against anything that is not
