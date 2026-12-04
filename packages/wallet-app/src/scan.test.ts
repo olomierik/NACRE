@@ -1,7 +1,7 @@
 import { WalletAccount } from '@nacre/wallet-core';
 import { describe, expect, it } from 'vitest';
-import type { ChainTx, ChainUtxo, WalletFetch } from './chain';
-import { GAP_LIMIT, scanWallet } from './scan';
+import type { ChainTx, ChainUtxo, WalletFetch } from './chain.js';
+import { GAP_LIMIT, scanWallet } from './scan.js';
 
 const account = WalletAccount.fromMnemonic(
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about',

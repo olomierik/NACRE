@@ -3,10 +3,17 @@
 import type { PearlNetwork } from '@nacre/wallet-core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
-import { walletFetch, type ChainTip, type FeeEstimate } from '@/lib/wallet/chain';
-import { scanWallet } from '@/lib/wallet/scan';
-import { walletSession, type WalletStatus } from '@/lib/wallet/session';
-import { defaultMeta, walletStorage, type WalletMeta } from '@/lib/wallet/storage';
+import {
+  defaultMeta,
+  scanWallet,
+  type ChainTip,
+  type FeeEstimate,
+  type WalletMeta,
+  type WalletStatus,
+} from '@nacre/wallet-app';
+import { walletFetch } from '@/lib/wallet/chain';
+import { walletSession } from '@/lib/wallet/session';
+import { walletStorage } from '@/lib/wallet/storage';
 
 const LOADING: WalletStatus = { state: 'loading' };
 const subscribe = (listener: () => void) => walletSession.subscribe(listener);

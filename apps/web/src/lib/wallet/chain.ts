@@ -1,48 +1,11 @@
 import { publicEnv } from '@/env';
 import { toApiError } from '@/lib/api';
+import type { WalletFetch } from '@nacre/wallet-app';
 
 /**
  * Client for the public /wallet API. Requests carry NO Authorization header: the wallet
  * is non-custodial and the server has no reason to tie wallet addresses to a Nacre login.
  */
-export interface ChainUtxo {
-  txid: string;
-  vout: number;
-  address: string;
-  valueGrains: string;
-  scriptHex: string;
-  height: number | null;
-  confirmations: number;
-  coinbase: boolean;
-  spendable: boolean;
-}
-
-export interface ChainTx {
-  txid: string;
-  height: number | null;
-  time: string | null;
-  confirmations: number;
-  receivedGrains: string;
-  sentGrains: string;
-  netGrains: string;
-}
-
-export interface FeeEstimate {
-  unit: 'grains/vB';
-  fast: string;
-  normal: string;
-  slow: string;
-  minRelay: string;
-}
-
-export interface ChainTip {
-  network: string;
-  height: number | null;
-  synced: boolean;
-}
-
-export type WalletFetch = <T>(path: string, body?: unknown) => Promise<T>;
-
 export const walletFetch: WalletFetch = async <T>(path: string, body?: unknown): Promise<T> => {
   const res = await fetch(`${publicEnv.NEXT_PUBLIC_API_URL}${path}`, {
     method: body === undefined ? 'GET' : 'POST',

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { walletSession } from '@/lib/wallet/session';
-import type { WalletMeta } from '@/lib/wallet/storage';
+import type { WalletMeta } from '@nacre/wallet-app';
 import { useSaveWalletMeta } from './hooks';
 import { RemoveWalletDialog } from './remove-wallet';
 

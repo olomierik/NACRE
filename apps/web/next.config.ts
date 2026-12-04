@@ -19,7 +19,7 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  transpilePackages: ['@nacre/shared', '@nacre/wallet-core'],
+  transpilePackages: ['@nacre/shared', '@nacre/wallet-app', '@nacre/wallet-core'],
   headers() {
     return Promise.resolve([{ source: '/:path*', headers: securityHeaders }]);
   },

@@ -1,33 +1,9 @@
-import type { PearlNetwork } from '@nacre/wallet-core';
-import type { VaultRecord } from './vault';
+import type { WalletSchema, WalletStorage } from '@nacre/wallet-app';
 
 /**
  * Local wallet storage in IndexedDB (never localStorage, never the server). Holds the
- * encrypted vault and non-secret settings: next address indices and the address book.
+ * encrypted vault and non-secret settings (address book, send limit, recent recipients).
  */
-export interface AddressBookEntry {
-  address: string;
-  label: string;
-}
-
-export interface WalletMeta {
-  network: PearlNetwork;
-  addressBook: AddressBookEntry[];
-  /** Optional personal limit for the large-send check, in grains (as a string). */
-  largeSendLimitGrains: string | null;
-  /** Addresses this wallet has paid, for the address-poisoning check (rule 3). */
-  recentRecipients: string[];
-}
-
-export function defaultMeta(network: PearlNetwork): WalletMeta {
-  return { network, addressBook: [], largeSendLimitGrains: null, recentRecipients: [] };
-}
-
-interface Schema {
-  vault: VaultRecord;
-  meta: WalletMeta;
-}
-
 const DB_NAME = 'nacre-wallet';
 const STORE = 'kv';
 
@@ -67,15 +43,15 @@ async function run<T>(
   }
 }
 
-export const walletStorage = {
-  async get<K extends keyof Schema>(key: K): Promise<Schema[K] | null> {
-    const v = await run<Schema[K] | undefined>(
+export const walletStorage: WalletStorage = {
+  async get<K extends keyof WalletSchema>(key: K): Promise<WalletSchema[K] | null> {
+    const v = await run<WalletSchema[K] | undefined>(
       'readonly',
-      (s) => s.get(key) as IDBRequest<Schema[K] | undefined>,
+      (s) => s.get(key) as IDBRequest<WalletSchema[K] | undefined>,
     );
     return v ?? null;
   },
-  async set<K extends keyof Schema>(key: K, value: Schema[K]): Promise<void> {
+  async set<K extends keyof WalletSchema>(key: K, value: WalletSchema[K]): Promise<void> {
     await run('readwrite', (s) => s.put(value, key));
   },
   /** Removes the wallet from this device. */

@@ -8,8 +8,8 @@ import { CopyButton } from '@/components/copy-button';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { poisoningMatch, validateRecipient } from '@/lib/wallet/guards';
-import type { WalletMeta } from '@/lib/wallet/storage';
+import { poisoningMatch, validateRecipient } from '@nacre/wallet-app';
+import type { WalletMeta } from '@nacre/wallet-app';
 import { AddressText } from './address-text';
 import { useSaveWalletMeta } from './hooks';
 

@@ -8,7 +8,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { walletSession } from '@/lib/wallet/session';
 import { formValue } from './form-value';
-import { WrongPasswordError } from '@/lib/wallet/vault';
+import { WrongPasswordError } from '@nacre/wallet-app';
 import { RemoveWalletDialog } from './remove-wallet';
 
 export function UnlockWallet() {

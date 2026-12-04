@@ -1,4 +1,4 @@
-import { splitForComparison } from '@/lib/wallet/guards';
+import { splitForComparison } from '@nacre/wallet-app';
 import { cn } from '@/lib/utils';
 
 /**

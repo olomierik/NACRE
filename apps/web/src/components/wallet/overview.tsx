@@ -7,8 +7,8 @@ import { CopyButton } from '@/components/copy-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import type { ChainTip } from '@/lib/wallet/chain';
-import type { WalletSnapshot } from '@/lib/wallet/scan';
+import type { ChainTip } from '@nacre/wallet-app';
+import type { WalletSnapshot } from '@nacre/wallet-app';
 
 const HISTORY_PAGE = 25;
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });

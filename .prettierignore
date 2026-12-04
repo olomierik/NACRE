@@ -2,6 +2,8 @@ pnpm-lock.yaml
 dist
 .next
 coverage
+.expo
+.expo-export
 .turbo
 next-env.d.ts
 

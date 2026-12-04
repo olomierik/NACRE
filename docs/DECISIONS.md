@@ -800,6 +800,84 @@ Format: date — decision — why — source (if any).
   address unless `NACRE_REWARD_ADDRESS` is passed. Pearl's gateway needs a Taproot address
   (M10 verified payout addresses are). Nacre earnings stay separate (M11/M12 ledger).
 
+## Mobile wallet (M14)
+
+- **2026-12-04 — Founder decisions.** (1) Shared code goes in a new package,
+  `packages/wallet-app`, used by both the web and the mobile wallet: the vault format, the
+  wallet session (lock, auto-lock, sign), the mistake-proofing guards, the `/wallet` API
+  client, the coin scan and the send helpers. (2) Unlock: **password + biometrics**. The
+  password-encrypted vault is the same format as the web's; Face ID / Touch ID /
+  fingerprint unlocks a key kept behind biometrics, and the password always still works.
+  (3) Scope: **wallet only** (create/import, receive, send, history, address book,
+  settings); no Nacre account login in the app.
+- **One vault implementation for web and mobile.** React Native has no WebCrypto, so the
+  vault now uses `@noble/ciphers` AES-256-GCM (2.4.0) with `@noble/hashes` scrypt, both
+  pinned (rule 3). Records are unchanged (version 1, same AAD), and a test encrypts with
+  the M9 WebCrypto code and opens with the new code, and the other way round, so existing
+  web vaults keep opening. Checked in a browser too: import, wrong password, unlock, the
+  Ethereum-address warning and the own-address note all work, and the stored record holds
+  no phrase. The phrase buffer and derived keys are zeroed after use.
+- **Biometric unlock design** (`apps/mobile/src/lib/biometric.ts`). The 32-byte key that
+  the password derives (`deriveVaultKey`) is stored in expo-secure-store with
+  `requireAuthentication: true` and `WHEN_PASSCODE_SET_THIS_DEVICE_ONLY`; unlocking reads it
+  (system prompt) and opens the vault with it (`openVaultWithKey`). Verified in
+  expo-secure-store **58.0.3** (the version pinned; Expo's main branch already has a newer
+  string-valued `requireAuthentication`, which 58.0.3 does not):
+  - `build/SecureStore.d.ts`: iOS uses Keychain access control `biometryCurrentSet`; Android
+    requires user authentication for the Keystore key; iOS prompts only on read or update,
+    Android on every operation; keys are invalidated when biometrics change, and an
+    invalidated item reads as `null`; a cancelled or failed prompt rejects.
+  - `android/.../SecureStoreModule.kt`: `KeyPermanentlyInvalidatedException` → returns null.
+  - `ios/SecureStoreModule.swift`: storing an authenticated item throws without
+    `NSFaceIDUsageDescription` (set by the config plugin's `faceIDPermission` in
+    `app.json`); `deleteItemAsync` removes all variants of an item;
+    `canUseBiometricAuthentication()` checks that biometrics are enrolled (iOS
+    `canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics)`, Android
+    `assertBiometricsSupport`), so `expo-local-authentication` is not needed.
+  When the key reads as `null` or no longer opens the vault, the app turns biometric
+  unlock off and asks for the password. Biometrics are opt-in (a checkbox, on by default
+  when available, when the wallet is created; or later in Settings with the password).
+  Sending asks for biometrics or the password again before signing, like the web.
+- **Where things live on the phone.** The encrypted vault: secure store,
+  `WHEN_UNLOCKED_THIS_DEVICE_ONLY` (never restored onto another device). Settings
+  (address book, send limit, recent recipients): a JSON file in the app's documents folder
+  (`expo-file-system` 58.0.16), because some iOS versions reject secure-store values over
+  ~2 KB (SecureStore docs) and the address book can grow past that; the vault record is
+  about 400 bytes. Android backups are off (`android.allowBackup: false`).
+- **Locking**: the shared 5-minute idle lock (any touch counts as activity), plus a lock
+  when the app has been in the background for more than 60 seconds; short switches (to
+  copy an address) keep it unlocked. Screenshots and screen recording are blocked while a
+  recovery phrase is shown or typed (`expo-screen-capture`, Android FLAG_SECURE), and on
+  iOS the app is blurred in the app switcher.
+- **Runtime.** `crypto.getRandomValues` comes from `expo-crypto` (the OS secure random
+  source); TextEncoder/TextDecoder come from the engine (Hermes), which Expo's own native
+  runtime relies on (`expo@58.1.1 src/winter/TextDecoderStream.ts`). If any of the three
+  is missing the app stops at startup instead of making weak keys
+  (`src/lib/runtime.ts`).
+- **Versions** are Expo SDK 58's (`expo@58.1.1` `bundledNativeModules.json`), pinned
+  exactly: react 19.3.0, react-native 0.88.1, expo-secure-store 58.0.3, expo-crypto
+  58.0.9, expo-file-system 58.0.16, expo-screen-capture 58.0.6, expo-clipboard 58.0.4,
+  expo-constants 58.0.16, expo-status-bar 58.0.5, react-native-safe-area-context 5.11.1,
+  react-native-svg 15.16.0. `expo install --check` could not run here (its API host is
+  blocked); the same list was compared locally.
+- **Simple navigation.** No expo-router: one tab bar and a status switch (onboarding,
+  unlock, wallet) in `App.tsx`. Fewer native modules, and no deep links into a wallet.
+- **QR codes**: `qr` 0.7.2, the renamed `@paulmillr/qr` (npm marks the old name deprecated
+  "for security updates"). The web still uses `@paulmillr/qr` 0.3.0; switching it is a
+  one-line change left for approval.
+- **Dependency audit**: Expo's build tooling (`@expo/fingerprint`) pulled in `minimatch`
+  10.x with two moderate advisories (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4). Overridden
+  to 11.0.10, which keeps the CommonJS API it uses; `pnpm audit --prod` is clean.
+- **Testing.** Unit tests (Vitest) cover the shared package (41 tests: vault including
+  WebCrypto compatibility, session, API client, guards, scan, send helpers) and the
+  mobile logic (storage, biometric key, background lock, runtime checks, password rules,
+  QR). CI also bundles the app for Android and iOS with Metro to Hermes bytecode
+  (`pnpm --filter @nacre/mobile bundle:check`). **Not yet run on a phone**: no device or
+  simulator is available here, so Face ID / fingerprint prompts, secure-store behaviour
+  and scrypt speed on Hermes need a check on real iOS and Android devices (see SETUP §11).
+- **Open**: the iOS bundle identifier and Android package name (needed for store builds)
+  are not set; they depend on the domain Nacre will publish under.
+
 ## GPU marketplace (proposal, not approved)
 
 - **2026-12-03 — Founder answers** to the proposal's questions: 5 % commission on the rental

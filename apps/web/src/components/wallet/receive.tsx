@@ -4,7 +4,7 @@ import type { DerivedAddress } from '@nacre/wallet-core';
 import { TriangleAlertIcon } from 'lucide-react';
 import { CopyButton } from '@/components/copy-button';
 import { Card, CardContent } from '@/components/ui/card';
-import { NOT_NATIVE_PEARL_WARNING } from '@/lib/wallet/guards';
+import { NOT_NATIVE_PEARL_WARNING } from '@nacre/wallet-app';
 import { AddressText } from './address-text';
 import { QrCode } from './qr-code';
 

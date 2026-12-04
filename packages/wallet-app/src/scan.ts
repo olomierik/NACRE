@@ -1,5 +1,5 @@
 import type { Chain, DerivedAddress } from '@nacre/wallet-core';
-import type { ChainTx, ChainUtxo, WalletFetch } from './chain';
+import type { ChainTx, ChainUtxo, WalletFetch } from './chain.js';
 
 /**
  * Finds the wallet's coins and history the way BIP-44 wallets (and Pearl's own) do: derive

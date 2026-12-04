@@ -8,7 +8,7 @@ import {
   poisoningMatch,
   splitForComparison,
   validateRecipient,
-} from './guards';
+} from './guards.js';
 
 const MAIN = 'prl1pr6yuq8u2r95wjzzgpdy8cpnncpl7l8zgy6x5q0367pnc53s2famqg7pt74';
 const REG = 'rprl1p8wpt9v4frpf3tkn0srd97pksgsxc5hs52lafxwru9kgeephvs7rqpdsa55';

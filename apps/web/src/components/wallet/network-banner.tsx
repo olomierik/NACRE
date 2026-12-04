@@ -1,6 +1,6 @@
 import type { PearlNetwork } from '@nacre/wallet-core';
 import { FlaskConicalIcon } from 'lucide-react';
-import { networkBanner } from '@/lib/wallet/guards';
+import { networkBanner } from '@nacre/wallet-app';
 
 /** Mistake-proofing rule 7: test networks look clearly different. */
 export function NetworkBanner({ network }: { network: PearlNetwork }) {

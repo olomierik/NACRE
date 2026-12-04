@@ -28,17 +28,17 @@ import {
 import { Input } from '@/components/ui/input';
 import { walletFetch } from '@/lib/wallet/chain';
 import {
-  foreignTokenWarning,
+  WrongPasswordError,
+  assessRecipient,
   isFeeHigh,
   isLargeSend,
-  poisoningMatch,
-  validateRecipient,
-} from '@/lib/wallet/guards';
-import type { WalletSnapshot } from '@/lib/wallet/scan';
+  rememberRecipient,
+  spendableUtxos,
+  type WalletMeta,
+  type WalletSnapshot,
+} from '@nacre/wallet-app';
 import { walletSession } from '@/lib/wallet/session';
 import { formValue } from './form-value';
-import type { WalletMeta } from '@/lib/wallet/storage';
-import { WrongPasswordError } from '@/lib/wallet/vault';
 import { cn } from '@/lib/utils';
 import { AddressText } from './address-text';
 import { useFeeEstimate, useSaveWalletMeta } from './hooks';
@@ -252,13 +252,13 @@ export function Send({
   const [sent, setSent] = useState<string | null>(null);
 
   const target = to.trim();
-  const check = target ? validateRecipient(target, network) : null;
   const own = useMemo(() => snapshot.addresses.map((a) => a.address), [snapshot.addresses]);
-  const known = [...meta.addressBook.map((e) => e.address), ...meta.recentRecipients, ...own];
-  const poison = check?.ok ? poisoningMatch(check.address, known, network) : null;
-  const foreign = check ? foreignTokenWarning(check) : null;
-  const saved = check?.ok ? meta.addressBook.find((e) => e.address === check.address) : undefined;
-  const toSelf = check?.ok === true && own.includes(check.address);
+  const assessed = target ? assessRecipient(target, network, meta, own) : null;
+  const check = assessed?.check ?? null;
+  const poison = assessed?.poisonedLike ?? null;
+  const foreign = assessed?.foreignWarning ?? null;
+  const saved = assessed?.saved;
+  const toSelf = assessed?.toSelf === true;
 
   let amountGrains: bigint | null = null;
   let amountError: string | null = null;
@@ -271,17 +271,7 @@ export function Send({
     }
   }
 
-  const utxos: Utxo[] = snapshot.utxos
-    .filter((u) => u.spendable)
-    .map((u) => ({
-      txid: u.txid,
-      vout: u.vout,
-      valueGrains: BigInt(u.valueGrains),
-      scriptHex: u.scriptHex,
-      chain: u.chain,
-      index: u.index,
-      spendable: true,
-    }));
+  const utxos: Utxo[] = spendableUtxos(snapshot);
   const feeRate = fees.data ? BigInt(fees.data[level]) : null;
   const limit = meta.largeSendLimitGrains === null ? null : BigInt(meta.largeSendLimitGrains);
   const ready =
@@ -501,11 +491,7 @@ export function Send({
             setPlan(null);
           }}
           onSent={(txid) => {
-            const recent = [
-              check.address,
-              ...meta.recentRecipients.filter((a) => a !== check.address),
-            ];
-            saveMeta.mutate({ ...meta, recentRecipients: recent.slice(0, 50) });
+            saveMeta.mutate(rememberRecipient(meta, check.address));
             void qc.invalidateQueries({ queryKey: ['wallet', 'snapshot'] });
             setPlan(null);
             setSent(txid);

@@ -134,6 +134,16 @@ Pure function: `selectProviders(request, candidates, stats, policy) → ordered 
   Pearl's vLLM miner and the agent. A systemd timer pulls the latest images every 6 hours.
   Details: DECISIONS "Miner agent (M13)".
 
+## Wallets (web and mobile)
+- `packages/wallet-core`: keys, addresses, transaction building and signing (no network).
+- `packages/wallet-app`: what both wallet apps share: the encrypted vault format, the
+  wallet session (unlock, lock, auto-lock, sign), the mistake-proofing guards, the public
+  `/wallet` API client and the coin scan. Storage is passed in: IndexedDB on the web,
+  secure store plus a settings file on the phone.
+- `apps/web` (`/dashboard/wallet`) and `apps/mobile` (Expo, Phase 4) are the UIs. Both
+  sign on the device and send only signed transactions to `/wallet/broadcast`. Details:
+  WALLET.md and DECISIONS "Mobile wallet (M14)".
+
 ## Data model (Prisma, abbreviated — Claude Code expands)
 ```
 User(id, email, passwordHash, totpSecretEnc?, role[developer|miner|admin], createdAt)

@@ -186,6 +186,30 @@ local API without a GPU, create an agent endpoint in the console, then run
 uv run nacre-agent`. It connects and reports vLLM as down until something serves
 127.0.0.1:8000.
 
+## 11. Mobile wallet (Expo)
+
+The phone app (`apps/mobile`) talks only to the public `/wallet` endpoints; it has no
+Nacre login and holds no Nacre secrets.
+
+1. `cp apps/mobile/.env.example apps/mobile/.env` and set `EXPO_PUBLIC_API_URL`. A phone
+   cannot reach `localhost`: use your computer's LAN address (for example
+   `http://192.168.1.10:4000`; the API listens on all interfaces by default). The value is
+   built into the app, so it is public.
+2. Build the shared packages once: `pnpm build` (or `pnpm --filter @nacre/wallet-app build`).
+3. Biometric unlock needs a development build, not Expo Go (Expo Go lacks the Face ID
+   permission text): `cd apps/mobile && npx expo run:ios` or `npx expo run:android` with
+   Xcode / Android Studio installed, or an EAS build. Simulators don't ask for biometrics
+   when reading secrets, so check biometric unlock on real devices.
+4. Checks: `pnpm --filter @nacre/mobile test` (logic) and
+   `pnpm --filter @nacre/mobile bundle:check` (bundles for both platforms, as CI does).
+
+Before a store build, set `ios.bundleIdentifier` and `android.package` in `app.json`
+(not set yet: they depend on the published domain). Things to try on a device before
+release: create, lock, unlock with password and with biometrics, change the enrolled
+biometrics (the app should turn biometric unlock off and ask for the password), send on
+regtest, background the app for over a minute (it should lock), and how long unlocking
+takes (scrypt N=2^17 runs in JavaScript).
+
 ## Local development without a Supabase project
 Plain Postgres works for the API and tests. The API's 2FA check reads
 `auth.mfa_factors`, so create a stand-in once in your local database:

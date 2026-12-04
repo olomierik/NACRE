@@ -38,19 +38,35 @@ If the scheme is not secp256k1/Taproot, re-plan the library with me before codin
   address to the API).
 - Auto-lock after 5 min inactivity; re-enter password to send.
 
-**Phase 4 (mobile, Expo)**
-- Same `wallet-core`; vault in `expo-secure-store` (Keychain / Keystore), biometric unlock.
+**Phase 4 (mobile, Expo)** — `apps/mobile`, built in M14
+- Same `wallet-core` and `wallet-app` (vault format, session, guards, scan) as the web.
+- Vault in `expo-secure-store` (Keychain / Keystore), device-only; biometric unlock with a
+  key kept behind Face ID / Touch ID / fingerprint, password always available (see
+  "Vault encryption (mobile)").
+- Auto-lock after 5 min inactivity and after 60 s in the background; screenshots blocked
+  while a recovery phrase is on screen.
 - Optional PRL ↔ WPRL/USDT conversion via licensed third-party provider (VERIFY bridge
   and legal).
 
 ## Vault encryption (web)
 - Key derivation: password → scrypt (N=2^17, r=8, p=1) or Argon2id (WASM) with random
   16-byte salt → 32-byte key.
-- Encrypt mnemonic with AES-256-GCM (WebCrypto), random 12-byte IV.
+- Encrypt mnemonic with AES-256-GCM (`@noble/ciphers`; until M14 WebCrypto, same format),
+  random 12-byte IV.
 - Store `{version, kdf, kdfParams, salt, iv, ciphertext}` in IndexedDB.
 - Decrypted mnemonic/keys exist in memory only while unlocked; zero buffers on lock where
   possible; never in React state that could be serialised, never in localStorage, never
   in URLs, logs, Sentry, analytics.
+
+## Vault encryption (mobile)
+- The same encrypted record as the web (`packages/wallet-app/src/vault.ts`), stored in
+  `expo-secure-store` with `WHEN_UNLOCKED_THIS_DEVICE_ONLY`.
+- Biometric unlock: the 32-byte key the password derives is stored in a separate
+  secure-store item with `requireAuthentication: true` (iOS `biometryCurrentSet`, Android
+  Keystore user authentication) and `WHEN_PASSCODE_SET_THIS_DEVICE_ONLY`. A biometric change
+  invalidates it; the app then turns biometrics off and asks for the password.
+- Settings that are not secret (address book, limit) are a JSON file in the app's private
+  documents folder. Android backups are disabled.
 
 ## Mistake-proofing rules (must implement)
 1. Validate address checksum and HRP; reject anything not a valid mainnet PRL address
