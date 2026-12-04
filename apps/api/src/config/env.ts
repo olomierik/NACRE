@@ -165,8 +165,21 @@ export class EnvError extends Error {
  * Parse and validate env. Throws EnvError listing the offending variable names and
  * reasons — never their values, which may be secrets.
  */
+/**
+ * A blank value (`KEY=` in a .env file, as `.env.example` ships optional settings) means
+ * "not set": optional settings stay off and defaults apply. Without this, blanks fail
+ * validation (`z.url()`) or, worse, `z.coerce.number()` silently turns them into 0.
+ */
+function withoutBlanks(source: Record<string, string | undefined>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (value !== undefined && value.trim() !== '') out[key] = value;
+  }
+  return out;
+}
+
 export function parseEnv(source: Record<string, string | undefined> = process.env): Env {
-  const result = envSchema.safeParse(source);
+  const result = envSchema.safeParse(withoutBlanks(source));
   if (!result.success) {
     const lines = result.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`);
     throw new EnvError(`Invalid environment configuration:\n${lines.join('\n')}`);

@@ -39,6 +39,29 @@ describe('parseEnv', () => {
     );
   });
 
+  it('treats blank values as unset, as .env.example ships them', () => {
+    const env = parseEnv({
+      ...valid,
+      STRIPE_SECRET_KEY: '',
+      PEARL_RPC_URL: '',
+      SENTRY_DSN: '  ',
+      OTEL_EXPORTER_OTLP_ENDPOINT: '',
+      MINER_SHARE_BPS: '',
+      API_PORT: '',
+    });
+    expect(env.STRIPE_SECRET_KEY).toBeUndefined();
+    expect(env.PEARL_RPC_URL).toBeUndefined();
+    expect(env.SENTRY_DSN).toBeUndefined();
+    expect(env.OTEL_EXPORTER_OTLP_ENDPOINT).toBeUndefined();
+    // A blank number takes its default rather than being coerced to 0.
+    expect(env.MINER_SHARE_BPS).toBe(1_000);
+    expect(env.API_PORT).toBe(4000);
+  });
+
+  it('still rejects a blank required variable, naming it', () => {
+    expect(() => parseEnv({ ...valid, DATABASE_URL: '' })).toThrow(/DATABASE_URL/);
+  });
+
   it('coerces the port', () => {
     expect(parseEnv({ ...valid, API_PORT: '8080' }).API_PORT).toBe(8080);
   });
