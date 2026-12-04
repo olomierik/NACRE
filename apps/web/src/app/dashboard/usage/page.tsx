@@ -374,7 +374,9 @@ export default function UsagePage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
           label="Spend"
-          value={t ? formatMicros(t.spendMicros, { cents: true }) : '—'}
+          // Exact, like Overview and Billing: flooring to cents is for balances, and here it
+          // showed "$0.00" for real sub-cent spend.
+          value={t ? formatMicros(t.spendMicros) : '—'}
           note={`Last ${rangeLabel}`}
         />
         <Stat

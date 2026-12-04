@@ -6,6 +6,7 @@ import type { AdapterKind, ProviderAdapter } from './types.js';
 export * from './errors.js';
 export { buildGeminiBody, decodeCallId, encodeCallId, geminiAdapter } from './gemini.js';
 export { anthropicAdapter, buildClaudeBody, JSON_OBJECT_INSTRUCTION } from './anthropic.js';
+export { canonicalChunk, canonicalCompletion, canonicalUsage } from './canonical.js';
 export { buildBody, openAICompatAdapter } from './openai-compat.js';
 export * from './types.js';
 

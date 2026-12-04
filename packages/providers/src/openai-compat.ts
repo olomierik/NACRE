@@ -1,11 +1,11 @@
 import {
   chatCompletionChunkShape,
   chatCompletionShape,
-  type ChatCompletion,
   type ChatCompletionChunk,
   type ChatCompletionRequest,
 } from '@nacre/shared';
 import { EventSourceParserStream } from 'eventsource-parser/stream';
+import { canonicalChunk, canonicalCompletion } from './canonical.js';
 import { badResponse, fromHttpStatus, mapUnknownError } from './errors.js';
 import { CallController } from './timeouts.js';
 import {
@@ -80,7 +80,8 @@ async function post(
 
 /**
  * Adapter for upstreams that speak the OpenAI Chat Completions API (OpenAI, OpenRouter,
- * Together, Groq, …): passthrough with model-name rewrite and parameter filtering.
+ * Together, Groq, …): model-name rewrite and parameter filtering on the way out; responses
+ * are reduced to the OpenAI format (canonical.ts) so provider-specific fields never leak.
  */
 export const openAICompatAdapter: ProviderAdapter = {
   kind: 'openai_compat',
@@ -101,7 +102,7 @@ export const openAICompatAdapter: ProviderAdapter = {
         throw badResponse('not JSON');
       }
       if (!chatCompletionShape.safeParse(json).success) throw badResponse('missing choices');
-      return json as ChatCompletion;
+      return canonicalCompletion(json);
     } finally {
       call.dispose();
     }
@@ -160,7 +161,7 @@ export const openAICompatAdapter: ProviderAdapter = {
             throw badResponse('malformed chunk');
           // After any chunk, switch from first-token to idle timeout.
           call.arm(ctx.idleTimeoutMs ?? DEFAULT_IDLE_MS, 'idle_timeout');
-          yield parsed as ChatCompletionChunk;
+          yield canonicalChunk(parsed);
         }
       } finally {
         call.dispose();

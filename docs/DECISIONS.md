@@ -47,6 +47,12 @@ Format: date — decision — why — source (if any).
   protected routes if the user has a verified factor in `auth.mfa_factors` → 403
   `mfa_required`. Mirrors Supabase's documented restrictive-RLS pattern
   (guides/auth/auth-mfa.mdx). Fails closed if the lookup errors.
+- **2026-12-04 — OpenAI-compatible responses are reduced to the OpenAI format.** A live
+  OpenRouter call showed `provider` (the upstream host), `usage.cost`, `usage.cost_details`
+  and `usage.is_byok` reaching customers, against "customers never see upstream costs or
+  margins" (2026-12-02). The adapter now keeps only OpenAI Chat Completions fields
+  (`packages/providers/src/canonical.ts`); OpenRouter's `reasoning` text is dropped too, as
+  the Anthropic and Gemini adapters don't return reasoning either.
 - **2026-12-04 — Upstream HTTP 402 → `upstream_insufficient_credit` (502, retryable).** The
   provider account behind the key can't pay (OpenRouter checks credit against `max_tokens`
   before running: https://openrouter.ai/docs/api_reference/errors-and-debugging). The
