@@ -30,6 +30,7 @@ import {
   useRotateAgentToken,
   useRotateEndpointKey,
 } from '@/lib/miner';
+import { ListingPanel } from './listing-panel';
 import { SecretPanel } from './secret-panel';
 
 const timeFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -416,6 +417,8 @@ export function EndpointCard({
       </dl>
 
       {ep.agent && <AgentPanel agent={ep.agent} onboarded={ep.onboarded} />}
+
+      <ListingPanel ep={ep} />
 
       {ep.status === 'suspended' && (
         <div className="mt-4">

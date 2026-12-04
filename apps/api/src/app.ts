@@ -27,6 +27,7 @@ import { createBatchSigner } from './modules/payouts/signing.js';
 import { minerRoutes } from './modules/miners/routes.js';
 import { createAgentHub, type AgentHub } from './modules/agents/hub.js';
 import { agentRoutes } from './modules/agents/routes.js';
+import { marketplaceRoutes } from './modules/marketplace/routes.js';
 import { modelsRoutes } from './modules/models/routes.js';
 import { usageRoutes } from './modules/usage/routes.js';
 import { walletRoutes } from './modules/wallet/routes.js';
@@ -149,6 +150,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     db: deps.db,
     notifier,
     holdHours: env.PAYOUT_ADDRESS_HOLD_HOURS,
+    marketplaceFeeBps: env.MINER_NETWORK_FEE_BPS + env.MARKETPLACE_COMMISSION_BPS,
     redis: deps.redis,
     guards,
     masterKey,
@@ -167,6 +169,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     publicUrl: env.API_PUBLIC_URL,
   });
   usageRoutes(app, { db: deps.db, guards });
+  marketplaceRoutes(app, { db: deps.db });
   const chainRpc = deps.chainRpc !== undefined ? deps.chainRpc : pearlRpcFromEnv(env);
   // Batches can be signed (and so approved) only when the signer can also authenticate.
   const batchSigner =

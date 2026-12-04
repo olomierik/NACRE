@@ -73,8 +73,30 @@ export function computeCharges(
     : 0n;
   const byok = candidate.credential === 'byok';
   const platformFeeMicros = byok ? byokPlatformFeeMicros(equivalentValueMicros, plan, env) : 0n;
-  // A miner is paid its share of what the developer pays; that share is our cost.
   const miner = candidate.provider.kind === 'miner';
+  if (miner && !byok) {
+    // GPU marketplace (M18): the developer pays the listing's price, which the catalogue
+    // puts on the route, never more than the model's list price (that is what was held).
+    // The owner earns it minus the network fee and the marketplace commission; that
+    // earning is our cost.
+    const listed =
+      tokenCostMicros(inputTokens, candidate.route.costInMicrosPer1M) +
+      tokenCostMicros(outputTokens, candidate.route.costOutMicrosPer1M);
+    const priceMicros = listed < equivalentValueMicros ? listed : equivalentValueMicros;
+    return {
+      inputTokens,
+      outputTokens,
+      cachedTokens: usage?.prompt_tokens_details?.cached_tokens ?? 0,
+      usageEstimated,
+      equivalentValueMicros,
+      priceMicros,
+      costMicros: minerEarningMicros(
+        priceMicros,
+        env.MINER_NETWORK_FEE_BPS + env.MARKETPLACE_COMMISSION_BPS,
+      ),
+      platformFeeMicros,
+    };
+  }
   return {
     inputTokens,
     outputTokens,
@@ -84,10 +106,8 @@ export function computeCharges(
     priceMicros: byok ? platformFeeMicros : equivalentValueMicros,
     costMicros: byok
       ? 0n
-      : miner
-        ? minerEarningMicros(equivalentValueMicros, env.MINER_NETWORK_FEE_BPS)
-        : tokenCostMicros(inputTokens, candidate.route.costInMicrosPer1M) +
-          tokenCostMicros(outputTokens, candidate.route.costOutMicrosPer1M),
+      : tokenCostMicros(inputTokens, candidate.route.costInMicrosPer1M) +
+        tokenCostMicros(outputTokens, candidate.route.costOutMicrosPer1M),
     platformFeeMicros,
   };
 }

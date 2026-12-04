@@ -510,4 +510,32 @@ describe('miner share', () => {
     expect(pickWeighted(items, 0.6)).toBe(items[1]);
     expect(pickWeighted(items, 1)).toBe(items[1]);
   });
+
+  it('pickWeighted favours cheaper listings at equal trust (M18)', () => {
+    const route = (inP: bigint, outP: bigint) => ({
+      costInMicrosPer1M: inP,
+      costOutMicrosPer1M: outP,
+    });
+    // Half the price → twice the weight: weights 1 and 2, so the split point is 1/3.
+    const items = [
+      { provider: { trustScore: 1 }, route: route(2_000_000n, 2_000_000n) },
+      { provider: { trustScore: 1 }, route: route(1_000_000n, 1_000_000n) },
+    ];
+    expect(pickWeighted(items, 0.32)).toBe(items[0]);
+    expect(pickWeighted(items, 0.34)).toBe(items[1]);
+    // Trust still counts: half the trust cancels half the price.
+    const mixed = [
+      { provider: { trustScore: 1 }, route: route(2_000_000n, 2_000_000n) },
+      { provider: { trustScore: 0.5 }, route: route(1_000_000n, 1_000_000n) },
+    ];
+    expect(pickWeighted(mixed, 0.49)).toBe(mixed[0]);
+    expect(pickWeighted(mixed, 0.51)).toBe(mixed[1]);
+    // A free route (price 0) counts at full weight for price.
+    const free = [
+      { provider: { trustScore: 1 }, route: route(0n, 0n) },
+      { provider: { trustScore: 1 }, route: route(1n, 1n) },
+    ];
+    expect(pickWeighted(free, 0.49)).toBe(free[0]);
+    expect(pickWeighted(free, 0.51)).toBe(free[1]);
+  });
 });

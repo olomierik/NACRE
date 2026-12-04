@@ -75,7 +75,7 @@ afterAll(async () => {
 });
 
 async function call(
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
   url: string,
   token = jwt,
   payload?: unknown,
@@ -90,7 +90,7 @@ async function call(
 }
 /** Responses that must never contain an endpoint key. */
 async function quiet(
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
   url: string,
   token = jwt,
   payload?: unknown,
@@ -126,6 +126,12 @@ async function onboarded() {
   vllm.state.apiKey = apiKey;
   const res = await quiet('POST', `/api/miner/endpoints/${endpoint.id}/onboard`);
   expect(res.json<{ passed: boolean }>().passed).toBe(true);
+  // Listed on the marketplace (M18) below test/echo's list price ($1 / $2 per 1M).
+  const listed = await quiet('PUT', `/api/miner/endpoints/${endpoint.id}/listing`, jwt, {
+    priceIn: '0.8',
+    priceOut: '1.6',
+  });
+  expect(listed.statusCode).toBe(200);
   await redis.flushdb();
   const ep = await loadEndpoint(db, endpoint.id);
   if (!ep) throw new Error('endpoint missing');
@@ -233,6 +239,11 @@ describe('endpoints', () => {
     expect(await ids()).not.toContain(endpoint.id); // not onboarded yet
     vllm.state.apiKey = keysSeen.at(-1) ?? null;
     await quiet('POST', `/api/miner/endpoints/${endpoint.id}/onboard`);
+    expect(await ids()).not.toContain(endpoint.id); // onboarded, but not listed (M18)
+    await quiet('PUT', `/api/miner/endpoints/${endpoint.id}/listing`, jwt, {
+      priceIn: '1',
+      priceOut: '2',
+    });
     expect(await ids()).toContain(endpoint.id);
     const info = (await catalog.get()).providers.get(endpoint.id);
     expect(info).toMatchObject({ kind: 'miner', minerId: expect.any(String) as string });
@@ -490,5 +501,74 @@ describe('admin', () => {
       minerModelName: 'has spaces',
     });
     expect(bad.statusCode).toBe(400);
+  });
+});
+
+describe('marketplace listings (M18)', () => {
+  it('validates prices, caps them at the list price, and shows earnings after fees', async () => {
+    const { endpoint } = await registerWithEndpoint();
+    const put = (body: object, token = jwt) =>
+      quiet('PUT', `/api/miner/endpoints/${endpoint.id}/listing`, token, body);
+    const bad = await put({ priceIn: 'cheap', priceOut: '1' });
+    expect(bad.statusCode).toBe(400);
+    expect(errorOf(bad)).toMatchObject({ code: 'invalid_price', param: 'priceIn' });
+    const high = await put({ priceIn: '1', priceOut: '2.000001' });
+    expect(high.statusCode).toBe(400);
+    expect(errorOf(high)).toMatchObject({ code: 'price_above_list', param: 'priceOut' });
+
+    const ok = await put({ priceIn: '0.5', priceOut: '1' });
+    expect(ok.statusCode).toBe(200);
+    // 15 % network fee + 5 % commission: the owner keeps 80 %.
+    expect(ok.json<{ listing: unknown }>().listing).toMatchObject({
+      status: 'listed',
+      priceIn: '0.5',
+      priceOut: '1',
+      earnIn: '0.4',
+      earnOut: '0.8',
+    });
+    const repriced = await put({ priceIn: '0.6', priceOut: '1.2' });
+    expect(repriced.json<{ listing: { priceIn: string } }>().listing.priceIn).toBe('0.6');
+    expect(await db.listing.count()).toBe(1);
+
+    // Someone else can't list or delist it.
+    const other = await signToken({ sub: randomUUID(), aal: 'aal2' });
+    await quiet('POST', '/api/miner', other, { displayName: 'Mallory' });
+    expect((await put({ priceIn: '0.1', priceOut: '0.1' }, other)).statusCode).toBe(404);
+
+    const off = await quiet('DELETE', `/api/miner/endpoints/${endpoint.id}/listing`);
+    expect(off.statusCode).toBe(200);
+    expect((await db.listing.findFirstOrThrow()).status).toBe('delisted');
+    expect((await quiet('DELETE', `/api/miner/endpoints/${endpoint.id}/listing`)).statusCode).toBe(
+      404,
+    );
+    const audits = await db.auditLog.findMany({
+      where: { action: { startsWith: 'listing.' } },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(audits.map((a) => a.action)).toEqual([
+      'listing.created',
+      'listing.updated',
+      'listing.delisted',
+    ]);
+  });
+
+  it('shows live listings publicly without URLs, keys or owner details', async () => {
+    const ep = await onboarded();
+    const res = await app.inject({ method: 'GET', url: '/api/marketplace' });
+    expect(res.statusCode).toBe(200);
+    const data = res.json<{ data: Array<Record<string, unknown>> }>().data;
+    expect(data).toHaveLength(1);
+    expect(data[0]).toMatchObject({
+      model: { slug: 'test/echo' },
+      priceIn: '0.8',
+      priceOut: '1.6',
+      listPriceIn: '1',
+      listPriceOut: '2',
+      gpus: null,
+      requests30d: 0,
+    });
+    for (const secret of [vllm.url, ep.id, ep.minerId ?? 'none', 'Ada GPUs', ...keysSeen]) {
+      expect(res.body).not.toContain(secret);
+    }
   });
 });

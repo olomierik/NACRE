@@ -23,7 +23,8 @@ export function byokPlatformFeeMicros(
 
 /**
  * What a miner earns for a request the developer paid `priceMicros` for: the price minus
- * Nacre's network fee (`feeBps` basis points, rounded down). Integer micro-dollars, so
+ * Nacre's fees (`feeBps` basis points in total — network fee plus marketplace commission —
+ * rounded down). Integer micro-dollars, so
  * earning + fee always equals the price exactly.
  */
 export function minerEarningMicros(priceMicros: bigint, feeBps: number): bigint {

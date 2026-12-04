@@ -5,6 +5,7 @@ import { recordUsage } from '../src/billing/metering.js';
 import { holds as makeHolds } from '../src/billing/holds.js';
 import { encryptSecret, platformKeyContext } from '../src/lib/crypto/envelope.js';
 import type { Db } from '../src/lib/db.js';
+import { tokenCostMicros } from '../src/lib/money.js';
 import type { RedisClient } from '../src/lib/redis.js';
 import type { CatalogCache } from '../src/modules/inference/catalog.js';
 import { createMinerFetch } from '../src/modules/miners/fetch.js';
@@ -22,6 +23,7 @@ import { startMockUpstream, type MockUpstream } from './mock-upstream.js';
 
 const SERVED = 'pearl-ai/Test-8B-Instruct-pearl';
 const FEE_BPS = 1500n;
+const COMMISSION_BPS = 500n;
 
 let app: FastifyInstance;
 let db: Db;
@@ -41,6 +43,7 @@ beforeAll(async () => {
       MINER_ALLOW_PRIVATE_URLS: 'true',
       MINER_SHARE_BPS: '1000',
       MINER_NETWORK_FEE_BPS: FEE_BPS.toString(),
+      MARKETPLACE_COMMISSION_BPS: COMMISSION_BPS.toString(),
       MINER_PREMIUM_MIN_TRUST: '0.5',
       RATE_LIMIT_RPM_PER_KEY: '100000',
       RATE_LIMIT_RPM_PER_ACCOUNT: '100000',
@@ -66,11 +69,15 @@ afterAll(async () => {
   await gpuHigh.close();
 });
 
-/** An onboarded miner endpoint serving `modelIds`, as M10 leaves it after passing checks. */
+/**
+ * An onboarded miner endpoint serving `modelIds`, as M10 leaves it after passing checks,
+ * listed on the marketplace (M18) at the model's list price unless `price` is given.
+ */
 async function addMiner(
   gpu: Awaited<ReturnType<typeof startFakeVllm>>,
   trustScore: number,
   modelIds: string[],
+  price?: { in: bigint; out: bigint },
 ) {
   const userId = randomUUID();
   await db.user.create({ data: { id: userId, email: `${userId.slice(0, 8)}@miner.test` } });
@@ -115,6 +122,15 @@ async function addMiner(
       },
     });
   }
+  const model = await db.model.findUniqueOrThrow({ where: { id: modelIds[0] ?? '' } });
+  await db.listing.create({
+    data: {
+      providerId: provider.id,
+      minerId: miner.id,
+      priceInMicrosPer1M: price?.in ?? model.inputPriceMicrosPer1M,
+      priceOutMicrosPer1M: price?.out ?? model.outputPriceMicrosPer1M,
+    },
+  });
   gpu.state.apiKey = key;
   return { userId, minerId: miner.id, providerId: provider.id };
 }
@@ -169,8 +185,8 @@ async function expectReconciled(minerEndpointIds: string[]) {
     const earning = earningByRef.get(ev.requestId);
     if (ev.providerId && minerEndpointIds.includes(ev.providerId)) {
       minerEvents++;
-      // earning = price − floor(price × fee); together exactly the price.
-      const fee = (ev.priceMicros * FEE_BPS) / 10_000n;
+      // earning = price − floor(price × (network fee + commission)); together exactly the price.
+      const fee = (ev.priceMicros * (FEE_BPS + COMMISSION_BPS)) / 10_000n;
       expect(ev.costMicros).toBe(ev.priceMicros - fee);
       expect(earning?.amountMicros).toBe(ev.costMicros);
       expect(earning?.accountId).toBeNull();
@@ -321,6 +337,43 @@ describe('miner traffic', () => {
     expect(ev.providerId).toBe(seeded.providers.a.id);
     expect(await db.ledgerEntry.count({ where: { type: 'miner_earning' } })).toBe(0);
     await expectReconciled([m.providerId]);
+  });
+
+  it('charges the listing price, prefers cheaper listings, and stops at delisting (M18)', async () => {
+    const pearl = await pearlOnlyModel();
+    // Half the list price on the cheap GPU; list price on the other, equal trust.
+    const cheap = await addMiner(gpuLow, 0.9, [pearl.id], { in: 1_500_000n, out: 3_500_000n });
+    const dear = await addMiner(gpuHigh, 0.9, [pearl.id]);
+    const dev = await developer();
+    for (let i = 0; i < 90; i++) {
+      expect((await chat(dev.key, 'test/pearl', prompt(i))).statusCode).toBe(200);
+    }
+    const events = await db.usageEvent.findMany();
+    const byProvider = (id: string) => events.filter((e) => e.providerId === id);
+    // Weights 2:1, so about 60 of 90; ±4σ (σ ≈ 4.5) keeps the test stable.
+    expect(byProvider(cheap.providerId).length).toBeGreaterThan(42);
+    expect(byProvider(dear.providerId).length).toBeLessThan(48);
+    // Each request is charged at its listing's price: the cheap one exactly half.
+    for (const ev of byProvider(cheap.providerId)) {
+      const list =
+        tokenCostMicros(ev.inputTokens, pearl.inputPriceMicrosPer1M) +
+        tokenCostMicros(ev.outputTokens, pearl.outputPriceMicrosPer1M);
+      const half =
+        tokenCostMicros(ev.inputTokens, 1_500_000n) + tokenCostMicros(ev.outputTokens, 3_500_000n);
+      expect(ev.priceMicros).toBe(half);
+      expect(ev.priceMicros).toBeLessThanOrEqual(list);
+    }
+    await expectReconciled([cheap.providerId, dear.providerId]);
+
+    // Delisted endpoints get no more traffic.
+    await db.listing.updateMany({
+      where: { providerId: cheap.providerId },
+      data: { status: 'delisted', delistedAt: new Date() },
+    });
+    catalog.invalidate();
+    gpuLow.reset();
+    for (let i = 0; i < 10; i++) await chat(dev.key, 'test/pearl', prompt(i));
+    expect(gpuLow.state.requests).toHaveLength(0);
   });
 
   it('never routes byok_only accounts or unonboarded endpoints to miners', async () => {

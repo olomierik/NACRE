@@ -218,6 +218,7 @@ model Provider {
   credentials ProviderCredential[]
   miner       Miner?               @relation(fields: [minerId], references: [id], onDelete: Restrict)
   checks      MinerCheck[]
+  listing     Listing?
 
   @@index([minerId])
   @@map("providers")
@@ -479,8 +480,38 @@ model Miner {
   endpoints     Provider[]
   ledgerEntries LedgerEntry[]
   payouts       Payout[]
+  listings      Listing[]
 
   @@map("miners")
+}
+
+enum ListingStatus {
+  listed
+  delisted
+}
+
+/// A miner endpoint (one GPU box serving one model) offered on the GPU marketplace at the
+/// owner's price (M18). Miner endpoints only receive traffic while listed. Developers pay
+/// the listing price (never above the model's list price); the owner earns it minus the
+/// marketplace commission and the network fee (docs/DECISIONS.md "GPU marketplace (M18)").
+model Listing {
+  id                  String        @id @default(uuid(7)) @db.Uuid
+  providerId          String        @unique @map("provider_id") @db.Uuid
+  minerId             String        @map("miner_id") @db.Uuid
+  /// Owner's price, integer micro-dollars per 1M tokens (CLAUDE.md rule 4).
+  priceInMicrosPer1M  BigInt        @map("price_in_micros_per_1m")
+  priceOutMicrosPer1M BigInt        @map("price_out_micros_per_1m")
+  status              ListingStatus @default(listed)
+  delistedAt          DateTime?     @map("delisted_at") @db.Timestamptz(3)
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  miner    Miner    @relation(fields: [minerId], references: [id], onDelete: Restrict)
+
+  @@index([minerId])
+  @@index([status])
+  @@map("listings")
 }
 
 enum MinerCheckKind {

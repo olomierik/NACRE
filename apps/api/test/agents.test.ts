@@ -69,7 +69,7 @@ afterAll(async () => {
   await vllm.close();
 });
 
-const call = (method: 'GET' | 'POST', url: string, payload?: object, target = app) =>
+const call = (method: 'GET' | 'POST' | 'PUT', url: string, payload?: object, target = app) =>
   target.inject({ method, url, headers: bearer(jwt), ...(payload ? { payload } : {}) });
 
 async function addAgentEndpoint() {
@@ -111,6 +111,12 @@ async function onboardedAgent() {
     async () => (await loadEndpoint(db, endpoint.id))?.onboardedAt != null,
     'automatic onboarding',
   );
+  // Miner endpoints get traffic only while listed on the marketplace (M18).
+  const listed = await call('PUT', `/api/miner/endpoints/${endpoint.id}/listing`, {
+    priceIn: '1',
+    priceOut: '2',
+  });
+  expect(listed.statusCode).toBe(200);
   return { agent, endpointId: endpoint.id, agentToken };
 }
 

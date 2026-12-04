@@ -98,6 +98,11 @@ export const envSchema = z.object({
    * pays; the miner earns the rest. PRODUCT.md targets 10–15 %: founder decision.
    */
   MINER_NETWORK_FEE_BPS: z.coerce.number().int().min(0).max(10_000).default(1_500),
+  /**
+   * GPU marketplace commission on the owner's price, basis points (founder decision
+   * 2026-12-03: 5 %), charged on top of MINER_NETWORK_FEE_BPS (founder, 2026-12-04).
+   */
+  MARKETPLACE_COMMISSION_BPS: z.coerce.number().int().min(0).max(10_000).default(500),
   /** Paid-plan (premium) traffic only goes to miners with at least this trust score (0–1). */
   MINER_PREMIUM_MIN_TRUST: z.coerce.number().min(0).max(1).default(0.5),
   /**
@@ -201,6 +206,11 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
   if (!result.success) {
     const lines = result.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`);
     throw new EnvError(`Invalid environment configuration:\n${lines.join('\n')}`);
+  }
+  if (result.data.MINER_NETWORK_FEE_BPS + result.data.MARKETPLACE_COMMISSION_BPS > 10_000) {
+    throw new EnvError(
+      'Invalid environment: MINER_NETWORK_FEE_BPS + MARKETPLACE_COMMISSION_BPS exceeds 10000',
+    );
   }
   if (result.data.NODE_ENV === 'production' && result.data.STRIPE_API_BASE) {
     throw new EnvError(

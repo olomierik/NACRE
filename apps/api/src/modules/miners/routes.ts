@@ -1,3 +1,4 @@
+import { microsToUsd, parseUsdToMicros } from '@nacre/shared';
 import { checkAddress, type PearlNetwork } from '@nacre/wallet-core';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -30,6 +31,8 @@ export interface MinerRouteDeps {
   notifier?: Notifier;
   /** PAYOUT_ADDRESS_HOLD_HOURS, quoted in that email. */
   holdHours?: number;
+  /** MINER_NETWORK_FEE_BPS + MARKETPLACE_COMMISSION_BPS: what owners keep of their price. */
+  marketplaceFeeBps?: number;
 }
 
 const MAX_ENDPOINTS_PER_MINER = 20;
@@ -105,15 +108,45 @@ function agentView(ep: EndpointRow, connected: boolean) {
   };
 }
 
-function publicEndpoint(ep: EndpointRow, connected = false) {
+/** Per-1M-token USD price, e.g. "0.28". Up to 6 decimals (micro-dollars). */
+const usdPrice = z.string().trim().max(20);
+const listingBody = z.object({ priceIn: usdPrice, priceOut: usdPrice }).strict();
+
+function listingView(ep: EndpointRow, feeBps: number) {
+  const l = ep.listing;
+  if (!l) return null;
+  const keep = (p: bigint) => microsToUsd(p - (p * BigInt(feeBps)) / 10_000n);
+  return {
+    id: l.id,
+    status: l.status,
+    priceIn: microsToUsd(l.priceInMicrosPer1M),
+    priceOut: microsToUsd(l.priceOutMicrosPer1M),
+    /** What the owner earns per 1M tokens after the network fee and commission. */
+    earnIn: keep(l.priceInMicrosPer1M),
+    earnOut: keep(l.priceOutMicrosPer1M),
+    listedAt: l.createdAt,
+    delistedAt: l.delistedAt,
+  };
+}
+
+function publicEndpoint(ep: EndpointRow, connected = false, feeBps = 2_000) {
   const route = ep.routes[0];
   return {
+    listing: listingView(ep, feeBps),
     id: ep.id,
     name: ep.name,
     connection: ep.connection,
     url: ep.connection === 'agent' ? null : ep.baseUrl.replace(/\/v1$/, ''),
     agent: agentView(ep, connected),
-    model: route ? { slug: route.model.slug, servedAs: route.upstreamModelName } : null,
+    model: route
+      ? {
+          slug: route.model.slug,
+          servedAs: route.upstreamModelName,
+          // The marketplace price may not exceed these (USD per 1M tokens).
+          listPriceIn: microsToUsd(route.model.inputPriceMicrosPer1M),
+          listPriceOut: microsToUsd(route.model.outputPriceMicrosPer1M),
+        }
+      : null,
     status: ep.status,
     onboarded: ep.onboardedAt !== null,
     onboardedAt: ep.onboardedAt,
@@ -129,6 +162,7 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
   const { db } = deps;
   const read = [deps.guards.requireUser, deps.guards.requireMfa];
   const write = [deps.guards.requireUser, requireMinerMfa];
+  const feeBps = deps.marketplaceFeeBps ?? 2_000;
 
   function validPayout(address: string | null | undefined): string | null | undefined {
     if (address === undefined || address === null || address === '')
@@ -178,7 +212,7 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
     if (!miner) return { miner: null, endpoints: [] };
     const endpoints = await db.provider.findMany({
       where: { minerId: miner.id, kind: 'miner' },
-      include: { routes: { include: { model: true } } },
+      include: { routes: { include: { model: true } }, listing: true },
       orderBy: { createdAt: 'asc' },
     });
     return {
@@ -195,6 +229,7 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
           publicEndpoint(
             ep,
             ep.connection === 'agent' && deps.agents ? await deps.agents.isConnected(ep.id) : false,
+            feeBps,
           ),
         ),
       ),
@@ -404,14 +439,14 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
     if (agentToken) {
       // The token is returned once and never again (CLAUDE.md rule 7).
       return reply.status(201).send({
-        endpoint: row ? publicEndpoint(row) : null,
+        endpoint: row ? publicEndpoint(row, false, feeBps) : null,
         agentToken: agentToken.token,
         command: installCommand(apiBaseUrl(req, deps.publicUrl), agentToken.token),
       });
     }
     // The key is returned once and never again (CLAUDE.md rule 7 spirit, as for API keys).
     return reply.status(201).send({
-      endpoint: row ? publicEndpoint(row) : null,
+      endpoint: row ? publicEndpoint(row, false, feeBps) : null,
       apiKey: key,
       command: launchCommand(minerModelName, key),
     });
@@ -516,7 +551,7 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
     return {
       passed: result.passed,
       steps: result.steps,
-      endpoint: row ? publicEndpoint(row) : null,
+      endpoint: row ? publicEndpoint(row, false, feeBps) : null,
     };
   });
 
@@ -563,10 +598,117 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
       );
     }
     await db.$transaction([
+      db.listing.deleteMany({ where: { providerId: ep.id } }),
       db.providerModel.deleteMany({ where: { providerId: ep.id } }),
       db.provider.delete({ where: { id: ep.id } }),
     ]);
     await audit(db, req, { action: 'miner.endpoint_removed', target: ep.id });
     return { deleted: true };
+  });
+
+  /**
+   * List an endpoint on the GPU marketplace at the owner's price, or change the price
+   * (M18). Miner endpoints get traffic only while listed. The price may not exceed the
+   * model's list price, so developers never pay more than the catalogue says.
+   */
+  app.put('/api/miner/endpoints/:id/listing', { preHandler: write }, async (req) => {
+    const miner = await activeMinerOf(req);
+    const ep = await ownEndpoint(req, miner.id);
+    const body = listingBody.parse(req.body);
+    if (ep.status === 'suspended') {
+      throw new AppError(403, 'permission_error', 'Suspended endpoints cannot be listed.', {
+        code: 'endpoint_suspended',
+      });
+    }
+    const route = ep.routes[0];
+    if (!route) {
+      throw new AppError(409, 'invalid_request_error', 'This endpoint has no model yet.', {
+        code: 'endpoint_without_model',
+      });
+    }
+    const prices = { in: parseUsdToMicros(body.priceIn), out: parseUsdToMicros(body.priceOut) };
+    for (const [side, value, max] of [
+      ['priceIn', prices.in, route.model.inputPriceMicrosPer1M],
+      ['priceOut', prices.out, route.model.outputPriceMicrosPer1M],
+    ] as const) {
+      if (value === null) {
+        throw new AppError(
+          400,
+          'invalid_request_error',
+          'Enter a price in US dollars, like 0.25.',
+          {
+            param: side,
+            code: 'invalid_price',
+          },
+        );
+      }
+      if (value > max) {
+        throw new AppError(
+          400,
+          'invalid_request_error',
+          `The price can't be above the model's list price ($${microsToUsd(max)} per 1M tokens).`,
+          { param: side, code: 'price_above_list' },
+        );
+      }
+    }
+    const priceIn = prices.in ?? 0n;
+    const priceOut = prices.out ?? 0n;
+    const before = ep.listing;
+    const listing = await db.listing.upsert({
+      where: { providerId: ep.id },
+      create: {
+        providerId: ep.id,
+        minerId: miner.id,
+        priceInMicrosPer1M: priceIn,
+        priceOutMicrosPer1M: priceOut,
+      },
+      update: {
+        priceInMicrosPer1M: priceIn,
+        priceOutMicrosPer1M: priceOut,
+        status: 'listed',
+        delistedAt: null,
+      },
+    });
+    await audit(db, req, {
+      action: before ? 'listing.updated' : 'listing.created',
+      target: listing.id,
+      meta: {
+        providerId: ep.id,
+        priceIn: priceIn.toString(),
+        priceOut: priceOut.toString(),
+        ...(before
+          ? {
+              from: {
+                priceIn: before.priceInMicrosPer1M.toString(),
+                priceOut: before.priceOutMicrosPer1M.toString(),
+                status: before.status,
+              },
+            }
+          : {}),
+      },
+    });
+    const fresh = await loadEndpoint(db, ep.id);
+    return { listing: fresh ? listingView(fresh, feeBps) : null };
+  });
+
+  /** Take an endpoint off the marketplace: it stops getting traffic within ~15 s. */
+  app.delete('/api/miner/endpoints/:id/listing', { preHandler: write }, async (req) => {
+    const miner = await activeMinerOf(req);
+    const ep = await ownEndpoint(req, miner.id);
+    if (ep.listing?.status !== 'listed') {
+      throw new AppError(404, 'not_found_error', 'This endpoint is not listed.', {
+        code: 'listing_not_found',
+      });
+    }
+    await db.listing.update({
+      where: { id: ep.listing.id },
+      data: { status: 'delisted', delistedAt: new Date() },
+    });
+    await audit(db, req, {
+      action: 'listing.delisted',
+      target: ep.listing.id,
+      meta: { providerId: ep.id },
+    });
+    return { delisted: true };
   });
 }

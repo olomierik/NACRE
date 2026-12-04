@@ -944,12 +944,51 @@ Format: date — decision — why — source (if any).
   conversion (and whether it supports PRL at all), the outcome of the legal review and the
   countries it covers, the conversion pairs, and Nacre's fee. Nothing is built until then.
 
-## GPU marketplace (proposal, not approved)
+## GPU marketplace (M18)
 
 - **2026-12-03 — Founder answers** to the proposal's questions: 5 % commission on the rental
   price (plus 10 % of mined PRL), listing fee in ETH, recurring and refundable, pool rewards
   paid directly in the block reward, owners choose PRL or USD earnings, non-mining GPUs may
-  serve inference. Details and open follow-ups: `docs/proposals/GPU_MARKETPLACE.md`.
+  serve inference. Details: `docs/proposals/GPU_MARKETPLACE.md`.
+- **2026-12-04 — Approved and scoped** (founder, follow-up answers): build it now as M18
+  (listings and pricing), M19 (listing fee) and M20 (Nacre mining pool).
+  - Listing fee: **5 USD a month, paid in ETH** at the rate on the day; refunded in full if
+    the listing never goes live, **pro rata** if the owner delists early (M19).
+  - Fees: **both apply** — the 5 % marketplace commission and the 15 % network fee.
+  - Earnings: **PRL only at first** (the M12 payouts); USD payouts later, once a provider is
+    chosen.
+  - GPUs that can't mine (non-H100/H200) may be listed for inference only (answer 5, as
+    read in the proposal).
+- **A listing is a miner endpoint with the owner's price** (`listings` table, one per
+  endpoint, since one vLLM server serves one model). Prices are integer micro-dollars per
+  1M tokens and **may not exceed the model's list price**, so developers never pay more
+  than the catalogue says and the balance hold (taken at list price) always covers the
+  charge. Price changes and delisting are audited (`listing.created|updated|delisted`).
+- **Miner endpoints route only while listed.** Without this, listing would be pointless:
+  an unlisted miner would earn 85 % of list price while a listed one earns 80 % of a lower
+  price. So the M11 path now requires a listing; a listing at list price behaves like M11
+  did, apart from the commission.
+- **What the developer pays** for a request a listing served: the listing's price for the
+  tokens used (capped at the list-price value). **What the owner earns:** that price minus
+  `floor(price × (MINER_NETWORK_FEE_BPS + MARKETPLACE_COMMISSION_BPS) / 10 000)` — 80 % by
+  default. Read "both apply" as two deductions from the owner's price, which keeps the
+  developer's price equal to the listing price. Earning + fees is exactly the price, in
+  integer micro-dollars; the existing `miner_earning` ledger row and reconciliation are
+  unchanged. Env sanity check: the two fees together may not exceed 100 %.
+- **Price-aware routing** (`packages/router` `pickWeighted`): among eligible miners the pick
+  is weighted by trust × (dearest price ÷ own price), so at equal trust a listing at half
+  the price gets twice the requests. The catalogue puts the listing price on the miner
+  route, so the router's normal price score sees it too. The share policy (10 %), the
+  paid-plan trust floor and failover are unchanged.
+- **Public marketplace** (`GET /api/marketplace`, page `/marketplace`): live listings with
+  model, GPU (as the agent reported it; "Not reported" for URL endpoints), price next to
+  the list price, trust and 30-day requests. It never shows endpoint URLs, keys, tokens,
+  owner names or ids; developers keep seeing miners as one provider in the API. Cached
+  30 s. Developers don't pick a listing: the API routes as before.
+- **Miner console:** each endpoint has a Marketplace panel to list, reprice or delist, with
+  the cap and what the owner keeps after fees.
+
+## GPU marketplace (proposal history)
 
 ## VERIFY status
 

@@ -28,14 +28,29 @@ export interface AgentStatus {
   lastSeenAt: string | null;
 }
 
+/** GPU marketplace listing (M18). Prices are USD per 1M tokens, as decimal strings. */
+export interface EndpointListing {
+  id: string;
+  status: 'listed' | 'delisted';
+  priceIn: string;
+  priceOut: string;
+  /** What the owner keeps per 1M tokens after the network fee and commission. */
+  earnIn: string;
+  earnOut: string;
+  listedAt: string;
+  delistedAt: string | null;
+}
+
 export interface MinerEndpoint {
   id: string;
+  listing: EndpointListing | null;
   name: string;
   /** `agent`: reached through the Nacre agent's outbound connection; no public URL. */
   connection: 'https' | 'agent';
   url: string | null;
   agent: AgentStatus | null;
-  model: { slug: string; servedAs: string } | null;
+  /** listPrice*: USD per 1M tokens; a listing's price may not exceed them. */
+  model: { slug: string; servedAs: string; listPriceIn: string; listPriceOut: string } | null;
   status: EndpointStatus;
   onboarded: boolean;
   onboardedAt: string | null;
@@ -251,6 +266,19 @@ export const useOnboardEndpoint = () =>
 export const useDeleteEndpoint = () =>
   useMinerMutation((id: string) =>
     apiFetch<{ deleted: boolean }>(`/api/miner/endpoints/${id}`, json('DELETE')),
+  );
+
+export const useSetListing = () =>
+  useMinerMutation((v: { id: string; priceIn: string; priceOut: string }) =>
+    apiFetch<{ listing: EndpointListing | null }>(
+      `/api/miner/endpoints/${v.id}/listing`,
+      json('PUT', { priceIn: v.priceIn, priceOut: v.priceOut }),
+    ),
+  );
+
+export const useDelist = () =>
+  useMinerMutation((id: string) =>
+    apiFetch<{ delisted: boolean }>(`/api/miner/endpoints/${id}/listing`, json('DELETE')),
   );
 
 export const STEP_LABELS: Record<StepName, string> = {

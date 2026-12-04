@@ -103,3 +103,13 @@ auto-update, local status page. ✅ Fresh Ubuntu + NVIDIA box joins network in <
 **M14.** Expo wallet app reusing `wallet-core`, secure-store vault, biometrics.
 **M15.** Conversions via licensed third party (after legal review).
 **M16.** External security audit before public mobile release.
+
+## Phase 5 — GPU marketplace (approved 2026-12-04; docs/proposals/GPU_MARKETPLACE.md)
+**M17.** Product emails (Resend): payout address changes, rejected BYOK keys.
+**M18.** Listings at the owner's price (≤ list price), price-aware routing, 5 % commission
+on top of the network fee, public marketplace page, miner console listing panel.
+✅ Developers pay the listing price; earnings reconcile; delisted endpoints get no traffic.
+**M19.** Listing fee: 5 USD/month in ETH on Robinhood Chain, verified on-chain; listing is
+live only while paid; pro rata refunds through an admin queue (keys stay offline).
+**M20.** Nacre mining pool: Pearl Stratum v1 server, share verification with Pearl's own
+verifier, block reward split in the coinbase (90 % to miners by shares, 10 % to Nacre).

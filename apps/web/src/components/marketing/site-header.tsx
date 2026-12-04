@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 const NAV = [
   { href: '/#features', label: 'Product' },
   { href: '/#pearl', label: 'Why it’s cheaper' },
+  { href: '/marketplace', label: 'GPU marketplace' },
   { href: '/#security', label: 'Security' },
   { href: '/#roadmap', label: 'Roadmap' },
   { href: '/#faq', label: 'FAQ' },

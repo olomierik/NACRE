@@ -34,7 +34,7 @@ export function newEndpointKey(): string {
   return `nmk_${randomBytes(32).toString('base64url')}`;
 }
 
-const endpointInclude = { routes: { include: { model: true } } } as const;
+const endpointInclude = { routes: { include: { model: true } }, listing: true } as const;
 export type EndpointRow = Prisma.ProviderGetPayload<{ include: typeof endpointInclude }>;
 
 export async function loadEndpoint(db: Db, id: string): Promise<EndpointRow | null> {

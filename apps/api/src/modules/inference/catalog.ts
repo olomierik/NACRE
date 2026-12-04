@@ -10,6 +10,11 @@ export interface ProviderInfo {
   kind: 'platform' | 'miner';
   /** Set for miner endpoints: who earns for the requests they serve. */
   minerId: string | null;
+  /**
+   * Miner endpoints: the owner's marketplace price (M18), which is what developers pay for
+   * requests it serves. Never above the model's list price.
+   */
+  listingPrice: { inMicrosPer1M: bigint; outMicrosPer1M: bigint } | null;
   name: string;
   adapter: AdapterKind;
   baseUrl: string;
@@ -56,10 +61,16 @@ function stripUndefined<T extends object>(o: T): { [K in keyof T]?: Exclude<T[K]
   };
 }
 
+/** Miner endpoints get traffic only while listed on the marketplace (M18). */
 const ROUTABLE_PROVIDER = {
   OR: [
     { kind: 'platform' as const },
-    { kind: 'miner' as const, onboardedAt: { not: null }, miner: { status: 'active' as const } },
+    {
+      kind: 'miner' as const,
+      onboardedAt: { not: null },
+      miner: { status: 'active' as const },
+      listing: { status: 'listed' as const },
+    },
   ],
 };
 
@@ -68,13 +79,33 @@ export async function loadCatalog(db: Db): Promise<LoadedCatalog> {
     db.model.findMany({ orderBy: { slug: 'asc' } }),
     // Miner endpoints route only once onboarded and while their miner is active; the router
     // then applies the miner share policy and their status/trust.
-    db.provider.findMany({ where: ROUTABLE_PROVIDER, orderBy: { slug: 'asc' } }),
+    db.provider.findMany({
+      where: ROUTABLE_PROVIDER,
+      orderBy: { slug: 'asc' },
+      include: { listing: true },
+    }),
     db.providerModel.findMany({
       where: { provider: ROUTABLE_PROVIDER },
       orderBy: [{ modelId: 'asc' }, { providerId: 'asc' }],
     }),
     db.modelAlias.findMany({ orderBy: { alias: 'asc' } }),
   ]);
+
+  const listingOf = new Map(
+    providers.flatMap((p) =>
+      p.kind === 'miner' && p.listing
+        ? [
+            [
+              p.id,
+              {
+                inMicrosPer1M: p.listing.priceInMicrosPer1M,
+                outMicrosPer1M: p.listing.priceOutMicrosPer1M,
+              },
+            ] as const,
+          ]
+        : [],
+    ),
+  );
 
   const router: Catalog = {
     models: models.map((m) => ({
@@ -99,8 +130,10 @@ export async function loadCatalog(db: Db): Promise<LoadedCatalog> {
       providerId: r.providerId,
       modelId: r.modelId,
       upstreamModelName: r.upstreamModelName,
-      costInMicrosPer1M: r.costInMicrosPer1M,
-      costOutMicrosPer1M: r.costOutMicrosPer1M,
+      // For a listed miner endpoint the router weighs the owner's price (what the developer
+      // pays), so cheaper listings are preferred.
+      costInMicrosPer1M: listingOf.get(r.providerId)?.inMicrosPer1M ?? r.costInMicrosPer1M,
+      costOutMicrosPer1M: listingOf.get(r.providerId)?.outMicrosPer1M ?? r.costOutMicrosPer1M,
       maxConcurrency: r.maxConcurrency,
       capabilityOverrides: stripUndefined(overridesSchema.parse(r.capabilityOverrides)),
       active: r.active,
@@ -125,6 +158,7 @@ export async function loadCatalog(db: Db): Promise<LoadedCatalog> {
           slug: p.slug,
           kind: p.kind,
           minerId: p.minerId,
+          listingPrice: listingOf.get(p.id) ?? null,
           name: p.name,
           adapter: p.adapter,
           baseUrl: p.baseUrl,

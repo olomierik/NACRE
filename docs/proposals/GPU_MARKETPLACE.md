@@ -1,7 +1,8 @@
 # Proposal: GPU marketplace + Nacre mining pool (feasibility, 2026-12-03)
 
-Status: **proposal, not approved**. Founder answers (2026-12-03) are at the end, with follow-up
-questions still open. Nothing here is built.
+Status: **approved 2026-12-04** and being built as M18 (listings and pricing), M19 (listing
+fee) and M20 (Nacre mining pool). Decisions as built live in docs/DECISIONS.md "GPU
+marketplace (M18)"; this file keeps the original feasibility study.
 
 ## The idea (founder, 2026-12-03)
 - GPU owners list their GPU on Nacre, set their own price, and get paid by users who run
@@ -95,7 +96,12 @@ M12 payouts → **new: Nacre mining pool** (Stratum server, share verification, 
 5. **GPUs that can't mine: yes**, they may serve inference (read as: listed for inference
    only; to confirm, see below).
 
-## Follow-up questions (open)
+## Follow-up questions (answered 2026-12-04)
+
+Answers: $5/month in ETH at the day's rate, full refund if never live and pro rata on early
+delisting; the 5 % commission and the 15 % network fee both apply; PRL payouts only at
+first. Original questions:
+
 - **Listing fee:** how often does it recur (monthly?), and is it still 5 USD, paid as that
   much ETH at the time of payment? (ETH needs an exchange rate source.) When is it refunded:
   if onboarding fails, if the owner delists early (pro rata?), or both?

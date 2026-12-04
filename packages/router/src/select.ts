@@ -194,8 +194,8 @@ type Usable = Omit<Candidate, 'score'>;
 /**
  * Miner share (ARCHITECTURE "Routing"): a request goes to a miner with probability
  * `share` when non-miner providers can serve it, and always when only miners can. Among
- * eligible miners the pick is weighted by trust score, so trusted miners get more of the
- * miner share. When the draw goes to the platform, miners are left out entirely; when it
+ * eligible miners the pick is weighted by trust score and price (`pickWeighted`), so
+ * trusted, cheaper listings get more of the miner share. When the draw goes to the platform, miners are left out entirely; when it
  * goes to a miner, the fallbacks are platform providers (or, for miner-only models, the
  * other miners).
  */
@@ -215,12 +215,25 @@ export function applyMinerPolicy(
   return { allowed: minerOnly ? miners : [chosen, ...others], chosenMiner: chosen };
 }
 
-/** Pick one miner with probability proportional to its trust score (floor 0.01). */
-export function pickWeighted<T extends { provider: { trustScore: number } }>(
-  items: T[],
-  roll: number,
-): T {
-  const weight = (t: T) => Math.max(t.provider.trustScore, 0.01);
+/**
+ * Pick one miner, with probability proportional to its trust score (floor 0.01) times how
+ * cheap its price is relative to the dearest candidate (GPU marketplace, M18): at equal
+ * trust, a listing at half the price is picked twice as often. Items without a route or
+ * with a zero price count at full weight for price.
+ */
+export function pickWeighted<
+  T extends {
+    provider: { trustScore: number };
+    route?: { costInMicrosPer1M: bigint; costOutMicrosPer1M: bigint };
+  },
+>(items: T[], roll: number): T {
+  const priceOf = (t: T) =>
+    t.route ? Number(t.route.costInMicrosPer1M + t.route.costOutMicrosPer1M) : 0;
+  const dearest = Math.max(0, ...items.map(priceOf));
+  const weight = (t: T) => {
+    const p = priceOf(t);
+    return Math.max(t.provider.trustScore, 0.01) * (p > 0 ? dearest / p : 1);
+  };
   const total = items.reduce((sum, t) => sum + weight(t), 0);
   let point = roll * total;
   for (const t of items) {
