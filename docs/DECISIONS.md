@@ -3,6 +3,17 @@
 Record every decision and every verified Pearl fact here, with a source link.
 Format: date — decision — why — source (if any).
 
+## Brand and hosting
+
+- **2026-12-04 — Public name is "Erica CFO Labs", domain ericacfo.com.** Every name users
+  see (web, API error messages, Stripe product, mobile app, miner network label) now says
+  Erica CFO Labs. Code identifiers stay as they were: `@nacre/*` packages, `NACRE_*` env
+  vars, the `nk_live_` key prefix, the `nacre_private` schema and agent paths, so nothing
+  stored or deployed has to migrate.
+- **2026-12-04 — Hosting: web on Netlify (ericacfo.com, www), API on Railway
+  (api.ericacfo.com).** Owner's choice. Transactional email goes through Resend from
+  `no-reply@ericacfo.com`, wired into Supabase Auth SMTP.
+
 ## Repo foundation (M1)
 
 - **2026-12-02 — Node 22 locally (`.nvmrc`), `engines.node >=20.12`.** 20.12 is the

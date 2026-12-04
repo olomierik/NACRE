@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Nacre Wallet",
+    "name": "Erica CFO Labs Wallet",
     "slug": "nacre-wallet",
     "version": "0.1.0",
     "orientation": "portrait",
@@ -15,7 +15,7 @@
       [
         "expo-secure-store",
         {
-          "faceIDPermission": "Nacre uses Face ID to unlock your wallet on this device. Your recovery phrase never leaves the device."
+          "faceIDPermission": "Erica CFO Labs uses Face ID to unlock your wallet on this device. Your recovery phrase never leaves the device."
         }
       ]
     ]

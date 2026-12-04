@@ -28,7 +28,7 @@ const invalidKey = () =>
   new AppError(
     401,
     'authentication_error',
-    'Incorrect API key provided. You can find your API keys in the Nacre dashboard.',
+    'Incorrect API key provided. You can find your API keys in the Erica CFO Labs dashboard.',
     {
       code: 'invalid_api_key',
     },

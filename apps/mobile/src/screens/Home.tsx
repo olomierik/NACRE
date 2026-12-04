@@ -67,8 +67,8 @@ export function Home({
             {banner && <Alert tone="amber">{banner.text}</Alert>}
             {mismatch && (
               <Alert>
-                This wallet is for {network}, but the Nacre server is on {tip.network}. Balances and
-                payments are unavailable.
+                This wallet is for {network}, but the Erica CFO Labs server is on {tip.network}.
+                Balances and payments are unavailable.
               </Alert>
             )}
             {data.error && <Alert>{data.error}</Alert>}
@@ -87,7 +87,9 @@ export function Home({
                 <Body muted>Loading…</Body>
               )}
               {tip && !tip.synced && (
-                <Alert tone="amber">The Nacre node is still syncing; balances may be behind.</Alert>
+                <Alert tone="amber">
+                  The Erica CFO Labs node is still syncing; balances may be behind.
+                </Alert>
               )}
               <View style={{ flexDirection: 'row', gap: 12 }}>
                 <View style={{ flex: 1 }}>

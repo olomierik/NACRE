@@ -188,7 +188,10 @@ function withoutBlanks(source: Record<string, string | undefined>): Record<strin
 }
 
 export function parseEnv(source: Record<string, string | undefined> = process.env): Env {
-  const result = envSchema.safeParse(withoutBlanks(source));
+  const cleaned = withoutBlanks(source);
+  // Container hosts (Railway, Fly, Render…) say which port to listen on through PORT.
+  if (cleaned.API_PORT === undefined && cleaned.PORT !== undefined) cleaned.API_PORT = cleaned.PORT;
+  const result = envSchema.safeParse(cleaned);
   if (!result.success) {
     const lines = result.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`);
     throw new EnvError(`Invalid environment configuration:\n${lines.join('\n')}`);

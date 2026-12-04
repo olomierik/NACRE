@@ -35,7 +35,7 @@ export function AdminGate({
     );
   }
   if (error instanceof ApiError && error.code === 'admin_required') {
-    return <FormAlert>This area is for Nacre administrators.</FormAlert>;
+    return <FormAlert>This area is for Erica CFO Labs administrators.</FormAlert>;
   }
   if (error) return <FormAlert>{error.message}</FormAlert>;
   if (pending) {

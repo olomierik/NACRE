@@ -4,7 +4,7 @@
  * replaced, and request payloads (which carry prompts) are dropped entirely.
  */
 const PATTERNS: RegExp[] = [
-  /nk_(?:live|test)_[A-Za-z0-9_-]+/g, // Nacre API keys
+  /nk_(?:live|test)_[A-Za-z0-9_-]+/g, // Erica CFO Labs API keys
   /\bsk-[A-Za-z0-9_-]{8,}/g, // OpenAI / Anthropic / OpenRouter style keys
   /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]+/g, // Stripe keys
   /\bwhsec_[A-Za-z0-9]+/g, // Stripe webhook secrets

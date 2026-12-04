@@ -109,7 +109,7 @@ export default function DocsPage() {
     <>
       <PageHeader
         title="Docs"
-        description="Nacre speaks the OpenAI Chat Completions API. Point any OpenAI SDK at Nacre and use your Nacre key."
+        description="Erica CFO Labs speaks the OpenAI Chat Completions API. Point any OpenAI SDK at Erica CFO Labs and use your Erica CFO Labs key."
       />
       <div className="grid gap-10 lg:grid-cols-[180px_1fr] [&>*]:min-w-0">
         <nav aria-label="On this page" className="hidden lg:block">
@@ -153,7 +153,7 @@ export default function DocsPage() {
               are shown once when created and stored only as a SHA-256 hash, so keep yours in an
               environment variable or secret manager. Revoking a key takes effect immediately.
             </p>
-            <p>Never put a key in browser or mobile code — call Nacre from your server.</p>
+            <p>Never put a key in browser or mobile code — call Erica CFO Labs from your server.</p>
           </Section>
 
           <Section id="models" title="Models & aliases">
@@ -168,7 +168,7 @@ export default function DocsPage() {
             <p>
               Aliases such as <code>auto-cheap</code>, <code>auto-fast</code> and{' '}
               <code>auto-best</code> pick the best available model from a group. If a provider fails
-              before the first token, Nacre retries on another provider or an equivalent model, so a
+              before the first token, Erica CFO Labs retries on another provider or an equivalent model, so a
               single outage doesn&apos;t fail your request.
             </p>
           </Section>
@@ -203,8 +203,8 @@ export default function DocsPage() {
 
           <Section id="billing" title="Credits & billing">
             <p>
-              Requests on Nacre&apos;s provider keys are paid from prepaid credits at the per-token
-              prices on the Models page. Before calling a provider, Nacre reserves the most the
+              Requests on Erica CFO Labs&apos; provider keys are paid from prepaid credits at the per-token
+              prices on the Models page. Before calling a provider, Erica CFO Labs reserves the most the
               request could cost (your prompt plus <code>max_tokens</code>, or the model&apos;s
               maximum output if you don&apos;t set it) and charges the actual usage afterwards. If
               your balance can&apos;t cover the reservation you get <code>402</code> — set{' '}
@@ -229,13 +229,13 @@ export default function DocsPage() {
               <Link href="/dashboard/provider-keys" className="text-foreground underline">
                 Provider keys
               </Link>
-              . Requests that use them are billed by that provider to you; Nacre charges only its
+              . Requests that use them are billed by that provider to you; Erica CFO Labs charges only its
               platform fee. Keys are encrypted at rest and never shown again (only their last four
               characters). Some models are only available with your own key.
             </p>
             <p>
               If a provider rejects your key, the request fails with{' '}
-              <code>provider_key_invalid</code> — Nacre never silently switches you to paid platform
+              <code>provider_key_invalid</code> — Erica CFO Labs never silently switches you to paid platform
               keys unless you turned that on in your routing settings.
             </p>
           </Section>

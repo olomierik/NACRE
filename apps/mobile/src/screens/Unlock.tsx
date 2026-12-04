@@ -15,7 +15,7 @@ export function Unlock({ onRemove }: { onRemove: () => void }) {
 
   const withBiometrics = useCallback(async () => {
     setError(null);
-    const read = await biometrics.read('Unlock your Nacre wallet');
+    const read = await biometrics.read('Unlock your Erica CFO Labs wallet');
     if (read.kind === 'cancelled') return;
     if (read.kind === 'gone') {
       setBio(false);

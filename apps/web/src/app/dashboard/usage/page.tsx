@@ -461,7 +461,7 @@ export default function UsagePage() {
             <>
               {r.provider?.name ?? 'Not routed'}
               <span className="ml-1.5 text-xs text-muted-foreground">
-                {r.credential === 'byok' ? 'your key' : 'Nacre key'}
+                {r.credential === 'byok' ? 'your key' : 'Erica CFO Labs key'}
               </span>
             </>
           )}

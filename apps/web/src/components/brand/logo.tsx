@@ -30,7 +30,9 @@ export function Logo({ className }: { className?: string }) {
   return (
     <span className={cn('inline-flex items-center gap-2.5', className)}>
       <LogoMark />
-      <span className="text-[17px] font-semibold tracking-tight">Nacre</span>
+      <span className="whitespace-nowrap text-[17px] font-semibold tracking-tight">
+        Erica CFO Labs
+      </span>
     </span>
   );
 }

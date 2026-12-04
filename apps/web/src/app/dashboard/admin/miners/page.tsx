@@ -104,10 +104,10 @@ function StatusDialog({ miner }: { miner: AdminMinerRow }) {
 function agentLabel(agent: AdminMinerRow['endpoints'][number]['agent']): string {
   const seen = agent?.lastSeenAt ? Date.parse(agent.lastSeenAt) : 0;
   const live = Boolean(agent?.connectedAt) && Date.now() - seen < 3 * 60_000;
-  if (live) return 'Nacre agent · connected';
+  if (live) return 'Erica CFO Labs agent · connected';
   return seen
-    ? `Nacre agent · last seen ${dateFmt.format(new Date(seen))}`
-    : 'Nacre agent · never connected';
+    ? `Erica CFO Labs agent · last seen ${dateFmt.format(new Date(seen))}`
+    : 'Erica CFO Labs agent · never connected';
 }
 
 const endpointVariant = (s: string) =>

@@ -42,9 +42,9 @@ export function SecretPanel({ secret }: { secret: EndpointSecret }) {
           <CommandBlock command={secret.command} label="Run this on your GPU box" />
           <p className="text-xs text-muted-foreground">
             Ubuntu 22.04 or later with the NVIDIA driver installed and a Hopper GPU (H100, H200). It
-            installs Docker if needed, then starts Pearl’s node, Pearl’s vLLM miner and the Nacre
-            agent. The agent connects out to Nacre, so the box needs no open port. Takes about 10
-            minutes plus the model download.
+            installs Docker if needed, then starts Pearl’s node, Pearl’s vLLM miner and the Erica
+            CFO Labs agent. The agent connects out to Erica CFO Labs, so the box needs no open port.
+            Takes about 10 minutes plus the model download.
           </p>
         </div>
         <Warning>
@@ -68,8 +68,9 @@ export function SecretPanel({ secret }: { secret: EndpointSecret }) {
       <div className="grid gap-1.5">
         <CommandBlock command={secret.command} label="Start your miner with it" />
         <p className="text-xs text-muted-foreground">
-          This is the command from Pearl’s vLLM miner README, with your key added. Nacre sends the
-          key with every request, so only Nacre can use your GPU through this endpoint.
+          This is the command from Pearl’s vLLM miner README, with your key added. Erica CFO Labs
+          sends the key with every request, so only Erica CFO Labs can use your GPU through this
+          endpoint.
         </p>
       </div>
       <Warning>

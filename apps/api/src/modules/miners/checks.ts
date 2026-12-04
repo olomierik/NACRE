@@ -91,7 +91,7 @@ async function checkModels(t: MinerTarget): Promise<StepResult & { mismatch: boo
         ok: false,
         mismatch: false,
         message:
-          'The endpoint rejected Nacre’s key. Start vLLM with the key shown when you added it.',
+          'The endpoint rejected Erica CFO Labs’ key. Start vLLM with the key shown when you added it.',
         latencyMs: res.latencyMs,
       };
     }
@@ -203,7 +203,7 @@ export async function runOnboarding(t: MinerTarget): Promise<OnboardingResult> {
     steps.push({
       step: 'auth_required',
       ok: true,
-      message: 'Reached through the Nacre agent; the GPU has no public port.',
+      message: 'Reached through the Erica CFO Labs agent; the GPU has no public port.',
     });
   } else {
     try {

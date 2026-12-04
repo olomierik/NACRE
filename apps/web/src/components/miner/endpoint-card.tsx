@@ -230,11 +230,11 @@ function RemoveDialog({ ep }: { ep: MinerEndpoint }) {
             <DialogDescription>
               {ep.url ? (
                 <>
-                  Nacre stops checking <code className="font-mono">{ep.url}</code> and forgets its
-                  key.
+                  Erica CFO Labs stops checking <code className="font-mono">{ep.url}</code> and
+                  forgets its key.
                 </>
               ) : (
-                'Nacre disconnects the agent and its token stops working. Stop the containers on the box with: docker compose -f /opt/nacre/compose.yaml down.'
+                'Erica CFO Labs disconnects the agent and its token stops working. Stop the containers on the box with: docker compose -f /opt/nacre/compose.yaml down.'
               )}{' '}
               Endpoints that have served traffic are kept for records.
             </DialogDescription>
@@ -272,9 +272,10 @@ function AgentPanel({ agent, onboarded }: { agent: AgentStatus; onboarded: boole
       : 'Waiting for the agent to connect. Run the install command on your GPU box.';
   } else if (!agent.vllmHealthy) {
     next =
-      'The agent is connected. vLLM is still downloading or loading the model; Nacre runs the checks once it is up.';
+      'The agent is connected. vLLM is still downloading or loading the model; Erica CFO Labs runs the checks once it is up.';
   } else if (!onboarded) {
-    next = 'vLLM is up. Nacre runs the checks within a couple of minutes, or press “Run checks”.';
+    next =
+      'vLLM is up. Erica CFO Labs runs the checks within a couple of minutes, or press “Run checks”.';
   }
   const node = agent.node;
   return (
@@ -353,7 +354,9 @@ export function EndpointCard({
           {ep.url ? (
             <p className="mt-1 font-mono text-xs break-all text-muted-foreground">{ep.url}</p>
           ) : (
-            <p className="mt-1 text-xs text-muted-foreground">Connected through the Nacre agent</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Connected through the Erica CFO Labs agent
+            </p>
           )}
         </div>
         <div className="flex flex-wrap gap-1">

@@ -24,7 +24,7 @@ export const biometrics = createBiometricUnlock({
   keyOptions: {
     requireAuthentication: true,
     // Shown by Android when the key is first stored (iOS asks only when it is read).
-    authenticationPrompt: 'Confirm to unlock your Nacre wallet with biometrics',
+    authenticationPrompt: 'Confirm to unlock your Erica CFO Labs wallet with biometrics',
     // Needs a device passcode; dropped by the OS if the passcode is removed.
     keychainAccessible: SecureStore.WHEN_PASSCODE_SET_THIS_DEVICE_ONLY,
   },

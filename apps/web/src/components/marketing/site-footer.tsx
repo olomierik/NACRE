@@ -53,8 +53,8 @@ export function SiteFooter() {
         ))}
       </div>
       <div className="mx-auto max-w-6xl px-6 pb-10 text-xs text-muted-foreground/80">
-        © {new Date().getFullYear()} Nacre. Provider and model names are trademarks of their
-        respective owners and are used only to describe compatibility.
+        © {new Date().getFullYear()} Erica CFO Labs. Provider and model names are trademarks of
+        their respective owners and are used only to describe compatibility.
       </div>
     </footer>
   );

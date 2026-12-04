@@ -72,7 +72,7 @@ export function Overview({
               )}
             </dl>
             <p className="mt-2 text-xs text-muted-foreground">
-              No USD estimate yet: Nacre has no PRL price source.
+              No USD estimate yet: Erica CFO Labs has no PRL price source.
             </p>
           </div>
           <div className="text-right text-xs text-muted-foreground">

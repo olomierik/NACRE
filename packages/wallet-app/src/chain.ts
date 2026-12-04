@@ -85,15 +85,15 @@ export function createWalletFetch(opts: WalletFetchOptions): WalletFetch {
     } catch {
       throw new WalletApiError(
         ac.signal.aborted
-          ? 'The Nacre server took too long to answer.'
-          : 'Could not reach the Nacre server. Check your connection.',
+          ? 'The Erica CFO Labs server took too long to answer.'
+          : 'Could not reach the Erica CFO Labs server. Check your connection.',
         0,
       );
     } finally {
       clearTimeout(timer);
     }
     if (!res.ok) {
-      let message = `The Nacre server answered with an error (${String(res.status)}).`;
+      let message = `The Erica CFO Labs server answered with an error (${String(res.status)}).`;
       let code: string | null = null;
       try {
         const e = ((await res.json()) as { error?: { message?: unknown; code?: unknown } }).error;

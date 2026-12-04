@@ -22,7 +22,7 @@ import { SecretPanel } from './secret-panel';
 const CONNECTIONS = [
   {
     value: 'agent',
-    title: 'Nacre agent (recommended)',
+    title: 'Erica CFO Labs agent (recommended)',
     description:
       'One command on the GPU box sets up Pearl’s node, the miner and the agent. No open ports, no TLS setup; updates itself.',
   },
@@ -30,7 +30,7 @@ const CONNECTIONS = [
     value: 'https',
     title: 'My own HTTPS endpoint',
     description:
-      'You run Pearl’s vLLM miner yourself behind a public HTTPS address, and Nacre calls it with an endpoint key.',
+      'You run Pearl’s vLLM miner yourself behind a public HTTPS address, and Erica CFO Labs calls it with an endpoint key.',
   },
 ] as const;
 
@@ -93,7 +93,7 @@ export function AddEndpointDialog({
               <DialogTitle>Endpoint added</DialogTitle>
               <DialogDescription>
                 {secret.kind === 'agent'
-                  ? 'Run the command on your GPU box. Nacre runs the checks on its own once the model is loaded.'
+                  ? 'Run the command on your GPU box. Erica CFO Labs runs the checks on its own once the model is loaded.'
                   : 'Start (or restart) your miner with this key, then press “Run checks”.'}
               </DialogDescription>
             </DialogHeader>
@@ -118,7 +118,8 @@ export function AddEndpointDialog({
             {add.error && <FormAlert>{add.error.message}</FormAlert>}
             {models.isSuccess && list.length === 0 ? (
               <FormAlert>
-                No model is open to miners yet. Nacre adds them as Pearl publishes minable models.
+                No model is open to miners yet. Erica CFO Labs adds them as Pearl publishes minable
+                models.
               </FormAlert>
             ) : (
               <>
@@ -141,7 +142,9 @@ export function AddEndpointDialog({
                   </select>
                 </div>
                 <fieldset className="grid gap-2">
-                  <legend className="mb-1.5 text-sm font-medium">How Nacre reaches the GPU</legend>
+                  <legend className="mb-1.5 text-sm font-medium">
+                    How Erica CFO Labs reaches the GPU
+                  </legend>
                   {CONNECTIONS.map((c) => (
                     <label
                       key={c.value}
@@ -192,8 +195,8 @@ export function AddEndpointDialog({
                       }}
                     />
                     <p className="text-xs text-muted-foreground">
-                      HTTPS on a public address, with no path (Nacre adds <code>/v1</code>). Put a
-                      TLS proxy such as Caddy in front of port 8000.
+                      HTTPS on a public address, with no path (Erica CFO Labs adds <code>/v1</code>
+                      ). Put a TLS proxy such as Caddy in front of port 8000.
                     </p>
                   </div>
                 )}

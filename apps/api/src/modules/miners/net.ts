@@ -118,7 +118,10 @@ export function parseEndpointUrl(
     throw new MinerNetError('bad_url', 'The endpoint must use https://.');
   }
   if (url.username || url.password) {
-    throw new MinerNetError('bad_url', 'Don’t put credentials in the URL; Nacre sends the key.');
+    throw new MinerNetError(
+      'bad_url',
+      'Don’t put credentials in the URL; Erica CFO Labs sends the key.',
+    );
   }
   if (url.search || url.hash) {
     throw new MinerNetError('bad_url', 'Remove the query string or fragment from the URL.');

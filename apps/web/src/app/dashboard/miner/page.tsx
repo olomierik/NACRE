@@ -45,7 +45,7 @@ const payoutHint = (
   <p className="text-xs text-muted-foreground">
     A PRL address from a wallet you control, such as a receive address from your{' '}
     <a href="/dashboard/wallet" className="underline">
-      Nacre wallet
+      Erica CFO Labs wallet
     </a>
     . Payouts are weekly in PRL; after a change, they wait a short safety period before using the
     new address.
@@ -71,7 +71,7 @@ function RegisterCard() {
         <div>
           <h2 className="font-semibold">Become a miner</h2>
           <p className="text-sm text-muted-foreground">
-            Run Pearl’s vLLM miner on your GPU and serve Nacre’s inference traffic.
+            Run Pearl’s vLLM miner on your GPU and serve Erica CFO Labs’ inference traffic.
           </p>
         </div>
       </div>
@@ -223,7 +223,7 @@ export default function MinerPage() {
     <>
       <PageHeader
         title="Miner"
-        description="Connect GPUs running Pearl’s vLLM miner, with the Nacre agent or your own HTTPS endpoint. Nacre checks each one before it gets traffic."
+        description="Connect GPUs running Pearl’s vLLM miner, with the Erica CFO Labs agent or your own HTTPS endpoint. Erica CFO Labs checks each one before it gets traffic."
         action={
           profile?.status === 'active' && !mfaMissing ? (
             <Button

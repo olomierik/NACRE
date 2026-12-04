@@ -141,7 +141,7 @@ export function createStripePayments(
               price_data: {
                 currency: 'usd',
                 unit_amount: amountCents,
-                product_data: { name: 'Nacre credits' },
+                product_data: { name: 'Erica CFO Labs credits' },
               },
             },
           ],

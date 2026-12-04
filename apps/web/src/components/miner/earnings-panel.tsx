@@ -57,7 +57,7 @@ export function EarningsPanel({
         <Stat
           label="Earned · 30 days"
           value={formatMicros(earnings.last30d.earnedMicros)}
-          note="After Nacre’s network fee"
+          note="After Erica CFO Labs’ network fee"
         />
         <Stat
           label="Earned · all time"

@@ -143,7 +143,7 @@ function ProviderRow({
           {saved
             ? `Checked ${saved.lastCheckedAt ? dateFmt.format(new Date(saved.lastCheckedAt)) : 'never'}`
             : provider.resaleAllowed
-              ? 'Uses Nacre’s key and your credits unless you add your own.'
+              ? 'Uses Erica CFO Labs’ key and your credits unless you add your own.'
               : 'Only available with your own key.'}
         </p>
       </div>
@@ -215,7 +215,7 @@ function ProviderRow({
             <DialogTitle>Remove your {provider.name} key?</DialogTitle>
             <DialogDescription>
               {provider.resaleAllowed
-                ? `Requests to ${provider.name} models will use Nacre’s key and your credits, if your routing policy allows it.`
+                ? `Requests to ${provider.name} models will use Erica CFO Labs’ key and your credits, if your routing policy allows it.`
                 : `${provider.name} models will stop working for your account until you add a key again.`}
             </DialogDescription>
           </DialogHeader>
@@ -248,17 +248,17 @@ const POLICIES: { value: ByokPolicy; title: string; body: string }[] = [
   {
     value: 'byok_first',
     title: 'Your keys first',
-    body: 'Use your key for a provider when you have one; otherwise Nacre’s key and your credits.',
+    body: 'Use your key for a provider when you have one; otherwise Erica CFO Labs’ key and your credits.',
   },
   {
     value: 'byok_only',
     title: 'Only your keys',
-    body: 'Never use Nacre’s keys. Models without your key are unavailable.',
+    body: 'Never use Erica CFO Labs’ keys. Models without your key are unavailable.',
   },
   {
     value: 'platform_only',
-    title: 'Only Nacre’s keys',
-    body: 'Ignore saved keys and bill everything to your Nacre credits.',
+    title: 'Only Erica CFO Labs’ keys',
+    body: 'Ignore saved keys and bill everything to your Erica CFO Labs credits.',
   },
 ];
 
@@ -272,7 +272,7 @@ function RoutingCard() {
       <CardContent>
         <h2 className="font-semibold tracking-tight">Routing policy</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Decide when Nacre may use its own keys for your requests.
+          Decide when Erica CFO Labs may use its own keys for your requests.
         </p>
         {update.error && (
           <div className="mt-4">
@@ -316,11 +316,11 @@ function RoutingCard() {
               <div className="flex items-start justify-between gap-6">
                 <div>
                   <label htmlFor="platform-fallback" className="text-sm font-medium">
-                    Fall back to Nacre’s keys
+                    Fall back to Erica CFO Labs’ keys
                   </label>
                   <p id="platform-fallback-help" className="mt-1 text-xs text-muted-foreground">
-                    If your own key fails or is rejected, retry on a Nacre key and bill your
-                    credits. Off by default — we never switch you to paid usage silently.
+                    If your own key fails or is rejected, retry on a Erica CFO Labs key and bill
+                    your credits. Off by default — we never switch you to paid usage silently.
                   </p>
                 </div>
                 <Switch
@@ -370,7 +370,7 @@ export default function ProviderKeysPage() {
     <>
       <PageHeader
         title="Provider keys"
-        description="Use your own Anthropic, OpenAI, Google or other provider keys. The provider bills you directly for tokens; Nacre adds routing, fallback and one dashboard, with no markup on tokens."
+        description="Use your own Anthropic, OpenAI, Google or other provider keys. The provider bills you directly for tokens; Erica CFO Labs adds routing, fallback and one dashboard, with no markup on tokens."
       />
 
       <div className="mb-6 flex gap-3 rounded-xl border border-white/[0.08] bg-white/[0.02] p-4 text-sm text-muted-foreground">

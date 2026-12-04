@@ -146,15 +146,15 @@ const ROADMAP = [
 const FAQ = [
   {
     q: 'Is it really a drop-in replacement for the OpenAI SDK?',
-    a: 'Yes — that’s the goal of the API. Point the official OpenAI SDK (or any OpenAI-compatible client) at Nacre’s base URL with your Nacre key. Chat completions, streaming, tool calling and JSON mode use the same request and response shapes, and errors use the same format.',
+    a: 'Yes — that’s the goal of the API. Point the official OpenAI SDK (or any OpenAI-compatible client) at Erica CFO Labs’ base URL with your Erica CFO Labs key. Chat completions, streaming, tool calling and JSON mode use the same request and response shapes, and errors use the same format.',
   },
   {
     q: 'What happens when a provider goes down?',
-    a: 'If a provider fails or times out before the first token, Nacre retries on another provider serving the same model. It only switches to a different model if you used an alias like auto-cheap or explicitly allowed model fallback.',
+    a: 'If a provider fails or times out before the first token, Erica CFO Labs retries on another provider serving the same model. It only switches to a different model if you used an alias like auto-cheap or explicitly allowed model fallback.',
   },
   {
     q: 'What is BYOK, and what does it cost?',
-    a: 'Bring your own key: save your own Anthropic, OpenAI or other provider keys and Nacre uses them for your requests. The provider bills you directly for tokens; Nacre charges a platform fee for routing, fallback and analytics — never a markup on tokens.',
+    a: 'Bring your own key: save your own Anthropic, OpenAI or other provider keys and Erica CFO Labs uses them for your requests. The provider bills you directly for tokens; Erica CFO Labs charges a platform fee for routing, fallback and analytics — never a markup on tokens.',
   },
   {
     q: 'Do you store my prompts?',
@@ -242,7 +242,7 @@ export default function HomePage() {
           id="features"
           eyebrow="Product"
           title="Everything between your code and the model."
-          intro="Nacre handles routing, failover, keys and metering, so you can switch models with a string instead of a rewrite."
+          intro="Erica CFO Labs handles routing, failover, keys and metering, so you can switch models with a string instead of a rewrite."
         >
           <div className="grid gap-4 md:grid-cols-6 [&>*]:min-w-0">
             <Feature
@@ -323,9 +323,9 @@ export default function HomePage() {
               </p>
               <p>
                 That means a GPU can serve your request and mine at the same time. Most mining today
-                produces no useful output because miners have no paying demand. Nacre supplies that
-                demand and passes part of the mining subsidy back to you as lower prices on open
-                models.
+                produces no useful output because miners have no paying demand. Erica CFO Labs
+                supplies that demand and passes part of the mining subsidy back to you as lower
+                prices on open models.
               </p>
               <p className="text-sm">
                 Prices depend on the model and on current market conditions, and are always shown
@@ -342,7 +342,7 @@ export default function HomePage() {
                 ],
                 [
                   'Choice',
-                  'Prefer a specific provider? Pin the model and Nacre routes only there.',
+                  'Prefer a specific provider? Pin the model and Erica CFO Labs routes only there.',
                 ],
               ].map(([t, b]) => (
                 <div key={t} className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5">

@@ -12,7 +12,7 @@ export default function Page() {
         <h1 className="text-4xl font-semibold tracking-tight">Terms of service</h1>
         <p className="mt-6 text-muted-foreground">
           This document is being finalised with our lawyers and will be published here before public
-          launch. Questions in the meantime? Contact the Nacre team.
+          launch. Questions in the meantime? Contact the Erica CFO Labs team.
         </p>
       </main>
       <SiteFooter />

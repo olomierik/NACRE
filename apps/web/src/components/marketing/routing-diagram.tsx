@@ -11,7 +11,7 @@ export function RoutingDiagram() {
     <div
       className="relative font-mono text-xs"
       role="img"
-      aria-label="Diagram: a request is routed to provider A, which times out, so Nacre retries on provider B, which streams the response."
+      aria-label="Diagram: a request is routed to provider A, which times out, so Erica CFO Labs retries on provider B, which streams the response."
     >
       <div className="mb-3 flex items-center gap-2">
         <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-1">

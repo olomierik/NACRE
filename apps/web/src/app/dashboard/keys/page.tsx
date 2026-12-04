@@ -182,7 +182,7 @@ export default function KeysPage() {
     <>
       <PageHeader
         title="API keys"
-        description="Keys authenticate requests to the Nacre API. Treat them like passwords."
+        description="Keys authenticate requests to the Erica CFO Labs API. Treat them like passwords."
         action={
           <Button
             variant="nacre"

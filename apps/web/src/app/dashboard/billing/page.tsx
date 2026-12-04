@@ -85,7 +85,7 @@ function TopUpCard({ summary }: { summary: BillingSummary }) {
           <div>
             <h2 className="font-semibold tracking-tight">Add credits</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Prepaid credits pay for requests on Nacre’s provider keys. They don’t expire.
+              Prepaid credits pay for requests on Erica CFO Labs’ provider keys. They don’t expire.
             </p>
           </div>
           <div role="radiogroup" aria-label="Top-up amount" className="flex flex-wrap gap-2">
@@ -381,7 +381,7 @@ export default function BillingPage() {
           note={
             s && available !== null && BigInt(s.heldMicros) > 0n
               ? `${formatMicros(available, { cents: true })} available · ${formatMicros(s.heldMicros)} reserved for requests in flight`
-              : 'Available for requests on Nacre’s provider keys'
+              : 'Available for requests on Erica CFO Labs’ provider keys'
           }
         />
         <Stat

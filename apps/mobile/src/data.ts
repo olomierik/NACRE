@@ -30,7 +30,8 @@ export function useChainTip() {
         if (live) setTip(t);
       },
       (e: unknown) => {
-        if (live) setError(e instanceof Error ? e.message : 'Could not reach the Nacre server.');
+        if (live)
+          setError(e instanceof Error ? e.message : 'Could not reach the Erica CFO Labs server.');
       },
     );
     return () => {

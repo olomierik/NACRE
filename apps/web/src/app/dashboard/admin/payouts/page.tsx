@@ -285,7 +285,7 @@ function BatchDetail({ id, payouts }: { id: string; payouts: AdminPayouts }) {
       </div>
       {b.payouts.some((p) => p.firstPayout) && draft && (
         <p className="mt-3 text-xs text-muted-foreground">
-          First payouts go to addresses Nacre has never paid. Check them before approving.
+          First payouts go to addresses Erica CFO Labs has never paid. Check them before approving.
         </p>
       )}
 

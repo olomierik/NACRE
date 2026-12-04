@@ -54,7 +54,7 @@ export default function OverviewPage() {
             value: b ? formatMicros(b.balanceMicros, { cents: true }) : '—',
             note:
               b && !hasCredits
-                ? 'Add credits to use Nacre’s provider keys'
+                ? 'Add credits to use Erica CFO Labs’ provider keys'
                 : 'Prepaid, never expires',
             href: '/dashboard/billing',
           },
@@ -124,7 +124,8 @@ export default function OverviewPage() {
           <h2 className="mb-3 font-semibold tracking-tight">Quick start</h2>
           <CodeWindow snippets={quickstartSnippets(publicEnv.NEXT_PUBLIC_API_URL)} />
           <p className="mt-2 text-xs text-muted-foreground">
-            Any OpenAI SDK works: point it at Nacre’s base URL and use your Nacre key.
+            Any OpenAI SDK works: point it at Erica CFO Labs’ base URL and use your Erica CFO Labs
+            key.
           </p>
         </div>
       </div>

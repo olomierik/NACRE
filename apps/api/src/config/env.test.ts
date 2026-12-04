@@ -77,6 +77,11 @@ describe('parseEnv', () => {
     expect(parseEnv({ ...valid, API_PORT: '8080' }).API_PORT).toBe(8080);
   });
 
+  it("listens on the host's PORT unless API_PORT is set", () => {
+    expect(parseEnv({ ...valid, PORT: '8080' }).API_PORT).toBe(8080);
+    expect(parseEnv({ ...valid, PORT: '8080', API_PORT: '4001' }).API_PORT).toBe(4001);
+  });
+
   it('rejects missing and malformed variables, naming them', () => {
     expect(() => parseEnv({})).toThrow(EnvError);
     expect(() => parseEnv({ ...valid, DATABASE_URL: 'mysql://x' })).toThrow(/DATABASE_URL/);

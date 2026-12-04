@@ -13,7 +13,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
     <div className="grid min-h-dvh lg:grid-cols-2">
       <div className="flex flex-col px-6 py-8 sm:px-12">
-        <Link href="/" aria-label="Nacre home" className="w-fit">
+        <Link href="/" aria-label="Erica CFO Labs home" className="w-fit">
           <Logo />
         </Link>
         <main className="flex flex-1 items-center justify-center py-12">

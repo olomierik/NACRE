@@ -56,8 +56,8 @@ function PasswordStep({
   return (
     <form onSubmit={submit} className="grid gap-4">
       <p className="text-sm text-muted-foreground">
-        This password encrypts the wallet in this browser (scrypt + AES-256-GCM). Nacre never sees
-        it and can’t reset it: if you forget it, restore from your recovery phrase.
+        This password encrypts the wallet in this browser (scrypt + AES-256-GCM). Erica CFO Labs
+        never sees it and can’t reset it: if you forget it, restore from your recovery phrase.
       </p>
       <Field id="wallet-password" label="Wallet password">
         <Input
@@ -108,7 +108,7 @@ function CreateWallet({ network }: { network: PearlNetwork }) {
             • You’ll get a {WORDS}-word recovery phrase. It is the only way to restore this wallet.
           </li>
           <li>• Write it on paper. Don’t screenshot it, email it or store it in the cloud.</li>
-          <li>• Nacre never receives it. If you lose it, nobody can recover your PRL.</li>
+          <li>• Erica CFO Labs never receives it. If you lose it, nobody can recover your PRL.</li>
         </ul>
         <Button
           variant="nacre"
@@ -343,8 +343,8 @@ export function Onboarding({ network }: { network: PearlNetwork }) {
           PRL safe
         </p>
         <p>
-          Keys are made and used only in this browser. Nacre’s servers never receive your phrase,
-          keys or password.
+          Keys are made and used only in this browser. Erica CFO Labs’ servers never receive your
+          phrase, keys or password.
         </p>
         <p>
           The phrase is stored encrypted on this device; the page has a strict security policy that

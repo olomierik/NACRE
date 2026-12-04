@@ -132,7 +132,7 @@ const providerKeyInvalid = (providerNames: string) =>
   new AppError(
     403,
     'permission_error',
-    `Your saved ${providerNames} API key was rejected by the provider. Update it in the Nacre dashboard under Provider keys.`,
+    `Your saved ${providerNames} API key was rejected by the provider. Update it in the Erica CFO Labs dashboard under Provider keys.`,
     { code: 'provider_key_invalid' },
   );
 
@@ -149,7 +149,7 @@ function insufficientCredits(
   return new AppError(
     402,
     'insufficient_quota',
-    `You don't have enough credits for this request: it may cost up to ${usd(holdMicros)} and ${usd(available)} is available. Add credits in the Nacre dashboard${hint}.`,
+    `You don't have enough credits for this request: it may cost up to ${usd(holdMicros)} and ${usd(available)} is available. Add credits in the Erica CFO Labs dashboard${hint}.`,
     { code: 'insufficient_quota' },
   );
 }
@@ -334,7 +334,7 @@ export function inferenceRoutes(app: FastifyInstance, deps: InferenceDeps): void
         throw new AppError(
           429,
           'rate_limit_error',
-          `Your ${state.plan} plan includes ${q.limit} bring-your-own-key requests per month and they're used up. Upgrade your plan in the Nacre dashboard.`,
+          `Your ${state.plan} plan includes ${q.limit} bring-your-own-key requests per month and they're used up. Upgrade your plan in the Erica CFO Labs dashboard.`,
           { code: 'byok_quota_exceeded' },
         );
       }

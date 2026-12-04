@@ -152,16 +152,16 @@ export default function ModelsPage() {
         )}
       </Card>
       <p className="mt-3 text-xs text-muted-foreground">
-        Requests on your own provider keys are billed by that provider; Nacre charges only its
-        platform fee for them. Prices are in US dollars.
+        Requests on your own provider keys are billed by that provider; Erica CFO Labs charges only
+        its platform fee for them. Prices are in US dollars.
       </p>
 
       {(catalog.data?.aliases.length ?? 0) > 0 && (
         <div className="mt-8">
           <h2 className="font-semibold tracking-tight">Routing aliases</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Use an alias as the model and Nacre picks the best available model from its group,
-            falling back to the next one if a provider fails.
+            Use an alias as the model and Erica CFO Labs picks the best available model from its
+            group, falling back to the next one if a provider fails.
           </p>
           <div className="mt-4 grid gap-3 md:grid-cols-3">
             {catalog.data?.aliases.map((a) => (

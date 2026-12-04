@@ -7,8 +7,8 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: {
-    default: 'Nacre — One API for every AI model',
-    template: '%s · Nacre',
+    default: 'Erica CFO Labs — One API for every AI model',
+    template: '%s · Erica CFO Labs',
   },
   description:
     'One OpenAI-compatible API for Claude, GPT, Gemini and open models. Automatic fallback, bring your own key, and low-cost open models served by GPUs that also mine Pearl.',

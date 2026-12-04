@@ -136,7 +136,7 @@ export function LoginForm() {
         title="Welcome back"
         subtitle={
           <>
-            New to Nacre?{' '}
+            New to Erica CFO Labs?{' '}
             <Link href="/signup" className="text-foreground underline-offset-4 hover:underline">
               Create an account
             </Link>

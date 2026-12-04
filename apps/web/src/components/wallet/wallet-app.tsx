@@ -151,7 +151,7 @@ export function WalletApp() {
       {mismatch && (
         <div className="mb-6">
           <FormAlert>
-            This wallet was made for {walletNetwork}, but Nacre’s node runs {serverNetwork}.
+            This wallet was made for {walletNetwork}, but Erica CFO Labs’ node runs {serverNetwork}.
             Balances and payments are unavailable here.
           </FormAlert>
         </div>

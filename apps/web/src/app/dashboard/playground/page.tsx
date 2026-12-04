@@ -210,7 +210,7 @@ export default function PlaygroundPage() {
     <>
       <PageHeader
         title="Playground"
-        description="Chat with any model through the Nacre API. Requests are billed to your account like any other."
+        description="Chat with any model through the Erica CFO Labs API. Requests are billed to your account like any other."
         action={
           <Button
             variant="outline"
@@ -328,7 +328,7 @@ export default function PlaygroundPage() {
           <div className="flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">
             {messages.length === 0 && (
               <p className="py-16 text-center text-sm text-muted-foreground">
-                Send a message to start. Nothing you type here is stored by Nacre.
+                Send a message to start. Nothing you type here is stored by Erica CFO Labs.
               </p>
             )}
             {messages.map((m, i) => (

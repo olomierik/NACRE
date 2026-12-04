@@ -91,8 +91,8 @@ function PasswordStep({
     <Card>
       <Text style={styles.label}>Choose a wallet password</Text>
       <Body muted>
-        It encrypts the wallet on this phone (scrypt + AES-256-GCM). Nacre never sees it and can’t
-        reset it: if you forget it, restore from your recovery phrase.
+        It encrypts the wallet on this phone (scrypt + AES-256-GCM). Erica CFO Labs never sees it
+        and can’t reset it: if you forget it, restore from your recovery phrase.
       </Body>
       <PasswordField label="Wallet password" isNew onChange={(t) => (pw.current = t)} />
       <PasswordField
@@ -136,7 +136,8 @@ function CreateWallet({ network, onBack }: { network: PearlNetwork; onBack: () =
           <Text style={styles.label}>Your recovery phrase</Text>
           <Body muted>
             Write these {WORDS} words on paper, in order. They are the only way to restore this
-            wallet. Don’t screenshot them or store them in the cloud. Nacre never receives them.
+            wallet. Don’t screenshot them or store them in the cloud. Erica CFO Labs never receives
+            them.
           </Body>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {words.map((w, i) => (
@@ -293,12 +294,13 @@ export function Onboarding() {
         {error || tip ? (
           <View style={styles.center}>
             <Alert>
-              {error ?? `The Nacre server is on an unknown network (${tip?.network ?? ''}).`}
+              {error ??
+                `The Erica CFO Labs server is on an unknown network (${tip?.network ?? ''}).`}
             </Alert>
             <Button label="Try again" onPress={retry} />
           </View>
         ) : (
-          <Loading label="Connecting to Nacre…" />
+          <Loading label="Connecting to Erica CFO Labs…" />
         )}
       </Screen>
     );
@@ -307,13 +309,13 @@ export function Onboarding() {
   const banner = networkBanner(network);
   return (
     <Screen>
-      <Title>Nacre Wallet</Title>
+      <Title>Erica CFO Labs Wallet</Title>
       {banner && <Alert tone="amber">{banner.text}</Alert>}
       {mode === 'choose' && (
         <Card>
           <Body>
-            A Pearl (PRL) wallet that keeps your keys on this phone. Nacre never sees your recovery
-            phrase or password, and can’t move your PRL.
+            A Pearl (PRL) wallet that keeps your keys on this phone. Erica CFO Labs never sees your
+            recovery phrase or password, and can’t move your PRL.
           </Body>
           <Button
             label="Create a new wallet"

@@ -314,7 +314,7 @@ export default function AdminProvidersPage() {
     <>
       <PageHeader
         title="Providers"
-        description="Upstream APIs, their platform keys and whether Nacre may resell them."
+        description="Upstream APIs, their platform keys and whether Erica CFO Labs may resell them."
         action={
           <Button
             variant="outline"
@@ -382,7 +382,7 @@ export default function AdminProvidersPage() {
                     if (
                       v &&
                       !window.confirm(
-                        `Allow reselling ${p.name} with Nacre's platform key? Confirm you have reviewed their terms.`,
+                        `Allow reselling ${p.name} with Erica CFO Labs' platform key? Confirm you have reviewed their terms.`,
                       )
                     )
                       return;

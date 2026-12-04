@@ -47,7 +47,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   if (me.isError) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-2 px-6 text-center">
-        <p className="font-medium">We couldn’t reach the Nacre API.</p>
+        <p className="font-medium">We couldn’t reach the Erica CFO Labs API.</p>
         <p className="text-sm text-muted-foreground">{me.error.message}</p>
       </div>
     );

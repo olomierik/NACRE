@@ -263,6 +263,6 @@ export const STEP_LABELS: Record<StepName, string> = {
 /** Agent endpoints have no public port, so the key check becomes a private-connection check. */
 export function stepLabel(step: StepName, connection: MinerEndpoint['connection']): string {
   return connection === 'agent' && step === 'auth_required'
-    ? 'Only reachable through Nacre'
+    ? 'Only reachable through Erica CFO Labs'
     : STEP_LABELS[step];
 }
