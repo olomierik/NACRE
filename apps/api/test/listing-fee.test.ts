@@ -198,7 +198,7 @@ describe('listing fee (M19)', () => {
     const hash = chain.mine({
       to: FEE_ADDRESS,
       wei: QUOTED_WEI,
-      at: new Date(Date.now() - 60_000),
+      at: new Date(Date.now() - 20_000),
     });
     const res = await call('POST', `/api/miner/listing-fee-quotes/${q.id}/payment`, {
       txHash: hash,
@@ -334,7 +334,7 @@ describe('listing fee (M19)', () => {
     const hash = chain.mine({
       to: FEE_ADDRESS,
       wei: QUOTED_WEI,
-      at: new Date(Date.now() - 60_000),
+      at: new Date(Date.now() - 20_000),
     });
     await call('POST', `/api/miner/listing-fee-quotes/${q.id}/payment`, { txHash: hash });
     await db.provider.update({ where: { id: ep }, data: { status: 'suspended' } });

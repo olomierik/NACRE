@@ -96,7 +96,10 @@ export async function buildTestApp(
   const db = createDb(env.DATABASE_URL);
   // Each test app gets its own Redis key namespace.
   const redis = createRedis(env.REDIS_URL, opts.redisPrefix ?? `test:${randomUUID()}:`);
-  const catalog = catalogCache(db, 0);
+  // Same rule as the app: with a fee address set, only paid listings route.
+  const catalog = catalogCache(db, 0, {
+    requirePaidListings: env.LISTING_FEE_ADDRESS !== undefined,
+  });
   const logs: string[] = [];
   const notifications: Notification[] = [];
   const deps: AppDeps = {
