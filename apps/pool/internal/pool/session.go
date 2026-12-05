@@ -45,7 +45,7 @@ const (
 	errNotSubscribe = 25
 )
 
-var workerName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
+var workerName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
 // sessionJob is a job as one connection received it (its coinbase may be its own).
 type sessionJob struct {
@@ -212,7 +212,7 @@ func (s *session) authorize(id json.RawMessage, params []json.RawMessage) bool {
 		worker = "default"
 	}
 	if !workerName.MatchString(worker) {
-		return s.reply(id, nil, errUnauthorized, "worker name: 1-32 letters, digits, _ or -")
+		return s.reply(id, nil, errUnauthorized, "worker name: 1-64 letters, digits, dots, _ or -")
 	}
 	script, err := config.PayoutScript(address, s.p.set.Params)
 	if err != nil {

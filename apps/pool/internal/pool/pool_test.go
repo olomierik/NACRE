@@ -183,11 +183,10 @@ func dial(t *testing.T, addr string) *client {
 	return &client{t: t, conn: conn, r: bufio.NewReader(conn)}
 }
 
-// share builds a certificate for the job as the gateway would, and its submit params.
-func share(t *testing.T, notify msg, en1 string, en2 string, fill byte, user string) []any {
+// submitParams builds a certificate for the job as the gateway would, and its submit params.
+func submitParams(t *testing.T, notify msg, en2 string, fill byte, user string) []any {
 	t.Helper()
-	cert, certHex := testutil.Cert(t, fill)
-	_ = cert
+	_, certHex := testutil.Cert(t, fill)
 	return []any{user, notify.Params[0], en2, notify.Params[7], certHex}
 }
 
@@ -231,7 +230,7 @@ func TestStratumFlow(t *testing.T) {
 	}
 
 	user := miner + ".rig-1"
-	ok := c.call("mining.submit", share(t, notify, en1, "00000001", 0x01, user)...)
+	ok := c.call("mining.submit", submitParams(t, notify, "00000001", 0x01, user)...)
 	if string(ok.Result) != "true" {
 		t.Fatalf("share refused: %v", ok.Error)
 	}
@@ -244,21 +243,21 @@ func TestStratumFlow(t *testing.T) {
 		t.Fatal("share must be judged at the connection's share target")
 	}
 
-	dup := c.call("mining.submit", share(t, notify, en1, "00000001", 0x01, user)...)
+	dup := c.call("mining.submit", submitParams(t, notify, "00000001", 0x01, user)...)
 	if dup.Error == nil || dup.Error[0].(float64) != errDuplicate {
 		t.Fatalf("duplicate: %v", dup.Error)
 	}
-	low := c.call("mining.submit", share(t, notify, en1, "00000002", 0xff, user)...)
+	low := c.call("mining.submit", submitParams(t, notify, "00000002", 0xff, user)...)
 	if low.Error == nil || low.Error[0].(float64) != errLowDiff {
 		t.Fatalf("low difficulty: %v", low.Error)
 	}
-	wrongUser := c.call("mining.submit", share(t, notify, en1, "00000003", 0x02, testutil.Address(t, 0x22)+".x")...)
+	wrongUser := c.call("mining.submit", submitParams(t, notify, "00000003", 0x02, testutil.Address(t, 0x22)+".x")...)
 	if wrongUser.Error == nil {
 		t.Fatal("another user's share must be refused")
 	}
 
 	// A block: submitted to pearld and recorded with the coinbase payouts.
-	blk := c.call("mining.submit", share(t, notify, en1, "00000004", 0xbb, user)...)
+	blk := c.call("mining.submit", submitParams(t, notify, "00000004", 0xbb, user)...)
 	if string(blk.Result) != "true" {
 		t.Fatalf("block share refused: %v", blk.Error)
 	}
@@ -312,7 +311,7 @@ func TestNewTipMakesOldJobsStaleAndPaysTheWindow(t *testing.T) {
 	if !bytes.Contains(coinb2, mustScript(t, a)) || !bytes.Contains(coinb2, mustScript(t, b)) {
 		t.Fatal("the job must pay both miners in the window")
 	}
-	stale := c.call("mining.submit", share(t, first, subResult[1].(string), "00000001", 0x01, a+".w")...)
+	stale := c.call("mining.submit", submitParams(t, first, "00000001", 0x01, a+".w")...)
 	if stale.Error == nil || stale.Error[0].(float64) != errStale {
 		t.Fatalf("old job: %v", stale.Error)
 	}
