@@ -1,0 +1,45 @@
+{
+  "name": "nacre",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "husky",
+    "db:migrate": "pnpm --filter @nacre/api db:migrate",
+    "db:deploy": "pnpm --filter @nacre/api db:deploy",
+    "db:seed": "pnpm --filter @nacre/api db:seed",
+    "providers": "pnpm --filter @nacre/api providers",
+    "db:backup": "pnpm --filter @nacre/api db:backup"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@types/node": "22.20.7",
+    "eslint": "9.39.5",
+    "eslint-config-prettier": "10.1.9",
+    "globals": "17.15.0",
+    "husky": "9.1.7",
+    "lint-staged": "17.6.3",
+    "prettier": "3.10.1",
+    "turbo": "2.11.13",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,mjs,cjs}": [
+      "prettier --write",
+      "eslint --flag v10_config_lookup_from_file --no-warn-ignored --max-warnings=0"
+    ],
+    "*.{json,md,yml,yaml,css}": "prettier --write"
+  }
+}

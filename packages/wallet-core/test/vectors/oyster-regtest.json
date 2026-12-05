@@ -1,0 +1,14 @@
+{
+  "_source": "Addresses returned by the official oyster wallet (v1.6.1, built from pearl@88b0d21) on regtest, created from the BIP-39 test mnemonic: getnewaddress x3 (receive 0..2) and getrawchangeaddress x2 (change 0..1).",
+  "mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+  "network": "regtest",
+  "receive": [
+    "rprl1p8wpt9v4frpf3tkn0srd97pksgsxc5hs52lafxwru9kgeephvs7rqpdsa55",
+    "rprl1p90h6z3p36n9hrzy7580h5l429uwchyg8uc9sz4jwzhdtuhqdl5eq9v4cv4",
+    "rprl1p40qqa84kpphe5vtcwd8zv7v6w7p62cmupf6f60mf8pxdkcv2455qmllmyw"
+  ],
+  "change": [
+    "rprl1p6uav7en8k7zsumsqugdmg5j6930zmzy4dg7jcddshsr0fvxlqx7qqv0pfk",
+    "rprl1pwhn9lzpaukrjwvwe365x7hcgvtcfywwsaxcq7j04jgrfcxzdq23qf0cxcd"
+  ]
+}

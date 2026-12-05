@@ -1,0 +1,8 @@
+# Netlify site for the web app. In the Netlify UI set Package directory = apps/web and
+# leave Base directory empty, so pnpm installs at the repo root and this file is read.
+# Node comes from the repo-root .nvmrc; pnpm from package.json "packageManager".
+# Next.js runs on Netlify's OpenNext adapter, which Netlify sets up automatically.
+# https://docs.netlify.com/build/configure-builds/monorepos/
+# https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/
+[build]
+  command = "pnpm exec turbo run build --filter=@nacre/web"

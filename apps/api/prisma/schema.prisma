@@ -1,0 +1,795 @@
+// Nacre data model. Hosted on Supabase Postgres (public schema).
+// Every table MUST have row level security enabled in its migration (see the RLS block in
+// the init migration and test/rls.test.ts): Supabase exposes `public` through its Data API.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  developer
+  miner
+  admin
+}
+
+enum AccountStatus {
+  active
+  suspended
+}
+
+/// Mirrors a Supabase Auth user. `id` is auth.users.id (the JWT `sub`); credentials,
+/// email verification and 2FA live in Supabase Auth, never here.
+model User {
+  id        String   @id @db.Uuid
+  email     String
+  role      UserRole @default(developer)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  ownedAccounts Account[]
+  apiKeys       ApiKey[]
+  auditLogs     AuditLog[]
+  miner         Miner?
+
+  @@index([email])
+  @@map("users")
+}
+
+/// Billing/usage boundary. A user's personal account has id = user id.
+model Account {
+  id                String        @id @default(uuid(7)) @db.Uuid
+  ownerUserId       String        @map("owner_user_id") @db.Uuid
+  name              String
+  status            AccountStatus @default(active)
+  /// Integer micro-dollars (CLAUDE.md rule 4).
+  creditLimitMicros BigInt        @default(0) @map("credit_limit_micros")
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  owner            User                 @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  apiKeys          ApiKey[]
+  credentials      ProviderCredential[]
+  settings         AccountSettings?
+  /// Stripe Customer for this account (created on first checkout).
+  stripeCustomerId String?              @unique @map("stripe_customer_id")
+
+  @@index([ownerUserId])
+  @@map("accounts")
+}
+
+/// Secret is shown once; only its SHA-256 hash and a visible prefix are stored.
+model ApiKey {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  createdByUserId String    @map("created_by_user_id") @db.Uuid
+  name            String
+  /// First 12 chars, e.g. "nk_live_abcd" — safe to display.
+  prefix          String
+  /// Hex SHA-256 of the full key.
+  hash            String    @unique
+  lastUsedAt      DateTime? @map("last_used_at") @db.Timestamptz(3)
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  account   Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  createdBy User    @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, createdAt])
+  @@map("api_keys")
+}
+
+/// Append-only record of security-relevant actions.
+model AuditLog {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  accountId   String?  @map("account_id") @db.Uuid
+  action      String
+  target      String?
+  meta        Json     @default("{}")
+  ip          String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([accountId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Model catalogue and providers (M3). Upstream names and prices are data, managed by
+// admins (seed: prisma/catalog.seed.json); never hard-coded (CLAUDE.md rule 11).
+// ---------------------------------------------------------------------------
+
+enum ProviderAdapter {
+  openai_compat
+  anthropic
+  gemini
+}
+
+enum ProviderKind {
+  platform
+  miner
+}
+
+/// How Nacre reaches a miner endpoint.
+enum MinerConnection {
+  /// A public HTTPS URL the miner registered (M10).
+  https
+  /// The Nacre agent's outbound WebSocket (M13); baseUrl is agent://<id>/v1.
+  agent
+}
+
+enum ProviderStatus {
+  active
+  paused
+  suspended
+}
+
+/// A model as developers see it, e.g. "qwen/qwen3.7-plus". Prices are what we charge.
+model Model {
+  id                     String   @id @default(uuid(7)) @db.Uuid
+  /// Unified public id used as `model` in API requests.
+  slug                   String   @unique
+  displayName            String   @map("display_name")
+  vendor                 String
+  family                 String?
+  contextLength          Int      @map("context_length")
+  maxOutputTokens        Int      @map("max_output_tokens")
+  /// Integer micro-dollars per 1M tokens (CLAUDE.md rule 4).
+  inputPriceMicrosPer1M  BigInt   @map("input_price_micros_per_1m")
+  outputPriceMicrosPer1M BigInt   @map("output_price_micros_per_1m")
+  supportsTools          Boolean  @default(false) @map("supports_tools")
+  supportsVision         Boolean  @default(false) @map("supports_vision")
+  supportsJsonMode       Boolean  @default(false) @map("supports_json_mode")
+  active                 Boolean  @default(true)
+  /// Exact model id a Pearl vLLM miner must serve for this model (what its /v1/models
+  /// lists). Null = miners cannot serve this model. Admin-managed (CLAUDE.md rule 11).
+  minerModelName         String?  @map("miner_model_name")
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  routes ProviderModel[]
+
+  @@map("models")
+}
+
+/// Admin-defined equivalence group, e.g. "auto-cheap" → ordered model ids.
+model ModelAlias {
+  alias       String   @id
+  description String?
+  /// Ordered list of Model.id.
+  modelIds    String[] @map("model_ids") @db.Uuid
+  /// Router policy, e.g. {"weights": {"price": 0.7, "latency": 0.1, ...}}.
+  policy      Json     @default("{}")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("model_aliases")
+}
+
+/// An upstream API we route to. New providers start with resale disabled.
+model Provider {
+  id                    String          @id @default(uuid(7)) @db.Uuid
+  slug                  String          @unique
+  name                  String
+  adapter               ProviderAdapter
+  kind                  ProviderKind    @default(platform)
+  baseUrl               String          @map("base_url")
+  /// Platform API key, AES-256-GCM envelope-encrypted (lib/crypto/envelope.ts).
+  platformKeyCiphertext Bytes?          @map("platform_key_ciphertext")
+  platformKeyWrappedKey Bytes?          @map("platform_key_wrapped_key")
+  platformKeyLast4      String?         @map("platform_key_last4")
+  /// Founder-reviewed: may we resell this provider with our platform key?
+  resaleAllowed         Boolean         @default(false) @map("resale_allowed")
+  extraHeaders          Json            @default("{}") @map("extra_headers")
+  /// Request params this provider rejects; stripped before forwarding.
+  unsupportedParams     String[]        @default([]) @map("unsupported_params")
+  /// Max wait for response headers / first token.
+  firstTokenTimeoutMs   Int             @default(30000) @map("first_token_timeout_ms")
+  status                ProviderStatus  @default(active)
+  /// 0..1, used by the router (miners start low in Phase 2).
+  trustScore            Float           @default(1) @map("trust_score")
+  /// Miner endpoints only (kind = miner): owner, onboarding and health state.
+  minerId               String?         @map("miner_id") @db.Uuid
+  onboardedAt           DateTime?       @map("onboarded_at") @db.Timestamptz(3)
+  healthFailures        Int             @default(0) @map("health_failures")
+  lastHealthAt          DateTime?       @map("last_health_at") @db.Timestamptz(3)
+  lastSpotCheckAt       DateTime?       @map("last_spot_check_at") @db.Timestamptz(3)
+  connection            MinerConnection @default(https)
+  /// Agent endpoints: SHA-256 (hex) of the agent token; the token is shown once.
+  agentTokenHash        String?         @unique @map("agent_token_hash")
+  /// Visible start of the agent token (`nat_abcd`), to tell tokens apart.
+  agentTokenPrefix      String?         @map("agent_token_prefix")
+  /// What the agent last reported: version, GPUs, miner model, node sync (no secrets).
+  agentInfo             Json?           @map("agent_info")
+  agentConnectedAt      DateTime?       @map("agent_connected_at") @db.Timestamptz(3)
+  agentSeenAt           DateTime?       @map("agent_seen_at") @db.Timestamptz(3)
+  createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  routes      ProviderModel[]
+  credentials ProviderCredential[]
+  miner       Miner?               @relation(fields: [minerId], references: [id], onDelete: Restrict)
+  checks      MinerCheck[]
+  listing     Listing?
+
+  @@index([minerId])
+  @@map("providers")
+}
+
+/// Which provider serves which model, under what upstream name and cost.
+model ProviderModel {
+  providerId          String   @map("provider_id") @db.Uuid
+  modelId             String   @map("model_id") @db.Uuid
+  upstreamModelName   String   @map("upstream_model_name")
+  /// What the provider charges us, integer micro-dollars per 1M tokens.
+  costInMicrosPer1M   BigInt   @map("cost_in_micros_per_1m")
+  costOutMicrosPer1M  BigInt   @map("cost_out_micros_per_1m")
+  maxConcurrency      Int?     @map("max_concurrency")
+  /// e.g. {"supportsVision": false} when this provider can't do what the model can.
+  capabilityOverrides Json     @default("{}") @map("capability_overrides")
+  active              Boolean  @default(true)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  model    Model    @relation(fields: [modelId], references: [id], onDelete: Restrict)
+
+  @@id([providerId, modelId])
+  @@index([modelId])
+  @@map("provider_models")
+}
+
+// ---------------------------------------------------------------------------
+// Bring your own key (M3c)
+// ---------------------------------------------------------------------------
+
+enum CredentialStatus {
+  valid
+  invalid
+}
+
+enum ByokPolicy {
+  /// Use the account's own key when it has one for the provider; otherwise the platform key.
+  byok_first
+  /// Only ever use the account's own keys.
+  byok_only
+  /// Ignore saved keys; always use platform keys.
+  platform_only
+}
+
+enum Plan {
+  free
+  pro
+  team
+}
+
+/// A developer's own provider API key. Envelope-encrypted (lib/crypto/envelope.ts),
+/// decrypted only in memory per request, never returned by any API (last 4 only).
+model ProviderCredential {
+  id              String           @id @default(uuid(7)) @db.Uuid
+  accountId       String           @map("account_id") @db.Uuid
+  providerId      String           @map("provider_id") @db.Uuid
+  keyCiphertext   Bytes            @map("key_ciphertext")
+  wrappedDataKey  Bytes            @map("wrapped_data_key")
+  last4           String
+  status          CredentialStatus @default(valid)
+  lastCheckedAt   DateTime?        @map("last_checked_at") @db.Timestamptz(3)
+  /// Why it was marked invalid (safe, provider-generic text — never the key).
+  lastError       String?          @map("last_error")
+  createdByUserId String           @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Restrict)
+
+  @@unique([accountId, providerId])
+  @@map("provider_credentials")
+}
+
+model AccountSettings {
+  accountId             String     @id @map("account_id") @db.Uuid
+  byokPolicy            ByokPolicy @default(byok_first) @map("byok_policy")
+  /// Opt-in: may requests that have a BYOK route fall back to paid platform keys?
+  allowPlatformFallback Boolean    @default(false) @map("allow_platform_fallback")
+  /// Opt-in: may a concrete-model request fall back to an equivalent model?
+  allowModelFallback    Boolean    @default(false) @map("allow_model_fallback")
+  logPrompts            Boolean    @default(false) @map("log_prompts")
+  plan                  Plan       @default(free)
+  stripeSubscriptionId  String?    @unique @map("stripe_subscription_id")
+  /// Stripe subscription status (active, trialing, past_due, canceled, …).
+  subscriptionStatus    String?    @map("subscription_status")
+  currentPeriodEnd      DateTime?  @map("current_period_end") @db.Timestamptz(3)
+  updatedAt             DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("account_settings")
+}
+
+// ---------------------------------------------------------------------------
+// Metering, credits and billing (M4)
+// ---------------------------------------------------------------------------
+
+enum LedgerType {
+  topup
+  usage
+  platform_fee
+  subscription
+  refund
+  miner_earning
+  payout
+  /// Gives a payout's amount back to the miner when its batch fails before paying.
+  payout_reversal
+  adjustment
+}
+
+enum UsageStatus {
+  success
+  error
+  client_closed
+}
+
+enum UsageCredential {
+  platform
+  byok
+}
+
+/// Append-only money ledger (CLAUDE.md rule 5): balances are SUM(amountMicros). A database
+/// trigger rejects UPDATE and DELETE. Every row has an idempotency key.
+model LedgerEntry {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  idempotencyKey String     @unique @map("idempotency_key")
+  accountId      String?    @map("account_id") @db.Uuid
+  /// Miner earnings / payouts. Exactly one of accountId and minerId is set (CHECK constraint).
+  minerId        String?    @map("miner_id") @db.Uuid
+  miner          Miner?     @relation(fields: [minerId], references: [id], onDelete: Restrict)
+  type           LedgerType
+  /// Signed integer micro-dollars: credits positive, debits negative.
+  amountMicros   BigInt     @map("amount_micros")
+  currency       String     @default("USD")
+  /// What caused it: request id, Stripe object id, …
+  refId          String?    @map("ref_id")
+  description    String?
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([accountId, createdAt])
+  @@index([minerId, createdAt])
+  @@map("ledger_entries")
+}
+
+/// One row per inference request (metadata only — never prompt or completion text).
+model UsageEvent {
+  id                String          @id @default(uuid(7)) @db.Uuid
+  requestId         String          @unique @map("request_id")
+  accountId         String          @map("account_id") @db.Uuid
+  /// Null for requests made from the dashboard playground (signed-in session, no API key).
+  apiKeyId          String?         @map("api_key_id") @db.Uuid
+  modelId           String?         @map("model_id") @db.Uuid
+  modelSlug         String          @map("model_slug")
+  providerId        String?         @map("provider_id") @db.Uuid
+  credentialSource  UsageCredential @map("credential_source")
+  inputTokens       Int             @default(0) @map("input_tokens")
+  outputTokens      Int             @default(0) @map("output_tokens")
+  cachedTokens      Int             @default(0) @map("cached_tokens")
+  /// True when the upstream sent no usage and tokens were estimated from text length.
+  usageEstimated    Boolean         @default(false) @map("usage_estimated")
+  /// What we charged (platform: token price; BYOK: platform fee). Integer micro-dollars.
+  priceMicros       BigInt          @default(0) @map("price_micros")
+  /// What the provider charged us (0 for BYOK).
+  costMicros        BigInt          @default(0) @map("cost_micros")
+  platformFeeMicros BigInt          @default(0) @map("platform_fee_micros")
+  latencyMs         Int?            @map("latency_ms")
+  ttftMs            Int?            @map("ttft_ms")
+  stream            Boolean         @default(false)
+  status            UsageStatus
+  errorCode         String?         @map("error_code")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([accountId, createdAt])
+  @@index([apiKeyId, createdAt])
+  @@map("usage_events")
+}
+
+/// Stripe webhook events already processed (idempotency).
+model StripeEvent {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  stripeEventId String   @unique @map("stripe_event_id")
+  type          String
+  processedAt   DateTime @default(now()) @map("processed_at") @db.Timestamptz(3)
+
+  @@map("stripe_events")
+}
+
+// ---------------------------------------------------------------------------
+// Pearl chain index (M7). Every output on the chain, so any wallet can see its full
+// history without registering addresses first. Values are integer grains.
+// ---------------------------------------------------------------------------
+
+/// A block in our view of the best chain. Rolled back on reorg.
+model ChainBlock {
+  height   Int      @id
+  hash     String   @unique
+  prevHash String   @map("prev_hash")
+  time     DateTime @db.Timestamptz(3)
+  txCount  Int      @map("tx_count")
+
+  @@map("chain_blocks")
+}
+
+/// A transaction output. `height` is null while the creating transaction is in the
+/// mempool; `spentHeight` is null while unspent or spent only in the mempool.
+model ChainTxOut {
+  txid        String
+  vout        Int
+  /// Decoded address (bech32m), or null for non-address outputs (e.g. OP_RETURN).
+  address     String?
+  valueGrains BigInt  @map("value_grains")
+  scriptHex   String  @map("script_hex")
+  height      Int?
+  coinbase    Boolean @default(false)
+  spentByTxid String? @map("spent_by_txid")
+  spentByVin  Int?    @map("spent_by_vin")
+  spentHeight Int?    @map("spent_height")
+
+  @@id([txid, vout])
+  @@index([address])
+  @@index([height])
+  @@index([spentHeight])
+  @@index([spentByTxid])
+  @@map("chain_txouts")
+}
+
+// ---------------------------------------------------------------------------
+// Compute network: miners (M10)
+// ---------------------------------------------------------------------------
+
+enum MinerStatus {
+  active
+  suspended
+}
+
+enum PayoutAsset {
+  PRL
+  USDT
+}
+
+/// A GPU owner serving inference. Endpoints are `Provider` rows with kind = miner.
+model Miner {
+  id                     String      @id @default(uuid(7)) @db.Uuid
+  userId                 String      @unique @map("user_id") @db.Uuid
+  displayName            String      @map("display_name")
+  /// Public Pearl address only (validated with wallet-core for PEARL_NETWORK).
+  payoutAddress          String?     @map("payout_address")
+  /// When payoutAddress was last set; payouts wait PAYOUT_ADDRESS_HOLD_HOURS after it (M12).
+  payoutAddressChangedAt DateTime?   @map("payout_address_changed_at") @db.Timestamptz(3)
+  payoutAsset            PayoutAsset @default(PRL) @map("payout_asset")
+  status                 MinerStatus @default(active)
+  createdAt              DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  endpoints     Provider[]
+  ledgerEntries LedgerEntry[]
+  payouts       Payout[]
+  listings      Listing[]
+
+  @@map("miners")
+}
+
+enum ListingStatus {
+  listed
+  delisted
+}
+
+/// A miner endpoint (one GPU box serving one model) offered on the GPU marketplace at the
+/// owner's price (M18). Miner endpoints only receive traffic while listed. Developers pay
+/// the listing price (never above the model's list price); the owner earns it minus the
+/// marketplace commission and the network fee (docs/DECISIONS.md "GPU marketplace (M18)").
+model Listing {
+  id                  String        @id @default(uuid(7)) @db.Uuid
+  providerId          String        @unique @map("provider_id") @db.Uuid
+  minerId             String        @map("miner_id") @db.Uuid
+  /// Owner's price, integer micro-dollars per 1M tokens (CLAUDE.md rule 4).
+  priceInMicrosPer1M  BigInt        @map("price_in_micros_per_1m")
+  priceOutMicrosPer1M BigInt        @map("price_out_micros_per_1m")
+  status              ListingStatus @default(listed)
+  delistedAt          DateTime?     @map("delisted_at") @db.Timestamptz(3)
+  /// End of the last confirmed listing-fee period (M19). With the fee on, the listing
+  /// routes only while this is in the future. Derived from listing_fee_payments.
+  paidThrough         DateTime?     @map("paid_through") @db.Timestamptz(3)
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  provider Provider            @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  miner    Miner               @relation(fields: [minerId], references: [id], onDelete: Restrict)
+  quotes   ListingFeeQuote[]
+  payments ListingFeePayment[]
+
+  @@index([minerId])
+  @@index([status])
+  @@map("listings")
+}
+
+// ---------------------------------------------------------------------------
+// Listing fee (M19): paid in ETH on Robinhood Chain to a public Nacre address whose keys
+// stay offline. Amounts in wei are NUMERIC(78,0) (CLAUDE.md rule 4: integers only).
+// ---------------------------------------------------------------------------
+
+/// What to send for one fee period, at the ETH/USD rate when it was asked for.
+model ListingFeeQuote {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  listingId       String   @map("listing_id") @db.Uuid
+  /// Fee in integer micro-dollars and the rate used, micro-dollars per 1 ETH.
+  feeUsdMicros    BigInt   @map("fee_usd_micros")
+  usdMicrosPerEth BigInt   @map("usd_micros_per_eth")
+  weiAmount       Decimal  @map("wei_amount") @db.Decimal(78, 0)
+  /// Lower-case 0x address the payment must go to (LISTING_FEE_ADDRESS at the time).
+  payTo           String   @map("pay_to")
+  chainId         Int      @map("chain_id")
+  expiresAt       DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  listing Listing            @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  payment ListingFeePayment?
+
+  @@index([listingId, createdAt])
+  @@map("listing_fee_quotes")
+}
+
+enum ListingFeeStatus {
+  /// Found on chain, waiting until it is old enough to be settled on Ethereum.
+  pending
+  /// Settled: it bought one fee period.
+  confirmed
+  /// Not acceptable (wrong recipient, amount, chain, too late, failed); never retried.
+  rejected
+}
+
+/// An on-chain payment for a quote. One transaction pays for at most one quote.
+model ListingFeePayment {
+  id           String           @id @default(uuid(7)) @db.Uuid
+  quoteId      String           @unique @map("quote_id") @db.Uuid
+  listingId    String           @map("listing_id") @db.Uuid
+  /// Lower-case 0x transaction hash.
+  txHash       String           @unique @map("tx_hash")
+  fromAddress  String?          @map("from_address")
+  /// What the transaction actually sent.
+  weiAmount    Decimal?         @map("wei_amount") @db.Decimal(78, 0)
+  blockNumber  BigInt?          @map("block_number")
+  blockTime    DateTime?        @map("block_time") @db.Timestamptz(3)
+  status       ListingFeeStatus @default(pending)
+  rejectReason String?          @map("reject_reason")
+  /// The period this payment bought (set when confirmed).
+  periodStart  DateTime?        @map("period_start") @db.Timestamptz(3)
+  periodEnd    DateTime?        @map("period_end") @db.Timestamptz(3)
+  confirmedAt  DateTime?        @map("confirmed_at") @db.Timestamptz(3)
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  quote   ListingFeeQuote    @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  listing Listing            @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  refunds ListingFeeRefund[]
+
+  @@index([listingId, createdAt])
+  @@index([status])
+  @@map("listing_fee_payments")
+}
+
+enum ListingFeeRefundReason {
+  /// The listing could not go live when the payment settled: the whole amount.
+  never_live
+  /// The owner delisted early: the unused part of the period, pro rata.
+  delisted
+}
+
+enum ListingFeeRefundStatus {
+  /// Owed; an admin sends it from the offline fee wallet.
+  due
+  /// Sent and verified on chain.
+  sent
+}
+
+/// ETH owed back to the address that paid. Sent by an admin, then verified on chain.
+model ListingFeeRefund {
+  id        String                 @id @default(uuid(7)) @db.Uuid
+  paymentId String                 @map("payment_id") @db.Uuid
+  reason    ListingFeeRefundReason
+  weiAmount Decimal                @map("wei_amount") @db.Decimal(78, 0)
+  toAddress String                 @map("to_address")
+  status    ListingFeeRefundStatus @default(due)
+  txHash    String?                @unique @map("tx_hash")
+  sentById  String?                @map("sent_by_id") @db.Uuid
+  sentAt    DateTime?              @map("sent_at") @db.Timestamptz(3)
+  createdAt DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  payment ListingFeePayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  /// At most one refund per payment.
+  @@unique([paymentId])
+  @@index([status, createdAt])
+  @@map("listing_fee_refunds")
+}
+
+enum MinerCheckKind {
+  onboarding
+  health
+  spot
+}
+
+/// Results of onboarding, health and spot checks against a miner endpoint (append-only).
+model MinerCheck {
+  id         String         @id @default(uuid(7)) @db.Uuid
+  providerId String         @map("provider_id") @db.Uuid
+  kind       MinerCheckKind
+  passed     Boolean
+  /// Per-step results; never contains the endpoint key.
+  detail     Json           @default("{}")
+  latencyMs  Int?           @map("latency_ms")
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@index([providerId, kind, createdAt])
+  @@map("miner_checks")
+}
+
+enum PayoutBatchStatus {
+  /// Prepared (weekly or by an admin); no money has moved.
+  draft
+  /// An admin set the PRL rate and approved it; miners' balances are debited.
+  approved
+  /// The payout signer has fetched it.
+  signing
+  /// The signed transaction was accepted by the node.
+  broadcast
+  /// The transaction has PAYOUT_CONFIRMATIONS confirmations.
+  confirmed
+  /// Never paid (signer refused, node rejected); debits were reversed.
+  failed
+  /// Discarded while still a draft.
+  cancelled
+}
+
+enum PayoutStatus {
+  pending
+  approved
+  broadcast
+  confirmed
+  failed
+  /// Left out of its batch (by an admin, or because the miner changed in between).
+  excluded
+  cancelled
+}
+
+/**
+ * One weekly PRL payout transaction (M12).
+ */
+model PayoutBatch {
+  id              String            @id @default(uuid(7)) @db.Uuid
+  status          PayoutBatchStatus @default(draft)
+  /// USD micro-dollars per 1 PRL, entered by the approving admin.
+  usdMicrosPerPrl BigInt?           @map("usd_micros_per_prl")
+  totalMicros     BigInt            @default(0) @map("total_micros")
+  totalGrains     BigInt?           @map("total_grains")
+  /// Exact JSON the signer receives, and the API's Ed25519 signature over it (base64).
+  payload         String?
+  signature       String?
+  txid            String?           @unique
+  /// The signed transaction (public data), kept so it can be broadcast again.
+  rawTx           String?           @map("raw_tx")
+  feeGrains       BigInt?           @map("fee_grains")
+  failureReason   String?           @map("failure_reason")
+  /// Null when the weekly schedule prepared it.
+  createdById     String?           @map("created_by_id") @db.Uuid
+  approvedById    String?           @map("approved_by_id") @db.Uuid
+  approvedAt      DateTime?         @map("approved_at") @db.Timestamptz(3)
+  broadcastAt     DateTime?         @map("broadcast_at") @db.Timestamptz(3)
+  confirmedAt     DateTime?         @map("confirmed_at") @db.Timestamptz(3)
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  payouts Payout[]
+
+  @@index([status, createdAt])
+  @@map("payout_batches")
+}
+
+model Payout {
+  id           String       @id @default(uuid(7)) @db.Uuid
+  batchId      String       @map("batch_id") @db.Uuid
+  minerId      String       @map("miner_id") @db.Uuid
+  /// Unpaid earnings when the batch was prepared (integer micro-dollars).
+  amountMicros BigInt       @map("amount_micros")
+  /// Set at approval: amountMicros converted at the batch rate, rounded down.
+  amountGrains BigInt?      @map("amount_grains")
+  /// The miner's payout address when the batch was prepared.
+  address      String
+  /// The miner's first payout: flagged for the approving admin.
+  firstPayout  Boolean      @map("first_payout")
+  status       PayoutStatus @default(pending)
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  batch PayoutBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  miner Miner       @relation(fields: [minerId], references: [id], onDelete: Restrict)
+
+  @@unique([batchId, minerId])
+  @@index([minerId, createdAt])
+  @@map("payouts")
+}
+
+// ---------------------------------------------------------------------------
+// Nacre mining pool (M20). Written by apps/pool (Go); read by the API for the pool page
+// and the miner console. Miners are paid in each block's coinbase: these rows are a
+// record, not balances (docs/DECISIONS.md "Nacre mining pool (M20)").
+
+/// One accepted share. `work` is the share target's expected work,
+/// floor(2^256 / (target + 1)) (pearld blockchain.CalcWork); payouts split by it (PPLNS).
+model PoolShare {
+  id         BigInt   @id @default(autoincrement())
+  /// Pearl payout address from the Stratum user (<address>.<worker>).
+  address    String
+  worker     String
+  work       Decimal  @db.Decimal(78, 0)
+  /// Compact share target the share was judged at.
+  shareBits  BigInt   @map("share_bits")
+  height     Int
+  headerHash String   @unique @map("header_hash")
+  isBlock    Boolean  @default(false) @map("is_block")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([address, createdAt])
+  @@index([createdAt])
+  @@map("pool_shares")
+}
+
+enum PoolBlockStatus {
+  submitted
+  accepted
+  rejected
+  mature
+  orphaned
+}
+
+/// A block the pool found. Mature after coinbase maturity (100 blocks on mainnet).
+model PoolBlock {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  height        Int
+  hash          String          @unique
+  rewardGrains  BigInt          @map("reward_grains")
+  feeGrains     BigInt          @map("fee_grains")
+  finderAddress String          @map("finder_address")
+  finderWorker  String          @map("finder_worker")
+  status        PoolBlockStatus @default(submitted)
+  rejectReason  String?         @map("reject_reason")
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  payouts PoolPayout[]
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("pool_blocks")
+}
+
+/// One coinbase output paying a miner in a pool block (integer grains).
+model PoolPayout {
+  id      String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  blockId String @map("block_id") @db.Uuid
+  address String
+  grains  BigInt
+
+  block PoolBlock @relation(fields: [blockId], references: [id], onDelete: Restrict)
+
+  @@unique([blockId, address])
+  @@index([address])
+  @@map("pool_payouts")
+}

@@ -1,0 +1,5 @@
+{
+  "promptFeedback": { "blockReason": "SAFETY" },
+  "usageMetadata": { "promptTokenCount": 9, "totalTokenCount": 9 },
+  "modelVersion": "gemini-test-flash"
+}

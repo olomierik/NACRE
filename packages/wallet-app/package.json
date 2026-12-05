@@ -1,0 +1,33 @@
+{
+  "name": "@nacre/wallet-app",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Platform-neutral wallet app logic shared by the web wallet and the mobile app: mistake-proofing guards, the /wallet API client, the coin scan, the encrypted vault and the session. Secrets stay on the device.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@nacre/wallet-core": "workspace:*",
+    "@noble/ciphers": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@scure/base": "2.4.0"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "5.1.2"
+  }
+}
