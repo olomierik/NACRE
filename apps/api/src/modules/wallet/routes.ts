@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prlToGrains } from '../../chain/amount.js';
 import { broadcastTx } from '../../chain/broadcast.js';
 import { PearlRpcError, type PearlRpc } from '../../chain/rpc.js';
+import { networkHeightFromPeers, nodeIsSynced, type PeerHeights } from '../../chain/sync-status.js';
 import type { Db } from '../../lib/db.js';
 import { AppError } from '../../lib/errors.js';
 import type { RedisClient } from '../../lib/redis.js';
@@ -84,21 +85,28 @@ export function walletRoutes(app: FastifyInstance, deps: WalletDeps): void {
   }
 
   app.get('/wallet/tip', opts, async () => {
-    requireChain();
-    const tip = await indexedTip();
-    let nodeHeight: number | null = null;
-    try {
-      nodeHeight = await requireChain().call<number>('getblockcount');
-    } catch {
-      // Report what we have; `synced` tells the client the index may lag.
-    }
+    const rpc = requireChain();
+    // Report what we have when a call fails; `synced` then stays false.
+    const [tip, nodeHeight, peers] = await Promise.all([
+      indexedTip(),
+      rpc.call<number>('getblockcount').catch(() => null),
+      rpc.call<PeerHeights[]>('getpeerinfo').catch(() => null),
+    ]);
+    const networkHeight = Array.isArray(peers) ? networkHeightFromPeers(peers) : null;
+    const nodeSynced = nodeIsSynced(nodeHeight, networkHeight, network);
+    const indexSynced = tip !== null && nodeHeight !== null && tip.height >= nodeHeight;
     return {
       network,
       height: tip?.height ?? null,
       hash: tip?.hash ?? null,
       time: tip?.time ?? null,
       nodeHeight,
-      synced: tip !== null && nodeHeight !== null && tip.height >= nodeHeight,
+      /** Median of the node's peers' heights; null if unknown. */
+      networkHeight,
+      /** The node has caught up with the network (not just the index with the node). */
+      nodeSynced,
+      /** Balances and history are complete: node caught up and index caught up. */
+      synced: nodeSynced && indexSynced,
     };
   });
 

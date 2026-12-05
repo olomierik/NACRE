@@ -82,7 +82,15 @@ export function Overview({
             {tip && (
               <p className="mt-2">
                 Block {tip.height ?? '—'}
-                {!tip.synced && <span className="text-amber-300"> · index catching up</span>}
+                {!tip.synced && (
+                  <span className="text-amber-300">
+                    {tip.nodeSynced === false
+                      ? ` · syncing with the network${
+                          tip.networkHeight ? ` (of ${String(tip.networkHeight)})` : ''
+                        }; balances may be incomplete`
+                      : ' · index catching up'}
+                  </span>
+                )}
               </p>
             )}
           </div>
