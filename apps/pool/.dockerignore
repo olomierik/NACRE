@@ -1,0 +1,4 @@
+# The wallet consensus check reads test vectors from packages/wallet-core, outside this
+# build context; the CI job (full checkout) runs it instead.
+internal/walletcheck
+node_modules
