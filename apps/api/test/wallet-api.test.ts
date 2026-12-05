@@ -38,6 +38,7 @@ beforeEach(async () => {
   await redis.flushdb();
   node.blocks.length = 0;
   node.mempool = [];
+  node.peers = [];
   node.broadcasts.length = 0;
   node.reject = null;
   node.feeRate = '0.00002000';
@@ -86,7 +87,48 @@ describe('/wallet API', () => {
     expect(tip).toMatchObject({ synced: false, nodeHeight: 1 });
     await indexer.syncOnce();
     tip = (await app.inject({ method: 'GET', url: '/wallet/tip' })).json();
-    expect(tip).toMatchObject({ network: 'regtest', height: 1, nodeHeight: 1, synced: true });
+    expect(tip).toMatchObject({
+      network: 'regtest',
+      height: 1,
+      nodeHeight: 1,
+      networkHeight: null,
+      nodeSynced: true,
+      synced: true,
+    });
+  });
+
+  it('is not synced while the node trails its peers, even with the index caught up', async () => {
+    const t = await buildTestApp({ chainRpc: rpc, envOverrides: { PEARL_NETWORK: 'mainnet' } });
+    const tipOf = async () =>
+      (await t.app.inject({ method: 'GET', url: '/wallet/tip' })).json<Record<string, unknown>>();
+    try {
+      node.mine();
+      node.mine();
+      await indexer.syncOnce();
+
+      node.peers = [{ startingheight: 500 }, { startingheight: 480, currentheight: 500 }];
+      expect(await tipOf()).toMatchObject({
+        network: 'mainnet',
+        height: 1,
+        nodeHeight: 1,
+        networkHeight: 500,
+        nodeSynced: false,
+        synced: false,
+      });
+
+      node.peers = [{ startingheight: 0, currentheight: 1 }, { startingheight: 1 }];
+      expect(await tipOf()).toMatchObject({ networkHeight: 1, nodeSynced: true, synced: true });
+
+      // No peers: the node can't know it is current.
+      node.peers = [];
+      expect(await tipOf()).toMatchObject({
+        networkHeight: null,
+        nodeSynced: false,
+        synced: false,
+      });
+    } finally {
+      await t.app.close();
+    }
   });
 
   it('returns spendable outputs, excluding ones a pending payment already spends', async () => {

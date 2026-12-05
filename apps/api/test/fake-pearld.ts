@@ -61,6 +61,8 @@ export interface FakePearld {
   /** Methods answered with HTTP 503 (a transport error), to simulate an unreachable node. */
   unreachable: Set<string>;
   feeRate: string;
+  /** What getpeerinfo reports (pearld's startingheight / currentheight). */
+  peers: { startingheight: number; currentheight?: number }[];
   mine(txs?: ReturnType<typeof makeTx>[], salt?: string): Block;
   /** Drop the last `n` blocks (their txs return to nowhere) — for reorg tests. */
   rewind(n: number): void;
@@ -80,6 +82,7 @@ export async function startFakePearld(): Promise<FakePearld> {
     reject: null,
     unreachable: new Set(),
     feeRate: '0.00002000',
+    peers: [],
     mine(txs = [], salt = '') {
       const height = state.blocks.length;
       const prev = state.blocks.at(-1)?.hash ?? '0'.repeat(64);
@@ -174,6 +177,8 @@ export async function startFakePearld(): Promise<FakePearld> {
         state.broadcasts.push(raw);
         return { result: hash(raw), error: null };
       }
+      case 'getpeerinfo':
+        return { result: state.peers, error: null };
       case 'getblockchaininfo':
         return { result: { chain: 'regtest', blocks: state.blocks.length - 1 }, error: null };
       default:

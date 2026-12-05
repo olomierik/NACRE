@@ -36,7 +36,12 @@ export interface FeeEstimate {
 export interface ChainTip {
   network: string;
   height: number | null;
+  /** Balances and history are complete: the node and the index have both caught up. */
   synced: boolean;
+  /** The network's height as the node's peers report it (median); null if unknown. */
+  networkHeight?: number | null;
+  /** The node has caught up with the network. Absent from older API versions. */
+  nodeSynced?: boolean;
 }
 
 export type WalletFetch = <T>(path: string, body?: unknown) => Promise<T>;
