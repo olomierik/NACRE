@@ -1346,3 +1346,12 @@ port given, 8000 in the official examples, with model ids like
 official wallet (it uses BIP-86 Taproot only). Nacre's wallet will receive on BIP-86 Taproot
 and must accept P2MR (`prl1z…`) addresses as destinations; spending from P2MR/XMSS is out of
 scope until Pearl's own wallet supports it.
+
+## Official token: Deflational PRL (DPRL) on Robinhood Chain — 2026-12-05 (founder's decision)
+- The founder named `0xe03508402f7bd0c72a6104fd71b3ab71e45bea15` on Robinhood Chain as the
+  official Erica CFO Labs token. It is shown on the homepage (#token) and pinned on @EricaCFO.
+- Read from the contract via https://rpc.mainnet.chain.robinhood.com (eth_chainId 0x1237 = 4663):
+  name() "Deflational PRL", symbol() "DPRL", decimals() 18, totalSupply() 10^27 (1,000,000,000
+  DPRL); owner() reverts. Its deflation mechanics were not verified (no verified source read), so
+  the site and posts make no claims about them, or about price.
+- DPRL is an ERC-20 on Robinhood Chain, separate from Pearl's native PRL coin; the copy says so.
