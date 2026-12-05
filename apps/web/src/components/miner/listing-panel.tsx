@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { type MinerEndpoint, useDelist, useSetListing } from '@/lib/miner';
+import { FeePanel } from './fee-panel';
 
 /**
  * GPU marketplace listing for one endpoint (M18): the owner's price per 1M tokens, capped
@@ -153,6 +154,7 @@ export function ListingPanel({ ep }: { ep: MinerEndpoint }) {
           </div>
         </form>
       )}
+      {listing && <FeePanel endpointId={ep.id} />}
       {delist.error && (
         <div className="mt-3">
           <FormAlert>{delist.error.message}</FormAlert>

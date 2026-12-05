@@ -904,7 +904,7 @@ Format: date — decision — why — source (if any).
   QR). CI also bundles the app for Android and iOS with Metro to Hermes bytecode
   (`pnpm --filter @nacre/mobile bundle:check`). **Not yet run on a phone**: no device or
   simulator is available here, so Face ID / fingerprint prompts, secure-store behaviour
-  and scrypt speed on Hermes need a check on real iOS and Android devices (see SETUP §11).
+  and scrypt speed on Hermes need a check on real iOS and Android devices (see SETUP §12).
 - **Open**: the iOS bundle identifier and Android package name (needed for store builds)
   are not set; they depend on the domain Nacre will publish under.
 
@@ -987,6 +987,54 @@ Format: date — decision — why — source (if any).
   30 s. Developers don't pick a listing: the API routes as before.
 - **Miner console:** each endpoint has a Marketplace panel to list, reprice or delist, with
   the cap and what the owner keeps after fees.
+
+## Listing fee (M19)
+
+- **2026-12-04 — Robinhood Chain facts** (official docs only):
+  [connecting](https://docs.robinhood.com/chain/connecting) — Arbitrum Nitro layer 2, ETH is
+  the gas token, chain id **4663** (testnet 46630), public RPC
+  `https://rpc.mainnet.chain.robinhood.com` ("rate-limited and not recommended for production
+  use"; Alchemy is the recommended provider), explorer `robinhoodchain.blockscout.com`;
+  [transaction finality](https://docs.robinhood.com/chain/transaction-finality) — soft
+  confirmation is sub-second but reorderable by the sequencer until posted, posting to
+  Ethereum takes minutes, Ethereum finality ~13 minutes after posting, and high-value actions
+  should wait for posting or finality. The docs give no confirmation count, so a payment
+  **settles by age**: its block must be `LISTING_FEE_MIN_AGE_SECONDS` old (default 1 200 s),
+  and the transaction, receipt and block hash are read again at that point. The docs also say
+  transactions involving sanctioned addresses are excluded by the sequencer.
+- **ETH/USD rate:** Coinbase's keyless spot price
+  ([docs](https://docs.cdp.coinbase.com/coinbase-app/track-apis/prices), `data.amount`), with
+  Kraken's public ticker as fallback
+  ([docs](https://docs.kraken.com/api/docs/rest-api/get-ticker-information), last trade
+  `c[0]`). Read once per quote; never stored as a float (micro-dollars per ETH).
+- **Flow.** The owner of a listed, onboarded endpoint asks for a quote: `LISTING_FEE_USD_MICROS`
+  (5 USD) converted at the current rate, rounded **up** to the wei, valid
+  `LISTING_FEE_QUOTE_MINUTES` (30). They send at least that much ETH from their own wallet to
+  `LISTING_FEE_ADDRESS` on Robinhood Chain and paste the transaction hash. The API checks the
+  chain id, recipient, amount, success, and that the block falls inside the quote window (so
+  an older payment by someone else can't be claimed). A wrong payment is rejected for good and
+  uses up the quote; an unknown hash isn't stored, so the owner can retry. Each transaction
+  hash and each quote can be used once (unique indexes). A young payment is `pending`; the fee
+  scheduler (every minute, one instance via a Redis lock) settles it once old enough.
+- **Periods.** A settled payment buys `LISTING_FEE_PERIOD_DAYS` (30) starting when the paid
+  time runs out, or now. `listings.paid_through` holds the end; with the fee on, the
+  catalogue and the public marketplace only include listings whose paid time hasn't run out
+  (catalogue cache: up to 15 s late). Settling locks the listing row, so two payments can't
+  buy the same period. Owners get a reminder email 3 days before the paid time ends.
+- **Refunds** (founder: full if never live, pro rata on early delisting). If the listing
+  can't go live when a payment settles (delisted, endpoint suspended or not onboarded, miner
+  suspended), the **whole** amount is owed back. Delisting refunds the unused share of every
+  paid period, rounded down to the wei, and ends the paid time. Refunds go to the address that
+  paid. **A suspension for failing checks refunds nothing** (not a founder decision yet:
+  confirm). The fee wallet's keys never touch the server: admins send each refund by hand
+  from the offline wallet and paste the hash; the API checks it pays the owner's address at
+  least the amount owed before marking it sent (`/dashboard/admin/listing-fees`).
+- **Money rules.** Wei amounts are `NUMERIC(78,0)`; USD amounts integer micro-dollars;
+  rate integer micro-dollars per ETH. Quotes, payments and refunds are their own tables, not
+  ledger rows: no customer USD balance changes, and the unique transaction hash is the
+  idempotency key.
+- **Off by default.** Without `LISTING_FEE_ADDRESS` nothing changes from M18. With it, every
+  listing needs a paid period to route, including listings made before the fee was turned on.
 
 ## GPU marketplace (proposal history)
 

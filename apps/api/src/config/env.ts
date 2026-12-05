@@ -103,6 +103,39 @@ export const envSchema = z.object({
    * 2026-12-03: 5 %), charged on top of MINER_NETWORK_FEE_BPS (founder, 2026-12-04).
    */
   MARKETPLACE_COMMISSION_BPS: z.coerce.number().int().min(0).max(10_000).default(500),
+  /**
+   * GPU marketplace listing fee (M19), paid in ETH on Robinhood Chain. Off unless
+   * LISTING_FEE_ADDRESS (a public 0x address; its keys stay offline) is set; with it on,
+   * listings route only while paid. Founder decision 2026-12-04: 5 USD a month.
+   */
+  LISTING_FEE_ADDRESS: z
+    .string()
+    .regex(/^0x[0-9a-fA-F]{40}$/, 'must be a 0x address')
+    .optional(),
+  LISTING_FEE_USD_MICROS: z.coerce.bigint().positive().default(5_000_000n),
+  LISTING_FEE_PERIOD_DAYS: z.coerce.number().int().min(1).max(366).default(30),
+  LISTING_FEE_QUOTE_MINUTES: z.coerce
+    .number()
+    .int()
+    .min(5)
+    .max(24 * 60)
+    .default(30),
+  /**
+   * A payment is settled once its block is this old: past posting to Ethereum and Ethereum
+   * finality (https://docs.robinhood.com/chain/transaction-finality: ~13 min after posting).
+   */
+  LISTING_FEE_MIN_AGE_SECONDS: z.coerce.number().int().min(0).default(1_200),
+  /**
+   * Robinhood Chain JSON-RPC. The public endpoint is rate-limited and "not recommended for
+   * production" (https://docs.robinhood.com/chain/connecting); use a provider URL there.
+   * May contain a provider key: never logged.
+   */
+  ROBINHOOD_RPC_URL: z
+    .url({ protocol: /^https?$/ })
+    .default('https://rpc.mainnet.chain.robinhood.com'),
+  /** 4663 mainnet, 46630 testnet (https://docs.robinhood.com/chain/connecting). */
+  ROBINHOOD_CHAIN_ID: z.coerce.number().int().positive().default(4663),
+  LISTING_FEE_CHECKS: z.enum(['on', 'off']).default('on'),
   /** Paid-plan (premium) traffic only goes to miners with at least this trust score (0–1). */
   MINER_PREMIUM_MIN_TRUST: z.coerce.number().min(0).max(1).default(0.5),
   /**

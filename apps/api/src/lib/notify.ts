@@ -27,6 +27,13 @@ export interface Notifier {
     /** Payouts to the new address wait until then (PAYOUT_ADDRESS_HOLD_HOURS). */
     holdUntil: Date | null;
   }): Promise<void>;
+  /** A GPU listing's paid time ends soon (M19). */
+  listingFeeDue(input: {
+    email: string;
+    listingId: string;
+    modelSlug: string;
+    paidThrough: Date;
+  }): Promise<void>;
 }
 
 export interface Rendered {
@@ -87,6 +94,24 @@ export function renderPayoutAddressChanged(
   };
 }
 
+export function renderListingFeeDue(
+  input: Parameters<Notifier['listingFeeDue']>[0],
+  webOrigin: string,
+): Rendered {
+  return {
+    subject: 'Your GPU listing needs its monthly fee',
+    text: [
+      `Your marketplace listing for ${input.modelSlug} is paid until ${utc(input.paidThrough)}.`,
+      '',
+      'After that it stops getting requests until the next month is paid. Pay the listing fee',
+      'from the miner console; it takes a few minutes to settle on Robinhood Chain.',
+      '',
+      `Miner console: ${webOrigin}/dashboard/miner`,
+    ].join('\n'),
+    idempotencyKey: `listing-fee-due/${input.listingId}/${String(input.paidThrough.getTime())}`,
+  };
+}
+
 export function logNotifier(log: FastifyBaseLogger): Notifier {
   return {
     providerKeyInvalid({ email, accountId, providerName, last4 }) {
@@ -100,6 +125,13 @@ export function logNotifier(log: FastifyBaseLogger): Notifier {
       log.warn(
         { notification: 'payout_address_changed', to: email, minerId, address: to },
         'notify: payout address changed',
+      );
+      return Promise.resolve();
+    },
+    listingFeeDue({ email, listingId, paidThrough }) {
+      log.info(
+        { notification: 'listing_fee_due', to: email, listingId, paidThrough },
+        'notify: listing fee due',
       );
       return Promise.resolve();
     },
@@ -129,5 +161,7 @@ export function emailNotifier(
       deliver('provider_key_invalid', input.email, renderProviderKeyInvalid(input, origin)),
     payoutAddressChanged: (input) =>
       deliver('payout_address_changed', input.email, renderPayoutAddressChanged(input, origin)),
+    listingFeeDue: (input) =>
+      deliver('listing_fee_due', input.email, renderListingFeeDue(input, origin)),
   };
 }

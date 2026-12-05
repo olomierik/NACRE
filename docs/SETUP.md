@@ -213,7 +213,22 @@ local API without a GPU, create an agent endpoint in the console, then run
 uv run nacre-agent`. It connects and reports vLLM as down until something serves
 127.0.0.1:8000.
 
-## 11. Mobile wallet (Expo)
+## 11. GPU marketplace listing fee (Robinhood Chain)
+
+Off until you set `LISTING_FEE_ADDRESS`. When on, a GPU listing gets traffic only while its
+monthly fee (5 USD in ETH) is paid.
+
+1. Create an ETH wallet **offline** for the fees (hardware wallet recommended). Put only its
+   public `0x…` address in `LISTING_FEE_ADDRESS` on the API. Its keys never go on a server.
+2. Set `ROBINHOOD_RPC_URL` to a provider endpoint (e.g. Alchemy's Robinhood Chain URL with
+   your key). The public RPC works but is rate-limited. Treat the URL as a secret if it has a key.
+3. Optional: `LISTING_FEE_USD_MICROS` (default 5000000 = $5), `LISTING_FEE_PERIOD_DAYS` (30),
+   `LISTING_FEE_QUOTE_MINUTES` (30), `LISTING_FEE_MIN_AGE_SECONDS` (1200),
+   `ROBINHOOD_CHAIN_ID` (4663; 46630 for testnet with the testnet RPC).
+4. Refunds appear under **Admin → Listing fees**. Send each from the fee wallet on Robinhood
+   Chain, then paste the transaction hash there.
+
+## 12. Mobile wallet (Expo)
 
 The phone app (`apps/mobile`) talks only to the public `/wallet` endpoints; it has no
 Nacre login and holds no Nacre secrets.

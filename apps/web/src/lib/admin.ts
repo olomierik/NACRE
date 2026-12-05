@@ -319,3 +319,28 @@ export function useAdminMutation<TVars>(
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }),
   });
 }
+
+/** GET /api/admin/listing-fee/refunds (M19). */
+export interface AdminFeeRefund {
+  id: string;
+  reason: 'never_live' | 'delisted';
+  status: 'due' | 'sent';
+  wei: string;
+  eth: string;
+  toAddress: string;
+  txHash: string | null;
+  createdAt: string;
+  sentAt: string | null;
+  payment: { txHash: string; eth: string | null };
+  miner: { id: string; displayName: string };
+}
+
+export const useAdminFeeRefunds = (status: 'due' | 'sent') =>
+  useQuery({
+    queryKey: ['admin', 'listing-fee-refunds', status] as const,
+    queryFn: async () =>
+      await apiFetch<{ data: AdminFeeRefund[]; chainId: number }>(
+        `/api/admin/listing-fee/refunds?status=${status}`,
+      ),
+    retry: false,
+  });

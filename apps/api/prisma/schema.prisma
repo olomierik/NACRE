@@ -503,15 +503,120 @@ model Listing {
   priceOutMicrosPer1M BigInt        @map("price_out_micros_per_1m")
   status              ListingStatus @default(listed)
   delistedAt          DateTime?     @map("delisted_at") @db.Timestamptz(3)
+  /// End of the last confirmed listing-fee period (M19). With the fee on, the listing
+  /// routes only while this is in the future. Derived from listing_fee_payments.
+  paidThrough         DateTime?     @map("paid_through") @db.Timestamptz(3)
   createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  provider Provider @relation(fields: [providerId], references: [id], onDelete: Restrict)
-  miner    Miner    @relation(fields: [minerId], references: [id], onDelete: Restrict)
+  provider Provider            @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  miner    Miner               @relation(fields: [minerId], references: [id], onDelete: Restrict)
+  quotes   ListingFeeQuote[]
+  payments ListingFeePayment[]
 
   @@index([minerId])
   @@index([status])
   @@map("listings")
+}
+
+// ---------------------------------------------------------------------------
+// Listing fee (M19): paid in ETH on Robinhood Chain to a public Nacre address whose keys
+// stay offline. Amounts in wei are NUMERIC(78,0) (CLAUDE.md rule 4: integers only).
+// ---------------------------------------------------------------------------
+
+/// What to send for one fee period, at the ETH/USD rate when it was asked for.
+model ListingFeeQuote {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  listingId       String    @map("listing_id") @db.Uuid
+  /// Fee in integer micro-dollars and the rate used, micro-dollars per 1 ETH.
+  feeUsdMicros    BigInt    @map("fee_usd_micros")
+  usdMicrosPerEth BigInt    @map("usd_micros_per_eth")
+  weiAmount       Decimal   @map("wei_amount") @db.Decimal(78, 0)
+  /// Lower-case 0x address the payment must go to (LISTING_FEE_ADDRESS at the time).
+  payTo           String    @map("pay_to")
+  chainId         Int       @map("chain_id")
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  listing Listing            @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  payment ListingFeePayment?
+
+  @@index([listingId, createdAt])
+  @@map("listing_fee_quotes")
+}
+
+enum ListingFeeStatus {
+  /// Found on chain, waiting until it is old enough to be settled on Ethereum.
+  pending
+  /// Settled: it bought one fee period.
+  confirmed
+  /// Not acceptable (wrong recipient, amount, chain, too late, failed); never retried.
+  rejected
+}
+
+/// An on-chain payment for a quote. One transaction pays for at most one quote.
+model ListingFeePayment {
+  id            String           @id @default(uuid(7)) @db.Uuid
+  quoteId       String           @unique @map("quote_id") @db.Uuid
+  listingId     String           @map("listing_id") @db.Uuid
+  /// Lower-case 0x transaction hash.
+  txHash        String           @unique @map("tx_hash")
+  fromAddress   String?          @map("from_address")
+  /// What the transaction actually sent.
+  weiAmount     Decimal?         @map("wei_amount") @db.Decimal(78, 0)
+  blockNumber   BigInt?          @map("block_number")
+  blockTime     DateTime?        @map("block_time") @db.Timestamptz(3)
+  status        ListingFeeStatus @default(pending)
+  rejectReason  String?          @map("reject_reason")
+  /// The period this payment bought (set when confirmed).
+  periodStart   DateTime?        @map("period_start") @db.Timestamptz(3)
+  periodEnd     DateTime?        @map("period_end") @db.Timestamptz(3)
+  confirmedAt   DateTime?        @map("confirmed_at") @db.Timestamptz(3)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  quote   ListingFeeQuote    @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  listing Listing            @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  refunds ListingFeeRefund[]
+
+  @@index([listingId, createdAt])
+  @@index([status])
+  @@map("listing_fee_payments")
+}
+
+enum ListingFeeRefundReason {
+  /// The listing could not go live when the payment settled: the whole amount.
+  never_live
+  /// The owner delisted early: the unused part of the period, pro rata.
+  delisted
+}
+
+enum ListingFeeRefundStatus {
+  /// Owed; an admin sends it from the offline fee wallet.
+  due
+  /// Sent and verified on chain.
+  sent
+}
+
+/// ETH owed back to the address that paid. Sent by an admin, then verified on chain.
+model ListingFeeRefund {
+  id         String                 @id @default(uuid(7)) @db.Uuid
+  paymentId  String                 @map("payment_id") @db.Uuid
+  reason     ListingFeeRefundReason
+  weiAmount  Decimal                @map("wei_amount") @db.Decimal(78, 0)
+  toAddress  String                 @map("to_address")
+  status     ListingFeeRefundStatus @default(due)
+  txHash     String?                @unique @map("tx_hash")
+  sentById   String?                @map("sent_by_id") @db.Uuid
+  sentAt     DateTime?              @map("sent_at") @db.Timestamptz(3)
+  createdAt  DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  payment ListingFeePayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  /// At most one refund per payment.
+  @@unique([paymentId])
+  @@index([status, createdAt])
+  @@map("listing_fee_refunds")
 }
 
 enum MinerCheckKind {

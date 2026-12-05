@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { buildApp } from './app.js';
+import { buildApp, listingFeeClients, listingFeeConfig } from './app.js';
 import { pearlRpcFromEnv } from './chain/from-env.js';
 import { createIndexer } from './chain/indexer.js';
 import { encodeMasterKey } from './lib/crypto/master-key.js';
+import { createListingFeeScheduler } from './modules/marketplace/fee-scheduler.js';
 import { createMinerScheduler } from './modules/miners/scheduler.js';
 import { createPayoutScheduler } from './modules/payouts/scheduler.js';
 import { createDbMfaLookup } from './auth/mfa.js';
@@ -83,6 +84,22 @@ async function main(): Promise<void> {
     payouts.start();
     app.addHook('onClose', () => {
       payouts.stop();
+    });
+  }
+
+  if (env.LISTING_FEE_ADDRESS && env.LISTING_FEE_CHECKS === 'on') {
+    // Settles listing-fee payments and sends renewal reminders (M19).
+    const fees = createListingFeeScheduler({
+      db,
+      redis,
+      ...listingFeeClients(env),
+      config: listingFeeConfig(env),
+      notifier: app.notifier,
+      log: app.log,
+    });
+    fees.start();
+    app.addHook('onClose', () => {
+      fees.stop();
     });
   }
 

@@ -13,6 +13,7 @@ import type { RedisClient } from '../../lib/redis.js';
 import type { AgentHub } from '../agents/hub.js';
 import { agentBaseUrl, newAgentToken } from '../agents/protocol.js';
 import { apiBaseUrl, installCommand } from '../agents/routes.js';
+import { refundOnDelist } from '../marketplace/fee-service.js';
 import { minerEarnings } from './earnings.js';
 import { MinerNetError, parseEndpointUrl } from './net.js';
 import { loadEndpoint, newEndpointKey, onboardEndpoint, type EndpointRow } from './service.js';
@@ -57,7 +58,7 @@ const createEndpointBody = z.union([
 const idParams = z.object({ id: z.uuid() });
 
 /** Miners are paid out, so their sessions must have passed 2FA (ARCHITECTURE.md). */
-function requireMinerMfa(req: FastifyRequest): Promise<void> {
+export function requireMinerMfa(req: FastifyRequest): Promise<void> {
   if (authOf(req).aal !== 'aal2') {
     throw new AppError(
       403,
@@ -126,6 +127,8 @@ function listingView(ep: EndpointRow, feeBps: number) {
     earnOut: keep(l.priceOutMicrosPer1M),
     listedAt: l.createdAt,
     delistedAt: l.delistedAt,
+    /** Listing fee (M19): the listing routes until then while the fee is on. */
+    paidThrough: l.paidThrough,
   };
 }
 
@@ -700,15 +703,21 @@ export function minerRoutes(app: FastifyInstance, deps: MinerRouteDeps): void {
         code: 'listing_not_found',
       });
     }
-    await db.listing.update({
-      where: { id: ep.listing.id },
-      data: { status: 'delisted', delistedAt: new Date() },
+    const listingId = ep.listing.id;
+    const now = new Date();
+    // Delisting early refunds the unused part of any paid listing-fee period (M19).
+    const refunds = await db.$transaction(async (tx) => {
+      await tx.listing.update({
+        where: { id: listingId },
+        data: { status: 'delisted', delistedAt: now },
+      });
+      return refundOnDelist(tx, listingId, now);
     });
     await audit(db, req, {
       action: 'listing.delisted',
-      target: ep.listing.id,
-      meta: { providerId: ep.id },
+      target: listingId,
+      meta: { providerId: ep.id, refunds },
     });
-    return { delisted: true };
+    return { delisted: true, refunds };
   });
 }

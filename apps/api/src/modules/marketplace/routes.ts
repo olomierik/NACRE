@@ -12,6 +12,8 @@ export interface MarketplaceDeps {
   db: Db;
   /** Cache lifetime for the public list (default 30 s). */
   ttlMs?: number;
+  /** Listing fee on (M19): only paid listings are live. */
+  requirePaid?: boolean;
 }
 
 const gpus = z
@@ -33,10 +35,15 @@ export interface MarketListing {
   listedAt: Date;
 }
 
-export async function liveListings(db: Db, now = new Date()): Promise<MarketListing[]> {
+export async function liveListings(
+  db: Db,
+  now = new Date(),
+  requirePaid = false,
+): Promise<MarketListing[]> {
   const rows = await db.listing.findMany({
     where: {
       status: 'listed',
+      ...(requirePaid ? { paidThrough: { gt: now } } : {}),
       miner: { status: 'active' },
       provider: { status: 'active', onboardedAt: { not: null } },
     },
@@ -84,7 +91,7 @@ export function marketplaceRoutes(app: FastifyInstance, deps: MarketplaceDeps): 
   app.get('/api/marketplace', async () => {
     const now = Date.now();
     if (!cached || now - cached.at > ttl) {
-      const data = liveListings(deps.db);
+      const data = liveListings(deps.db, new Date(), deps.requirePaid ?? false);
       cached = { at: now, data };
       data.catch(() => {
         cached = null;

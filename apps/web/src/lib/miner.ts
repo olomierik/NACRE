@@ -39,6 +39,47 @@ export interface EndpointListing {
   earnOut: string;
   listedAt: string;
   delistedAt: string | null;
+  /** Listing fee (M19): routes until then while the fee is on. */
+  paidThrough: string | null;
+}
+
+/** GET /api/miner/endpoints/:id/listing/fee (M19). Amounts in ETH are exact decimal strings. */
+export interface FeeQuote {
+  id: string;
+  feeUsd: string;
+  usdPerEth: string;
+  wei: string;
+  eth: string;
+  payTo: string;
+  chainId: number;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface ListingFeeState {
+  enabled: boolean;
+  feeUsd: string;
+  periodDays: number;
+  chainId: number;
+  payTo: string | null;
+  paidThrough: string | null;
+  openQuote: FeeQuote | null;
+  payments: Array<{
+    id: string;
+    txHash: string;
+    status: 'pending' | 'confirmed' | 'rejected';
+    rejectReason: string | null;
+    eth: string | null;
+    periodStart: string | null;
+    periodEnd: string | null;
+    createdAt: string;
+    refund: {
+      reason: 'never_live' | 'delisted';
+      eth: string;
+      status: 'due' | 'sent';
+      txHash: string | null;
+    } | null;
+  }>;
 }
 
 export interface MinerEndpoint {
@@ -147,6 +188,7 @@ const k = {
   earnings: ['miner', 'earnings'] as const,
   payouts: ['miner', 'payouts'] as const,
   checks: (id: string) => ['miner', 'checks', id] as const,
+  fee: (id: string) => ['miner', 'fee', id] as const,
 };
 
 const json = (method: string, body?: unknown): RequestInit => ({
@@ -273,6 +315,35 @@ export const useSetListing = () =>
     apiFetch<{ listing: EndpointListing | null }>(
       `/api/miner/endpoints/${v.id}/listing`,
       json('PUT', { priceIn: v.priceIn, priceOut: v.priceOut }),
+    ),
+  );
+
+export const useListingFee = (endpointId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: k.fee(endpointId),
+    queryFn: async () =>
+      (await apiFetch<{ data: ListingFeeState }>(`/api/miner/endpoints/${endpointId}/listing/fee`))
+        .data,
+    enabled,
+    retry: false,
+    // A pending payment settles within ~20 minutes; check now and then.
+    refetchInterval: (q) =>
+      q.state.data?.payments.some((p) => p.status === 'pending') ? 60_000 : false,
+  });
+
+export const useFeeQuote = () =>
+  useMinerMutation((endpointId: string) =>
+    apiFetch<{ quote: FeeQuote }>(
+      `/api/miner/endpoints/${endpointId}/listing/fee-quote`,
+      json('POST'),
+    ),
+  );
+
+export const useSubmitFeePayment = () =>
+  useMinerMutation((v: { quoteId: string; txHash: string }) =>
+    apiFetch<{ payment: { id: string; status: string } }>(
+      `/api/miner/listing-fee-quotes/${v.quoteId}/payment`,
+      json('POST', { txHash: v.txHash }),
     ),
   );
 

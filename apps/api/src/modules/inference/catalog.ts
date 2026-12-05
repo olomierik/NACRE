@@ -61,20 +61,34 @@ function stripUndefined<T extends object>(o: T): { [K in keyof T]?: Exclude<T[K]
   };
 }
 
-/** Miner endpoints get traffic only while listed on the marketplace (M18). */
-const ROUTABLE_PROVIDER = {
-  OR: [
-    { kind: 'platform' as const },
-    {
-      kind: 'miner' as const,
-      onboardedAt: { not: null },
-      miner: { status: 'active' as const },
-      listing: { status: 'listed' as const },
-    },
-  ],
-};
+/**
+ * Miner endpoints get traffic only while listed on the marketplace (M18) and, when the
+ * listing fee is on (M19), while their paid time hasn't run out.
+ */
+function routableProvider(requirePaid: boolean, now: Date) {
+  return {
+    OR: [
+      { kind: 'platform' as const },
+      {
+        kind: 'miner' as const,
+        onboardedAt: { not: null },
+        miner: { status: 'active' as const },
+        listing: {
+          status: 'listed' as const,
+          ...(requirePaid ? { paidThrough: { gt: now } } : {}),
+        },
+      },
+    ],
+  };
+}
 
-export async function loadCatalog(db: Db): Promise<LoadedCatalog> {
+export interface CatalogOptions {
+  /** LISTING_FEE_ADDRESS is set: unpaid listings don't route. */
+  requirePaidListings?: boolean;
+}
+
+export async function loadCatalog(db: Db, opts: CatalogOptions = {}): Promise<LoadedCatalog> {
+  const ROUTABLE_PROVIDER = routableProvider(opts.requirePaidListings ?? false, new Date());
   const [models, providers, routes, aliases] = await Promise.all([
     db.model.findMany({ orderBy: { slug: 'asc' } }),
     // Miner endpoints route only once onboarded and while their miner is active; the router
@@ -192,13 +206,13 @@ export async function loadCatalog(db: Db): Promise<LoadedCatalog> {
 }
 
 /** Small in-process cache; admins' catalogue edits apply within `ttlMs`. */
-export function catalogCache(db: Db, ttlMs = 15_000) {
+export function catalogCache(db: Db, ttlMs = 15_000, opts: CatalogOptions = {}) {
   let cached: { at: number; value: Promise<LoadedCatalog> } | null = null;
   return {
     get(): Promise<LoadedCatalog> {
       const now = Date.now();
       if (!cached || now - cached.at > ttlMs) {
-        const value = loadCatalog(db);
+        const value = loadCatalog(db, opts);
         cached = { at: now, value };
         value.catch(() => {
           cached = null;

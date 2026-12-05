@@ -27,6 +27,15 @@ import { createBatchSigner } from './modules/payouts/signing.js';
 import { minerRoutes } from './modules/miners/routes.js';
 import { createAgentHub, type AgentHub } from './modules/agents/hub.js';
 import { agentRoutes } from './modules/agents/routes.js';
+import {
+  createEthPrice,
+  createEvmReader,
+  type EthPrice,
+  type EvmReader,
+} from './modules/marketplace/evm.js';
+import { usdStringToMicros } from './modules/marketplace/fee.js';
+import { listingFeeRoutes } from './modules/marketplace/fee-routes.js';
+import type { FeeConfig } from './modules/marketplace/fee-service.js';
 import { marketplaceRoutes } from './modules/marketplace/routes.js';
 import { modelsRoutes } from './modules/models/routes.js';
 import { usageRoutes } from './modules/usage/routes.js';
@@ -43,6 +52,8 @@ declare module 'fastify' {
   interface FastifyInstance {
     /** WebSockets of connected miner agents (M13); the miner scheduler uses it too. */
     agents: AgentHub;
+    /** Product emails; schedulers in server.ts send through it too. */
+    notifier: Notifier;
   }
 }
 
@@ -69,6 +80,8 @@ export interface AppDeps {
   chainRpc?: PearlRpc | null;
   verifier: AccessTokenVerifier;
   mfa: MfaLookup;
+  /** Listing fee chain reader and ETH price (M19); default to Robinhood Chain and Coinbase. */
+  listingFee?: { evm: EvmReader | null; price: EthPrice };
   /** Tests only: capture log output (honours LOG_LEVEL even when NODE_ENV=test). */
   logStream?: { write(msg: string): void };
 }
@@ -120,11 +133,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
           env.WEB_ORIGIN,
         )
       : logNotifier(app.log));
+  app.decorate('notifier', notifier);
   healthRoutes(app, { db: deps.db, redis: deps.redis });
   meRoutes(app, { db: deps.db, guards, mfa: deps.mfa });
   keysRoutes(app, { db: deps.db, redis: deps.redis, guards });
   const masterKey = encodeMasterKey(env.NACRE_MASTER_KEY);
-  const catalog = deps.catalog ?? catalogCache(deps.db);
+  const feeConfig = listingFeeConfig(env);
+  const catalog =
+    deps.catalog ??
+    catalogCache(deps.db, undefined, { requirePaidListings: feeConfig.payTo !== null });
   byokRoutes(app, { db: deps.db, guards, catalog, masterKey });
   const holds = makeHolds(deps.redis, deps.db);
   const payments =
@@ -169,7 +186,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     publicUrl: env.API_PUBLIC_URL,
   });
   usageRoutes(app, { db: deps.db, guards });
-  marketplaceRoutes(app, { db: deps.db });
+  marketplaceRoutes(app, { db: deps.db, requirePaid: feeConfig.payTo !== null });
+  listingFeeRoutes(app, {
+    db: deps.db,
+    config: feeConfig,
+    ...(deps.listingFee ?? listingFeeClients(env)),
+    log: app.log,
+    guards,
+    adminPreHandler: adminPre,
+  });
   const chainRpc = deps.chainRpc !== undefined ? deps.chainRpc : pearlRpcFromEnv(env);
   // Batches can be signed (and so approved) only when the signer can also authenticate.
   const batchSigner =
@@ -228,4 +253,24 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   return app;
+}
+
+/** Listing-fee settings from env (M19). */
+export function listingFeeConfig(env: Env): FeeConfig {
+  return {
+    payTo: env.LISTING_FEE_ADDRESS?.toLowerCase() ?? null,
+    chainId: env.ROBINHOOD_CHAIN_ID,
+    feeUsdMicros: env.LISTING_FEE_USD_MICROS,
+    periodDays: env.LISTING_FEE_PERIOD_DAYS,
+    quoteMinutes: env.LISTING_FEE_QUOTE_MINUTES,
+    minAgeSeconds: env.LISTING_FEE_MIN_AGE_SECONDS,
+  };
+}
+
+/** Robinhood Chain reader (only when the fee is on) and the ETH/USD price source. */
+export function listingFeeClients(env: Env): { evm: EvmReader | null; price: EthPrice } {
+  return {
+    evm: env.LISTING_FEE_ADDRESS ? createEvmReader({ url: env.ROBINHOOD_RPC_URL }) : null,
+    price: createEthPrice({}, usdStringToMicros),
+  };
 }

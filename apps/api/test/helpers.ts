@@ -68,7 +68,8 @@ import type { Notifier } from '../src/lib/notify.js';
 /** Every notification the app tried to send, tagged with its kind. */
 export type Notification =
   | ({ kind: 'provider_key_invalid' } & Parameters<Notifier['providerKeyInvalid']>[0])
-  | ({ kind: 'payout_address_changed' } & Parameters<Notifier['payoutAddressChanged']>[0]);
+  | ({ kind: 'payout_address_changed' } & Parameters<Notifier['payoutAddressChanged']>[0])
+  | ({ kind: 'listing_fee_due' } & Parameters<Notifier['listingFeeDue']>[0]);
 
 export interface TestApp {
   notifications: Notification[];
@@ -87,6 +88,8 @@ export async function buildTestApp(
     chainRpc?: PearlRpc | null;
     /** Share a Redis namespace with another test app (two API instances). */
     redisPrefix?: string;
+    /** Listing fee chain reader and ETH price fakes (M19). */
+    listingFee?: AppDeps['listingFee'];
   } = {},
 ): Promise<TestApp> {
   const env = testEnv(opts.envOverrides);
@@ -106,6 +109,10 @@ export async function buildTestApp(
         notifications.push({ kind: 'payout_address_changed', ...n });
         return Promise.resolve();
       },
+      listingFeeDue: (n) => {
+        notifications.push({ kind: 'listing_fee_due', ...n });
+        return Promise.resolve();
+      },
     },
     env,
     db,
@@ -115,6 +122,10 @@ export async function buildTestApp(
     mfa: createDbMfaLookup(db),
     payments: opts.payments ?? null,
     chainRpc: opts.chainRpc ?? null,
+    listingFee: opts.listingFee ?? {
+      evm: null,
+      price: () => Promise.reject(new Error('no price in tests')),
+    },
     ...(opts.captureLogs ? { logStream: { write: (m: string) => void logs.push(m) } } : {}),
   };
   const app = await buildApp(deps);

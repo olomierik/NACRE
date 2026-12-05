@@ -15,6 +15,7 @@ import {
   LogOutIcon,
   MessageSquareCodeIcon,
   PlugZapIcon,
+  ReceiptIcon,
   ScrollTextIcon,
   ServerIcon,
   ShieldIcon,
@@ -72,6 +73,7 @@ const ADMIN_NAV: { title?: string; items: NavItem[] } = {
     { href: '/dashboard/admin/accounts', label: 'Accounts', icon: <UsersIcon /> },
     { href: '/dashboard/admin/miners', label: 'Miners', icon: <HardDriveIcon /> },
     { href: '/dashboard/admin/payouts', label: 'Payouts', icon: <BanknoteIcon /> },
+    { href: '/dashboard/admin/listing-fees', label: 'Listing fees', icon: <ReceiptIcon /> },
     { href: '/dashboard/admin/audit', label: 'Audit log', icon: <ScrollTextIcon /> },
   ],
 };

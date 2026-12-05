@@ -168,8 +168,8 @@ export default function DocsPage() {
             <p>
               Aliases such as <code>auto-cheap</code>, <code>auto-fast</code> and{' '}
               <code>auto-best</code> pick the best available model from a group. If a provider fails
-              before the first token, Erica CFO Labs retries on another provider or an equivalent model, so a
-              single outage doesn&apos;t fail your request.
+              before the first token, Erica CFO Labs retries on another provider or an equivalent
+              model, so a single outage doesn&apos;t fail your request.
             </p>
           </Section>
 
@@ -203,12 +203,12 @@ export default function DocsPage() {
 
           <Section id="billing" title="Credits & billing">
             <p>
-              Requests on Erica CFO Labs&apos; provider keys are paid from prepaid credits at the per-token
-              prices on the Models page. Before calling a provider, Erica CFO Labs reserves the most the
-              request could cost (your prompt plus <code>max_tokens</code>, or the model&apos;s
-              maximum output if you don&apos;t set it) and charges the actual usage afterwards. If
-              your balance can&apos;t cover the reservation you get <code>402</code> — set{' '}
-              <code>max_tokens</code> to reserve less, or add credits.
+              Requests on Erica CFO Labs&apos; provider keys are paid from prepaid credits at the
+              per-token prices on the Models page. Before calling a provider, Erica CFO Labs
+              reserves the most the request could cost (your prompt plus <code>max_tokens</code>, or
+              the model&apos;s maximum output if you don&apos;t set it) and charges the actual usage
+              afterwards. If your balance can&apos;t cover the reservation you get <code>402</code>{' '}
+              — set <code>max_tokens</code> to reserve less, or add credits.
             </p>
             <p>
               Failed requests are not charged. Every charge appears on the{' '}
@@ -229,14 +229,14 @@ export default function DocsPage() {
               <Link href="/dashboard/provider-keys" className="text-foreground underline">
                 Provider keys
               </Link>
-              . Requests that use them are billed by that provider to you; Erica CFO Labs charges only its
-              platform fee. Keys are encrypted at rest and never shown again (only their last four
-              characters). Some models are only available with your own key.
+              . Requests that use them are billed by that provider to you; Erica CFO Labs charges
+              only its platform fee. Keys are encrypted at rest and never shown again (only their
+              last four characters). Some models are only available with your own key.
             </p>
             <p>
               If a provider rejects your key, the request fails with{' '}
-              <code>provider_key_invalid</code> — Erica CFO Labs never silently switches you to paid platform
-              keys unless you turned that on in your routing settings.
+              <code>provider_key_invalid</code> — Erica CFO Labs never silently switches you to paid
+              platform keys unless you turned that on in your routing settings.
             </p>
           </Section>
 
