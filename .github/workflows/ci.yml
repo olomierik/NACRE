@@ -62,6 +62,13 @@ jobs:
           working-directory: apps/agent
       - run: uv sync --frozen
         working-directory: apps/agent
+      # apps/pool is Go; its pnpm scripts run the Go toolchain (pinned by go.mod / go.sum).
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/pool/go.mod
+          cache-dependency-path: apps/pool/go.sum
+      - run: go mod tidy -diff
+        working-directory: apps/pool
       # Wallet code moves money: no known-vulnerable production dependency (WALLET.md).
       - run: pnpm audit --prod
       - run: pnpm format:check

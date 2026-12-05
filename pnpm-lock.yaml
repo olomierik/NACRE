@@ -243,6 +243,8 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(vitest@5.1.2)
 
+  apps/pool: {}
+
   apps/web:
     dependencies:
       '@nacre/shared':

@@ -1,0 +1,33 @@
+# One-off: resolve apps/pool's Go dependencies (Pearl pinned to 81327bd) and print go.mod
+# and go.sum so they can be committed. Remove once go.sum is in the repo.
+name: Pool bootstrap
+
+on:
+  push:
+    branches: [phase-5-marketplace]
+    paths: [apps/pool/**, .github/workflows/pool-bootstrap.yml]
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/pool
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.10'
+          cache: false
+      - run: |
+          go get github.com/pearl-research-labs/pearl@81327bd264529c8482991980bb15ed74808f067e
+          go get github.com/jackc/pgx/v5@latest
+          go mod tidy
+      - run: |
+          echo '===== go.mod ====='; cat go.mod
+          echo '===== go.sum ====='; cat go.sum
+          echo '===== end ====='
+      - run: test -z "$(gofmt -l .)" || { gofmt -l .; gofmt -d .; exit 1; }
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...

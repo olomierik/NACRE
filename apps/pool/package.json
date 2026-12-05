@@ -1,0 +1,12 @@
+{
+  "name": "@nacre/pool",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Nacre mining pool (Go): Pearl Stratum v1 server, pays miners in the coinbase. Scripts run the Go toolchain.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "node scripts/go.mjs typecheck",
+    "lint": "node scripts/go.mjs lint",
+    "test": "node scripts/go.mjs test"
+  }
+}
