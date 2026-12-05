@@ -1355,3 +1355,25 @@ scope until Pearl's own wallet supports it.
   DPRL); owner() reverts. Its deflation mechanics were not verified (no verified source read), so
   the site and posts make no claims about them, or about price.
 - DPRL is an ERC-20 on Robinhood Chain, separate from Pearl's native PRL coin; the copy says so.
+
+## Production Pearl node and pool services deployed — 2026-12-05 (founder: "fix the wallet, deploy the pool")
+- **Why the wallet was down.** Production had no Pearl node and the API ran with
+  `PEARL_NETWORK=regtest` and no `PEARL_RPC_URL`, so `/wallet/tip` answered `chain_unavailable`
+  and the wallet page showed "The wallet service is unavailable right now".
+- **Railway (project imaginative-determination, EU West).** New service `pearld` (root
+  `infra/pearld`, Dockerfile, 5 GB volume at `/root/.pearld`, `PEARL_PRUNE_MIB=2560`, RPC user
+  `nacre`, a 48-character random RPC password generated straight into Railway and never shown).
+  API: `PEARL_NETWORK=mainnet`, `PEARL_RPC_URL=http://pearld.railway.internal:44107`, user and
+  password as references to the `pearld` service. Commit 26de84c (pruned node, batched
+  indexer) went to `phase-1` as 61505df.
+- **Pool service** `pool` (root `apps/pool`, Dockerfile, same database and node references,
+  `POOL_FEE_BPS=1000`). It refuses to start until `POOL_FEE_ADDRESS` is set; the founder will
+  create that Taproot address offline. The API has no `POOL_STRATUM_URL` and there is no TCP
+  proxy yet, so the pool is not offered on the site (founder: run and test it, don't announce
+  it before the legal review).
+- **Pearl version.** Our image is v1.5.8, the latest published release
+  (`gh release list -R pearl-research-labs/pearl`, 2026-12-05). Many mainnet peers report
+  `pearld:1.6.0`, which has no published release yet; watch for it.
+- **Railway CLI note.** `railway environment edit --service-config` (CLI 5.64.1) reported "No
+  changes to apply" for root directory, builder and region; the settings were applied with the
+  GraphQL `serviceInstanceUpdate` mutation instead.
