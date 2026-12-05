@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { CopyButton } from '@/components/copy-button';
 import { CodeWindow } from '@/components/marketing/code-window';
 import { RoutingDiagram } from '@/components/marketing/routing-diagram';
 import { SiteFooter } from '@/components/marketing/site-footer';
@@ -115,7 +116,7 @@ const SECURITY = [
   {
     icon: <WalletIcon />,
     title: 'Non-custodial by design',
-    body: 'The upcoming Pearl wallet keeps seed phrases and private keys on your device. Our servers never see them.',
+    body: 'The Pearl wallet keeps seed phrases and private keys on your device. Our servers never see them.',
   },
 ];
 
@@ -135,13 +136,30 @@ const ROADMAP = [
     icon: <CpuIcon />,
   },
   {
-    status: 'soon' as const,
-    label: 'Coming soon',
+    status: 'live' as const,
+    label: 'Live',
     title: 'Pearl wallet',
-    body: 'A non-custodial PRL wallet in your dashboard, with guards against wrong networks, fake tokens and address poisoning.',
+    body: 'A non-custodial PRL wallet in your dashboard, with quantum-resistant addresses and guards against wrong networks, fake tokens and address poisoning.',
     icon: <WalletIcon />,
   },
 ];
+
+/**
+ * Read from the contract on Robinhood Chain mainnet (chain ID 4663) via
+ * https://rpc.mainnet.chain.robinhood.com on 2026-12-05: name() "Deflational PRL",
+ * symbol() "DPRL", decimals() 18, totalSupply() 10^27 (1,000,000,000 DPRL).
+ */
+const TOKEN = {
+  name: 'Deflational PRL',
+  symbol: 'DPRL',
+  address: '0xe03508402f7bd0c72a6104fd71b3ab71e45bea15',
+  facts: [
+    ['Network', 'Robinhood Chain (chain ID 4663)'],
+    ['Symbol', 'DPRL'],
+    ['Standard', 'ERC-20, 18 decimals'],
+    ['Total supply', '1,000,000,000 DPRL'],
+  ],
+} as const;
 
 const FAQ = [
   {
@@ -378,6 +396,40 @@ export default function HomePage() {
               </li>
             ))}
           </ul>
+        </Section>
+
+        {/* Token */}
+        <Section
+          id="token"
+          eyebrow="Token"
+          title={
+            <>
+              {TOKEN.name} <span className="text-nacre">({TOKEN.symbol})</span>
+            </>
+          }
+          intro="The official Erica CFO Labs token, on Robinhood Chain. It is a separate token from Pearl's native PRL coin."
+        >
+          <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-6">
+            <p className="text-sm font-medium">Contract address (CA)</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <code className="font-mono text-sm break-all text-foreground/90 sm:text-base">
+                {TOKEN.address}
+              </code>
+              <CopyButton value={TOKEN.address} label="Copy CA" />
+            </div>
+            <dl className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {TOKEN.facts.map(([k, v]) => (
+                <div key={k}>
+                  <dt className="text-xs text-muted-foreground">{k}</dt>
+                  <dd className="mt-1 text-sm">{v}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-6 text-xs text-muted-foreground">
+              Always check the full contract address before you trade. This page and @EricaCFO on X
+              are the only places we publish it, and we will never message you a different one.
+            </p>
+          </div>
         </Section>
 
         {/* Roadmap */}
