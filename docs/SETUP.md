@@ -257,8 +257,9 @@ takes (scrypt N=2^17 runs in JavaScript).
 Off until you deploy it and set `POOL_STRATUM_URL` on the API. The pool holds no keys:
 each block's coinbase pays the miners and the fee address directly.
 
-1. **Mainnet pearld.** Run a pearld you control (Railway service with a volume, or a VPS),
-   fully synced, with `rpcuser`/`rpcpass`. Keep its RPC private (Railway private network).
+1. **Mainnet pearld.** The node from §14, fully synced. The pool uses
+   `PEARL_RPC_URL=http://pearld.railway.internal:44107` and the node's user and password
+   as references (`${{pearld.PEARL_RPC_USER}}`, `${{pearld.PEARL_RPC_PASS}}`).
 2. **Fee address.** Create a Pearl Taproot address **offline** for the pool fee. Only the
    address goes on the server.
 3. **Railway service** from this repo, root `apps/pool`, Dockerfile `apps/pool/Dockerfile`
@@ -282,6 +283,33 @@ each block's coinbase pays the miners and the fee address directly.
 
 Check before opening it to the public: a legal review of operating a pool, and a first
 block found on mainnet with the split as expected (`pool_blocks`, `pool_payouts`).
+
+## 14. Pearl node for the wallet and the pool (`infra/pearld`)
+
+Without a node the web wallet shows "The Pearl node is not available right now" and the
+pool cannot start. One mainnet node serves both, over Railway's private network.
+
+1. **Railway service** `pearld` (the name matters: others reach it at
+   `pearld.railway.internal`) from this repo, root directory `infra/pearld`. It runs Pearl's
+   official image, pinned by digest, with a start script that writes the config.
+2. **Volume** mounted at `/root/.pearld`. It holds the whole chain, including every
+   block's ZK certificate, so check the current mainnet size before choosing a plan: the
+   Hobby plan allows volumes up to 5 GB, Pro up to 1000 GB (https://railway.com/pricing).
+   Don't prune: the API's indexer reads every block from the start of the chain.
+3. **Variables:** `PEARL_RPC_USER` (e.g. `nacre`) and `PEARL_RPC_PASS` (24+ random
+   letters and digits; paste it yourself, keep it nowhere else). Optional `PEARL_NETWORK`
+   (`mainnet` default, or `testnet` / `testnet2`).
+4. **No public networking.** RPC listens on port 44107 inside the private network only
+   (WireGuard-encrypted between services, so TLS is off); the node makes outbound
+   connections to peers and accepts none.
+5. **API variables:** `PEARL_NETWORK=mainnet`,
+   `PEARL_RPC_URL=http://pearld.railway.internal:44107`,
+   `PEARL_RPC_USER=${{pearld.PEARL_RPC_USER}}`, `PEARL_RPC_PASS=${{pearld.PEARL_RPC_PASS}}`.
+   The API's indexer then copies every output into `chain_tx_outs`, from the first block.
+   That table grows with the chain: watch the database size against your Supabase plan.
+6. **Sync.** The node first downloads the whole chain, then the indexer catches up. Until
+   both finish, wallet balances and history are incomplete. `GET /wallet/tip` on the API
+   shows the indexed height.
 
 ## Local development without a Supabase project
 Plain Postgres works for the API and tests. The API's 2FA check calls

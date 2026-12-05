@@ -38,7 +38,8 @@ balances and broadcast transactions without each user running a Pearl node.
 2. **worker** — same codebase, separate process running BullMQ queues: `health-check`,
    `usage-rollup`, `stripe-events`, `payouts`, `chain-indexer`, `spot-check`.
 3. **web** — Next.js dashboard (developer console, miner console, wallet, admin).
-4. **pearl node** — `pearld` + indexer, run by us. Testnet/regtest in dev.
+4. **pearl node** — `pearld` + indexer, run by us. Testnet/regtest in dev; production
+   runs Pearl's official image from `infra/pearld` (docs/SETUP.md §14).
 5. **payout signer** (Phase 2, `apps/payout-signer`) — isolated process holding the hot
    wallet key for payouts. It pulls admin-approved batches from the API, checks their
    Ed25519 signature, applies its own caps, signs, and reports the transaction back.
