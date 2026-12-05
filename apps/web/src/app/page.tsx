@@ -181,14 +181,16 @@ export default function HomePage() {
             <div>
               <Badge className="mb-6">
                 <span className="size-1.5 rounded-full bg-success" aria-hidden />
-                OpenAI-compatible · Early access
+                Built on Pearl (PRL) · Early access
               </Badge>
               <h1 className="text-[42px] leading-[1.05] font-semibold tracking-[-0.035em] sm:text-6xl">
-                One API for <span className="text-nacre">every AI model.</span>
+                Run AI. Mine Pearl. <span className="text-nacre">Keep it yours.</span>
               </h1>
               <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground">
-                Claude, GPT, Gemini and open models behind a single key — with automatic fallback,
-                bring-your-own-key, and low-cost open models served by GPUs that also mine Pearl.
+                One OpenAI-compatible API for Claude, GPT, Gemini and open models, with automatic
+                fallback. A GPU marketplace where owners set their own prices. A mining pool that
+                pays you in every block it finds. And a non-custodial PRL wallet with
+                quantum-resistant addresses.
               </p>
               <div className="mt-9 flex flex-wrap gap-3">
                 <Button asChild size="lg" variant="nacre">
@@ -203,8 +205,9 @@ export default function HomePage() {
               <ul className="mt-9 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
                 {[
                   'Prompts not stored by default',
-                  'Keys hashed & encrypted',
-                  'No markup on BYOK tokens',
+                  'API keys hashed, provider keys encrypted',
+                  'Seed phrases never leave your device',
+                  'The pool never holds your PRL',
                 ].map((t) => (
                   <li key={t} className="flex items-center gap-2">
                     <ShieldCheckIcon className="size-4 text-nacre-aqua" aria-hidden />

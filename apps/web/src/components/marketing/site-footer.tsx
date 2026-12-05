@@ -33,8 +33,8 @@ export function SiteFooter() {
         <div className="space-y-3">
           <Logo />
           <p className="max-w-xs text-sm text-muted-foreground">
-            One OpenAI-compatible API for every AI model. Built for developers, powered in part by
-            GPUs that mine Pearl.
+            Run AI. Mine Pearl. Keep it yours. An AI API, GPU marketplace, mining pool and
+            non-custodial wallet, built on Pearl.
           </p>
         </div>
         {COLUMNS.map((c) => (
