@@ -1,10 +1,20 @@
 import { NOT_NATIVE_PEARL_WARNING } from '@nacre/wallet-app';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import type { WalletData } from '../data';
 import { qrPath } from '../lib/qr';
-import { AddressText, Alert, Body, Card, CopyButton, Loading, Screen, Title } from '../ui/kit';
+import {
+  AddressText,
+  Alert,
+  Body,
+  Button,
+  Card,
+  CopyButton,
+  Loading,
+  Screen,
+  Title,
+} from '../ui/kit';
 
 function QrCode({ value }: { value: string }) {
   const { path, size } = useMemo(() => qrPath(value), [value]);
@@ -23,7 +33,8 @@ function QrCode({ value }: { value: string }) {
 }
 
 export function Receive({ data }: { data: WalletData }) {
-  const next = data.snapshot?.nextReceive;
+  const [legacy, setLegacy] = useState(false);
+  const next = legacy ? data.snapshot?.nextTaprootReceive : data.snapshot?.nextReceive;
   if (!next) return <Loading label="Finding your next address…" />;
   return (
     <Screen>
@@ -33,8 +44,21 @@ export function Receive({ data }: { data: WalletData }) {
         <AddressText address={next.address} compare />
         <CopyButton value={next.address} label="Copy address" />
         <Body muted>
-          A fresh address each time keeps your payments private. Older addresses keep working.
+          {legacy
+            ? 'Older-style (Taproot) address: it shows its public key, so it is not quantum-resistant. Use it only if the sender can’t pay a prl1z… address, then move the coins from the Wallet tab.'
+            : 'Quantum-resistant (P2MR) address: its public key stays hidden until you spend the coins. A fresh address each time keeps your payments private; older addresses keep working.'}
         </Body>
+        <Button
+          label={
+            legacy
+              ? 'Show my quantum-resistant address'
+              : 'Sender can’t pay this? Older-style address'
+          }
+          variant="outline"
+          onPress={() => {
+            setLegacy((v) => !v);
+          }}
+        />
       </Card>
       <Alert tone="amber">{NOT_NATIVE_PEARL_WARNING}</Alert>
     </Screen>

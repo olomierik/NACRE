@@ -58,6 +58,7 @@ function UnlockedWallet({ network, onRemove }: { network: PearlNetwork; onRemove
   const data = useWalletData(network);
   const [tab, setTab] = useState<Tab>('home');
   const [payTo, setPayTo] = useState<string | undefined>(undefined);
+  const [protect, setProtect] = useState(false);
 
   // Android back button: return to the wallet tab before leaving the app.
   useEffect(() => {
@@ -82,6 +83,12 @@ function UnlockedWallet({ network, onRemove }: { network: PearlNetwork; onRemove
         }}
         onSend={() => {
           setPayTo(undefined);
+          setProtect(false);
+          setTab('send');
+        }}
+        onProtect={() => {
+          setPayTo(undefined);
+          setProtect(true);
           setTab('send');
         }}
       />
@@ -90,9 +97,14 @@ function UnlockedWallet({ network, onRemove }: { network: PearlNetwork; onRemove
   else if (tab === 'send')
     body = (
       <Send
-        key={payTo ?? ''}
+        key={protect ? 'protect' : (payTo ?? '')}
         network={network}
         data={data}
+        protect={protect}
+        onDone={() => {
+          setProtect(false);
+          setTab('home');
+        }}
         {...(payTo ? { initialTo: payTo } : {})}
       />
     );
@@ -103,6 +115,7 @@ function UnlockedWallet({ network, onRemove }: { network: PearlNetwork; onRemove
         data={data}
         onPay={(address) => {
           setPayTo(address);
+          setProtect(false);
           setTab('send');
         }}
       />
@@ -116,6 +129,7 @@ function UnlockedWallet({ network, onRemove }: { network: PearlNetwork; onRemove
         tab={tab}
         onChange={(t) => {
           if (t === 'send') setPayTo(undefined);
+          setProtect(false);
           setTab(t);
         }}
       />

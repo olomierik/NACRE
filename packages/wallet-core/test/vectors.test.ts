@@ -26,6 +26,7 @@ describe('test vectors from Pearl’s own code', () => {
           path: a.path,
           chain: a.chain,
           index: a.index,
+          type: 'taproot',
           address: a.address,
           internalKey: a.internalKey,
           scriptHex: a.scriptHex,

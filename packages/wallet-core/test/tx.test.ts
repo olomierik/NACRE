@@ -16,12 +16,14 @@ import {
   mnemonicToSeed,
   planSweep,
   planTransaction,
+  scriptType,
   signPlan,
   type InputKey,
   type PlanOptions,
   type Utxo,
 } from '../src/index.js';
-import { AUX_RAND, MNEMONIC, scenario } from './fixtures/signing-scenario.js';
+import { AUX_RAND, MNEMONIC, p2mrScenario, scenario } from './fixtures/signing-scenario.js';
+import signedP2mrFixture from './vectors/signed-p2mr-tx.json' with { type: 'json' };
 import signedFixture from './vectors/signed-tx.json' with { type: 'json' };
 
 const account = WalletAccount.fromMnemonic(MNEMONIC, 'regtest');
@@ -222,7 +224,7 @@ describe('planTransaction', () => {
       { vout: 1.5 },
       { valueGrains: 0n },
       { valueGrains: MAX_GRAINS + 1n },
-      { scriptHex: `5220${'00'.repeat(32)}` }, // P2MR coins can't be spent yet
+      { scriptHex: `5320${'00'.repeat(32)}` }, // witness v3: not a coin this wallet holds
       { chain: 2 as 0 },
       { index: -1 },
     ];
@@ -377,5 +379,144 @@ describe('decodeTransaction', () => {
     ]);
     expect(code(() => decodeTransaction('00', 'regtest'))).toBe('invalid_transaction');
     expect(code(() => decodeTransaction('zz', 'regtest'))).toBe('invalid_transaction');
+  });
+});
+
+describe('P2MR (quantum-resistant) coins', () => {
+  const pCoin = (n: number, valueGrains: bigint, index = n, chain = RECEIVE): Utxo => ({
+    txid: n.toString(16).padStart(64, '0'),
+    vout: 0,
+    valueGrains,
+    scriptHex: account.address(chain, index, 'p2mr').scriptHex,
+    chain,
+    index,
+  });
+  const pChange = { ...account.address(CHANGE, 0, 'p2mr'), chain: CHANGE };
+
+  it('reproduces the mixed transaction Pearl’s script engine verified, byte for byte', () => {
+    // apps/pool/internal/walletcheck runs this vector through pearld's consensus code in CI.
+    const { account: a, plan } = p2mrScenario();
+    expect(plan.outputs.map((o) => [o.address.slice(0, 6), o.change !== null])).toEqual([
+      ['rprl1p', false],
+      ['rprl1z', false],
+      ['rprl1z', true],
+    ]);
+    const signed = a.signTransaction(plan, { auxRand: AUX_RAND });
+    expect(signed).toEqual({
+      hex: signedP2mrFixture.hex,
+      txid: signedP2mrFixture.txid,
+      feeGrains: BigInt(signedP2mrFixture.feeGrains),
+      vsize: signedP2mrFixture.vsize,
+    });
+    expect(plan.inputs.map((i) => [i.scriptHex, i.valueGrains.toString()])).toEqual(
+      signedP2mrFixture.prevouts.map((p) => [p.scriptHex, p.valueGrains]),
+    );
+  });
+
+  it('witnesses each P2MR input with [signature, leaf, control block] and no key path', () => {
+    const { account: a, plan } = p2mrScenario();
+    const tx = Transaction.fromRaw(hex.decode(a.signTransaction(plan).hex), {
+      allowUnknownInputs: true,
+      allowUnknownOutputs: true,
+    });
+    plan.inputs.forEach((input, i) => {
+      const w = tx.getInput(i).finalScriptWitness ?? [];
+      if (scriptType(input.scriptHex) === 'p2mr') {
+        expect(w.map((x) => x.length)).toEqual([64, 34, 1]);
+        expect(hex.encode(w[2] ?? new Uint8Array())).toBe('c1');
+      } else {
+        expect(w.map((x) => x.length)).toEqual([64]);
+      }
+    });
+  });
+
+  it('size and fee estimates are exact for real P2MR signatures', () => {
+    for (const utxos of [
+      [pCoin(1, 10_000_000n)],
+      [pCoin(1, 6_000_000n), coin(2, 7_000_000n), pCoin(3, 5_000_000n, 3, CHANGE)],
+    ]) {
+      const plan = planTransaction(
+        opts({
+          utxos,
+          recipients: [{ address: DEST, grains: 9_000_000n }],
+          change: pChange,
+          changePosition: 'random',
+        }),
+      );
+      const signed = account.signTransaction(plan);
+      expect(signed.vsize).toBe(plan.vsize);
+      expect(signed.feeGrains).toBe(BigInt(plan.vsize) * plan.feeRate);
+    }
+    // A P2MR input carries 37 more witness bytes than a Taproot one.
+    expect(estimateWeight(['p2mr'], 1) - estimateWeight(['taproot'], 1)).toBe(37);
+    expect(estimateWeight(2, 2)).toBe(estimateWeight(['taproot', 'taproot'], 2));
+  });
+
+  it('sweeps P2MR coins', () => {
+    const plan = planSweep({
+      network: 'regtest',
+      utxos: [pCoin(1, 1_000_000n), pCoin(2, 2_000_000n)],
+      to: DEST,
+      feeRate: 2n,
+    });
+    expect(plan.vsize).toBe(estimateVsize(['p2mr', 'p2mr'], 1));
+    expect(account.signTransaction(plan).vsize).toBe(plan.vsize);
+  });
+
+  it('knows which coins it can spend', () => {
+    expect(scriptType(`5120${'00'.repeat(32)}`)).toBe('taproot');
+    expect(scriptType(`5220${'00'.repeat(32)}`)).toBe('p2mr');
+    expect(scriptType(`5320${'00'.repeat(32)}`)).toBeNull();
+    expect(scriptType(`5220${'00'.repeat(31)}`)).toBeNull();
+  });
+
+  it('refuses a P2MR coin or change claimed at the wrong key', () => {
+    const wrongCoin = { ...pCoin(1, 1_000_000n), index: 9 };
+    const plan = planSweep({ network: 'regtest', utxos: [wrongCoin], to: DEST, feeRate: 1n });
+    expect(code(() => account.signTransaction(plan))).toBe('key_mismatch');
+
+    const ok = planTransaction(
+      opts({ utxos: [pCoin(1, 1_000_000n)], change: pChange, changePosition: 'last' }),
+    );
+    const otherChange = account.address(CHANGE, 1, 'p2mr');
+    const tampered = {
+      ...ok,
+      outputs: ok.outputs.map((o) => (o.change ? { ...o, scriptHex: otherChange.scriptHex } : o)),
+    };
+    expect(code(() => account.signTransaction(tampered))).toBe('key_mismatch');
+    const notOurs = {
+      ...ok,
+      outputs: ok.outputs.map((o) =>
+        o.change ? { ...o, scriptHex: `0014${'00'.repeat(20)}` } : o,
+      ),
+    };
+    expect(code(() => account.signTransaction(notOurs))).toBe('key_mismatch');
+    const badInput = { ...ok, inputs: [{ ...ok.inputs[0], scriptHex: '6a' } as Utxo] };
+    expect(code(() => account.signTransaction(badInput))).toBe('invalid_utxo');
+  });
+
+  it('asks the key provider for the right kind of key', () => {
+    const plan = planSweep({
+      network: 'regtest',
+      utxos: [pCoin(1, 1_000_000n), coin(2, 1_000_000n)],
+      to: DEST,
+      feeRate: 1n,
+    });
+    const asked: string[] = [];
+    const seed = mnemonicToSeed(MNEMONIC);
+    signPlan(plan, (chain, index, type): InputKey => {
+      asked.push(type);
+      const k = HDKey.fromMasterSeed(seed).derive(
+        `m/${type === 'p2mr' ? '360' : '86'}'/1'/0'/${String(chain)}/${String(index)}`,
+      );
+      return {
+        privateKey: k.privateKey as Uint8Array,
+        internalKey: (k.publicKey as Uint8Array).slice(1),
+        wipe: () => {
+          k.wipePrivateData();
+        },
+      };
+    });
+    expect(asked.sort()).toEqual(['p2mr', 'taproot']);
   });
 });

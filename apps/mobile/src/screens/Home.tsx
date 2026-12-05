@@ -1,4 +1,4 @@
-import { networkBanner, type ChainTx } from '@nacre/wallet-app';
+import { networkBanner, quantumExposedUtxos, type ChainTx } from '@nacre/wallet-app';
 import type { PearlNetwork } from '@nacre/wallet-core';
 import { FlatList, RefreshControl, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -37,13 +37,18 @@ export function Home({
   data,
   onReceive,
   onSend,
+  onProtect,
 }: {
   network: PearlNetwork;
   data: WalletData;
   onReceive: () => void;
   onSend: () => void;
+  /** Move coins on Taproot addresses to quantum-resistant P2MR ones. */
+  onProtect: () => void;
 }) {
   const { snapshot, tip } = data;
+  const exposed = snapshot ? quantumExposedUtxos(snapshot) : [];
+  const exposedGrains = exposed.reduce((s, u) => s + u.valueGrains, 0n);
   const banner = networkBanner(network);
   const mismatch = tip !== null && tip.network !== network;
   return (
@@ -100,6 +105,23 @@ export function Home({
                 </View>
               </View>
             </Card>
+            {exposed.length > 0 && !mismatch && (
+              <Card>
+                <Text style={styles.label}>
+                  <Prl grains={exposedGrains} /> is on older addresses
+                </Text>
+                <Body muted>
+                  Those addresses show their public key, so a large quantum computer could one day
+                  take the coins. New payments already go to quantum-resistant addresses. Move these
+                  coins there too; it costs one network fee.
+                </Body>
+                <Button
+                  label="Move to quantum-resistant addresses"
+                  variant="outline"
+                  onPress={onProtect}
+                />
+              </Card>
+            )}
             <Text style={styles.label}>History</Text>
             {snapshot && snapshot.history.length === 0 && <Body muted>No transactions yet.</Body>}
           </View>

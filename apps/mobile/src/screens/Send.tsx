@@ -3,6 +3,7 @@ import {
   assessRecipient,
   isFeeHigh,
   isLargeSend,
+  planProtectCoins,
   rememberRecipient,
   spendableUtxos,
   type FeeEstimate,
@@ -91,6 +92,7 @@ function Review({
   data,
   onBack,
   onSent,
+  selfTransfer = false,
 }: {
   plan: TxPlan;
   to: string;
@@ -98,11 +100,14 @@ function Review({
   data: WalletData;
   onBack: () => void;
   onSent: (txid: string) => void;
+  /** Moving coins between this wallet's own addresses. */
+  selfTransfer?: boolean;
 }) {
   const spendable = data.snapshot?.spendableGrains ?? 0n;
   const limit =
     data.meta.largeSendLimitGrains === null ? null : BigInt(data.meta.largeSendLimitGrains);
-  const large = isLargeSend(plan.sendGrains, spendable, limit);
+  const large = !selfTransfer && isLargeSend(plan.sendGrains, spendable, limit);
+  const verb = selfTransfer ? 'Move' : 'Send';
   const feeHigh = isFeeHigh(plan.feeGrains, plan.sendGrains);
   const [largeOk, setLargeOk] = useState(false);
   const [feeOk, setFeeOk] = useState(false);
@@ -142,7 +147,7 @@ function Review({
 
   const withBiometrics = () => {
     run(async () => {
-      const read = await biometrics.read(`Send ${formatPrl(plan.sendGrains)} PRL`);
+      const read = await biometrics.read(`${verb} ${formatPrl(plan.sendGrains)} PRL`);
       if (read.kind === 'cancelled') return false;
       if (read.kind === 'gone') {
         setBio(false);
@@ -169,10 +174,12 @@ function Review({
 
   return (
     <Screen>
-      <Title>Review payment</Title>
+      <Title>{selfTransfer ? 'Move to quantum-resistant addresses' : 'Review payment'}</Title>
       <Card>
         <Body muted>
-          Check the whole address against the one you were given, especially the highlighted middle.
+          {selfTransfer
+            ? 'The coins stay in this wallet. They move to its next P2MR address, which keeps the public key hidden until you spend them. Pearl’s own wallet does not show P2MR coins yet.'
+            : 'Check the whole address against the one you were given, especially the highlighted middle.'}
         </Body>
         {label && <Text style={styles.label}>{label}</Text>}
         <AddressText address={to} compare />
@@ -209,7 +216,7 @@ function Review({
       {error && <Alert>{error}</Alert>}
       {bio && (
         <Button
-          label={`Send ${formatPrl(plan.sendGrains)} PRL with biometrics`}
+          label={`${verb} ${formatPrl(plan.sendGrains)} PRL with biometrics`}
           onPress={withBiometrics}
           disabled={blocked}
           busy={busy}
@@ -222,7 +229,7 @@ function Review({
           onSubmit={withPassword}
         />
         <Button
-          label={busy ? 'Signing and sending…' : `Send ${formatPrl(plan.sendGrains)} PRL`}
+          label={busy ? 'Signing and sending…' : `${verb} ${formatPrl(plan.sendGrains)} PRL`}
           variant={bio ? 'outline' : 'primary'}
           onPress={withPassword}
           disabled={blocked}
@@ -237,7 +244,91 @@ function Review({
   );
 }
 
+/** Moves every Taproot coin to this wallet's next P2MR address (quantum-resistant at rest). */
+function Protect({
+  network,
+  data,
+  onDone,
+}: {
+  network: PearlNetwork;
+  data: WalletData;
+  onDone: () => void;
+}) {
+  const { snapshot, fees } = data;
+  const [sent, setSent] = useState<string | null>(null);
+  const prepared = useMemo(() => {
+    if (!snapshot || !fees) return null;
+    try {
+      return { plan: planProtectCoins(snapshot, network, BigInt(fees.normal)), error: null };
+    } catch (e) {
+      return {
+        plan: null,
+        error: e instanceof WalletError ? e.message : 'Could not prepare the transfer.',
+      };
+    }
+  }, [snapshot, fees, network]);
+
+  if (sent) {
+    return (
+      <Screen>
+        <Title>Coins moving</Title>
+        <Card>
+          <Body>
+            Your coins are moving to quantum-resistant addresses. The balance updates once the
+            network confirms it.
+          </Body>
+          <AddressText address={sent} />
+          <CopyButton value={sent} label="Copy transaction ID" />
+          <Button label="Done" variant="outline" onPress={onDone} />
+        </Card>
+      </Screen>
+    );
+  }
+  if (!snapshot || !prepared) return <Loading label="Preparing the transfer…" />;
+  if (!prepared.plan) {
+    return (
+      <Screen>
+        <Title>Move to quantum-resistant addresses</Title>
+        <Alert>{prepared.error}</Alert>
+        <Button label="Back" variant="outline" onPress={onDone} />
+      </Screen>
+    );
+  }
+  return (
+    <Review
+      plan={prepared.plan}
+      to={snapshot.nextChange.address}
+      label="Your quantum-resistant address"
+      data={data}
+      selfTransfer
+      onBack={onDone}
+      onSent={(txid) => {
+        data.refresh();
+        setSent(txid);
+      }}
+    />
+  );
+}
+
 export function Send({
+  network,
+  data,
+  initialTo,
+  protect = false,
+  onDone,
+}: {
+  network: PearlNetwork;
+  data: WalletData;
+  initialTo?: string;
+  /** Open the "move older coins to P2MR" flow instead of a payment. */
+  protect?: boolean;
+  onDone?: () => void;
+}) {
+  if (protect) return <Protect network={network} data={data} onDone={onDone ?? (() => {})} />;
+  return <Payment network={network} data={data} {...(initialTo ? { initialTo } : {})} />;
+}
+
+function Payment({
   network,
   data,
   initialTo,

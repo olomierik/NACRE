@@ -58,7 +58,8 @@ describe('wallet session', () => {
     await session.create(PHRASE, PASSWORD, 'regtest');
     expect(session.getStatus()).toEqual({ state: 'unlocked', network: 'regtest' });
     const first = session.address(RECEIVE, 0).address;
-    expect(first).toMatch(/^rprl1p/);
+    expect(first).toMatch(/^rprl1z/); // P2MR by default
+    expect(session.address(RECEIVE, 0, 'taproot').address).toMatch(/^rprl1p/);
     await session.load(); // no-op while unlocked
     expect(session.getStatus().state).toBe('unlocked');
 

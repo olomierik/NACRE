@@ -1,17 +1,21 @@
 import { randomBytes } from '@noble/hashes/utils.js';
 import { hex } from '@scure/base';
-import { p2tr, SigHash, Transaction } from '@scure/btc-signer';
+import { SigHash, Transaction } from '@scure/btc-signer';
+import { signSchnorr } from '@scure/btc-signer/utils.js';
 import { checkAddress, scriptToAddress } from './address.js';
 import { MAX_GRAINS } from './amount.js';
 import { WalletError } from './errors.js';
 import type { PearlNetwork } from './networks.js';
-import type { Chain, InputKey, KeyProvider } from './types.js';
+import { outputScript, p2mrSingleKey } from './p2mr.js';
+import type { AddressType, Chain, InputKey, KeyProvider } from './types.js';
 
 /**
  * Transaction building and signing. Pearl transactions are Bitcoin's segwit format and the
  * Taproot sighash is BIP-341 with no extra fields (pearl@88b0d21 node/wire/msgtx.go,
  * node/txscript/sighash.go). Like the official wallet (wallet/wallet/txauthor/author.go)
  * we build version-1 transactions and sign key-path spends with SIGHASH_DEFAULT.
+ * P2MR coins are spent through their one Schnorr leaf, also with SIGHASH_DEFAULT (see
+ * p2mr.ts for the consensus rules).
  */
 
 /** Outputs below this are dust and won't relay: btcd's IsDust rule for a 34-byte witness
@@ -27,7 +31,13 @@ const MAX_STANDARD_WEIGHT = 400_000;
 
 const TX_VERSION = 1;
 // Weights in weight units (WU): non-witness bytes ×4, witness bytes ×1.
-const WU_INPUT = (32 + 4 + 1 + 4) * 4 + (1 + 1 + 64); // outpoint, empty scriptSig, sequence + witness [sig]
+const WU_INPUT_BASE = (32 + 4 + 1 + 4) * 4; // outpoint, empty scriptSig, sequence
+const WU_INPUT: Record<AddressType, number> = {
+  // witness [sig]
+  taproot: WU_INPUT_BASE + (1 + 1 + 64),
+  // witness [sig, leaf script (34), control block (1)]
+  p2mr: WU_INPUT_BASE + (1 + (1 + 64) + (1 + 34) + (1 + 1)),
+};
 const WU_OUTPUT = (8 + 1 + 34) * 4; // value, script length, OP_n <32>
 const WU_SEGWIT_MARKER = 2;
 
@@ -87,16 +97,33 @@ function varIntSize(n: number): number {
   return n < 0xfd ? 1 : n <= 0xffff ? 3 : 5;
 }
 
-/** Weight of a transaction spending `inputs` Taproot key-path inputs into `outputs` v1/v2 outputs. */
-export function estimateWeight(inputs: number, outputs: number): number {
-  const base = (4 + varIntSize(inputs) + varIntSize(outputs) + 4) * 4;
-  return base + WU_SEGWIT_MARKER + inputs * WU_INPUT + outputs * WU_OUTPUT;
+/** Which kind of coin an output script is, or null if this wallet can't spend that kind. */
+export function scriptType(scriptHex: string): AddressType | null {
+  return /^5120[0-9a-f]{64}$/.test(scriptHex)
+    ? 'taproot'
+    : /^5220[0-9a-f]{64}$/.test(scriptHex)
+      ? 'p2mr'
+      : null;
 }
 
-/** Exact virtual size: key-path Schnorr signatures are always 64 bytes. */
-export function estimateVsize(inputs: number, outputs: number): number {
+/**
+ * Weight of a transaction spending `inputs` into `outputs` v1/v2 outputs. `inputs` is
+ * the kind of each coin, or a count of Taproot coins.
+ */
+export function estimateWeight(inputs: number | readonly AddressType[], outputs: number): number {
+  const types = typeof inputs === 'number' ? Array<AddressType>(inputs).fill('taproot') : inputs;
+  const base = (4 + varIntSize(types.length) + varIntSize(outputs) + 4) * 4;
+  const ins = types.reduce((w, t) => w + WU_INPUT[t], 0);
+  return base + WU_SEGWIT_MARKER + ins + outputs * WU_OUTPUT;
+}
+
+/** Exact virtual size: Schnorr signatures are always 64 bytes. */
+export function estimateVsize(inputs: number | readonly AddressType[], outputs: number): number {
   return Math.ceil(estimateWeight(inputs, outputs) / 4);
 }
+
+const typesOf = (coins: readonly Utxo[]): AddressType[] =>
+  coins.map((c) => scriptType(c.scriptHex) as AddressType); // checked by checkUtxos
 
 function checkFeeRate(feeRate: bigint): void {
   if (feeRate < MIN_FEE_RATE || feeRate > MAX_FEE_RATE) {
@@ -118,7 +145,7 @@ function checkUtxos(utxos: readonly Utxo[]): Utxo[] {
       u.vout >= 0 &&
       u.valueGrains > 0n &&
       u.valueGrains <= MAX_GRAINS &&
-      /^5120[0-9a-f]{64}$/.test(u.scriptHex) &&
+      scriptType(u.scriptHex) !== null &&
       [0, 1].includes(u.chain) && // runtime check: callers may be plain JS
       Number.isSafeInteger(u.index) &&
       u.index >= 0;
@@ -166,7 +193,7 @@ function finishPlan(
   outputs: PlannedOutput[],
   feeRate: bigint,
 ): TxPlan {
-  const weight = estimateWeight(inputs.length, outputs.length);
+  const weight = estimateWeight(typesOf(inputs), outputs.length);
   if (weight > MAX_STANDARD_WEIGHT) {
     throw new WalletError(
       'invalid_utxo',
@@ -226,9 +253,9 @@ export function planTransaction(opts: PlanOptions): TxPlan {
   for (const coin of coins) {
     chosen.push(coin);
     total += coin.valueGrains;
-    const feeNoChange = BigInt(estimateVsize(chosen.length, outputs.length)) * feeRate;
+    const feeNoChange = BigInt(estimateVsize(typesOf(chosen), outputs.length)) * feeRate;
     if (total < amount + feeNoChange) continue;
-    const feeWithChange = BigInt(estimateVsize(chosen.length, outputs.length + 1)) * feeRate;
+    const feeWithChange = BigInt(estimateVsize(typesOf(chosen), outputs.length + 1)) * feeRate;
     const change = total - amount - feeWithChange;
     if (change < DUST_THRESHOLD) return finishPlan(network, chosen, outputs, feeRate);
     const withChange = [...outputs];
@@ -240,7 +267,8 @@ export function planTransaction(opts: PlanOptions): TxPlan {
     return finishPlan(network, chosen, withChange, feeRate);
   }
   const needed =
-    amount + BigInt(estimateVsize(Math.max(chosen.length, 1), outputs.length)) * feeRate;
+    amount +
+    BigInt(estimateVsize(chosen.length > 0 ? typesOf(chosen) : 1, outputs.length)) * feeRate;
   throw new WalletError(
     'insufficient_funds',
     'Not enough spendable PRL for this payment and its fee.',
@@ -262,7 +290,7 @@ export function planSweep(opts: {
   checkFeeRate(feeRate);
   const coins = checkUtxos(opts.utxos);
   const total = coins.reduce((s, u) => s + u.valueGrains, 0n);
-  const fee = BigInt(estimateVsize(Math.max(coins.length, 1), 1)) * feeRate;
+  const fee = BigInt(estimateVsize(coins.length > 0 ? typesOf(coins) : 1, 1)) * feeRate;
   if (coins.length === 0 || total - fee < DUST_THRESHOLD) {
     throw new WalletError('insufficient_funds', 'Not enough spendable PRL to cover the fee.', {
       neededGrains: (fee + DUST_THRESHOLD).toString(),
@@ -284,11 +312,24 @@ export function signPlan(
 ): SignedTransaction {
   const keys: InputKey[] = [];
   try {
-    const tx = new Transaction({ version: TX_VERSION, allowUnknownOutputs: true });
-    for (const input of plan.inputs) {
-      const key = keyFor(input.chain, input.index);
+    // P2MR inputs are "unknown" to btc-signer: we sign and finalise them ourselves below.
+    const tx = new Transaction({
+      version: TX_VERSION,
+      allowUnknownOutputs: true,
+      allowUnknownInputs: true,
+    });
+    const types = plan.inputs.map((input) => {
+      const type = scriptType(input.scriptHex);
+      if (!type) {
+        throw new WalletError('invalid_utxo', `Unusable coin ${input.txid}:${String(input.vout)}.`);
+      }
+      return type;
+    });
+    plan.inputs.forEach((input, i) => {
+      const type = types[i] as AddressType;
+      const key = keyFor(input.chain, input.index, type);
       keys.push(key);
-      const script = p2tr(key.internalKey).script;
+      const script = outputScript(key.internalKey, type);
       if (hex.encode(script) !== input.scriptHex) {
         throw new WalletError(
           'key_mismatch',
@@ -299,14 +340,21 @@ export function signPlan(
         txid: input.txid,
         index: input.vout,
         witnessUtxo: { script, amount: input.valueGrains },
-        tapInternalKey: key.internalKey,
+        ...(type === 'taproot' ? { tapInternalKey: key.internalKey } : {}),
       });
-    }
+    });
     for (const output of plan.outputs) {
       if (output.change) {
-        const key = keyFor(output.change.chain, output.change.index);
+        const type = scriptType(output.scriptHex);
+        if (!type) {
+          throw new WalletError(
+            'key_mismatch',
+            'The change address does not belong to this wallet.',
+          );
+        }
+        const key = keyFor(output.change.chain, output.change.index, type);
         keys.push(key);
-        if (hex.encode(p2tr(key.internalKey).script) !== output.scriptHex) {
+        if (hex.encode(outputScript(key.internalKey, type)) !== output.scriptHex) {
           throw new WalletError(
             'key_mismatch',
             'The change address does not belong to this wallet.',
@@ -315,13 +363,30 @@ export function signPlan(
       }
       tx.addOutput({ script: hex.decode(output.scriptHex), amount: output.grains });
     }
+    const prevScripts = plan.inputs.map((input) => hex.decode(input.scriptHex));
+    const amounts = plan.inputs.map((input) => input.valueGrains);
     plan.inputs.forEach((_, i) => {
       const key = keys[i];
       /* v8 ignore next -- one key was pushed per input above */
       if (!key) throw new WalletError('key_mismatch', 'missing key');
-      tx.signIdx(key.privateKey, i, [SigHash.DEFAULT], auxRand);
+      if (types[i] === 'taproot') {
+        tx.signIdx(key.privateKey, i, [SigHash.DEFAULT], auxRand);
+        tx.finalizeIdx(i);
+        return;
+      }
+      // P2MR: BIP-342 tapscript sighash for the one leaf; witness [sig, leaf, control].
+      const leaf = p2mrSingleKey(key.internalKey);
+      const msg = tx.preimageWitnessV1(
+        i,
+        prevScripts,
+        SigHash.DEFAULT,
+        amounts,
+        undefined,
+        leaf.leafScript,
+      );
+      const sig = signSchnorr(msg, key.privateKey, auxRand);
+      tx.updateInput(i, { finalScriptWitness: [sig, leaf.leafScript, leaf.controlBlock] }, true);
     });
-    tx.finalize();
     /* v8 ignore next 3 -- invariant: the plan's size and fee are exact */
     if (tx.vsize !== plan.vsize || tx.fee !== plan.feeGrains) {
       throw new WalletError('invalid_utxo', 'Transaction size did not match its plan.');

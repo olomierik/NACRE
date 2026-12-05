@@ -1,9 +1,13 @@
-import type { Chain, DerivedAddress } from '@nacre/wallet-core';
+import type { AddressType, Chain, DerivedAddress } from '@nacre/wallet-core';
 import type { ChainTx, ChainUtxo, WalletFetch } from './chain.js';
 
 /**
  * Finds the wallet's coins and history the way BIP-44 wallets (and Pearl's own) do: derive
  * addresses in batches and stop after a run of GAP_LIMIT unused ones, per chain.
+ *
+ * Four chains are scanned: receive and change for P2MR (quantum-resistant at rest, where new
+ * coins go) and for Taproot (Pearl's own wallet format, where older coins and coins from a
+ * phrase made in Pearl's wallet sit).
  */
 export const GAP_LIMIT = 20;
 
@@ -17,14 +21,18 @@ export function chunk<T>(items: readonly T[], size = MAX_ADDRESSES_PER_REQUEST):
 }
 
 export interface AddressSource {
-  address(chain: Chain, index: number): DerivedAddress;
+  address(chain: Chain, index: number, type: AddressType): DerivedAddress;
 }
 
 export interface WalletSnapshot {
   /** Every derived address up to and including the next unused one, per chain. */
   addresses: DerivedAddress[];
+  /** Where new payments should go: the next unused P2MR receive address. */
   nextReceive: DerivedAddress;
+  /** Where change goes: the next unused P2MR change address. */
   nextChange: DerivedAddress;
+  /** The next unused Taproot receive address, for senders that can't pay P2MR. */
+  nextTaprootReceive: DerivedAddress;
   utxos: (ChainUtxo & { chain: Chain; index: number })[];
   history: ChainTx[];
   confirmedGrains: bigint;
@@ -33,11 +41,18 @@ export interface WalletSnapshot {
   spendableGrains: bigint;
 }
 
-async function scanChain(source: AddressSource, chain: Chain, fetch: WalletFetch) {
+async function scanChain(
+  source: AddressSource,
+  chain: Chain,
+  type: AddressType,
+  fetch: WalletFetch,
+) {
   const derived: DerivedAddress[] = [];
   let lastUsed = -1;
   for (let start = 0; ; start += GAP_LIMIT) {
-    const batch = Array.from({ length: GAP_LIMIT }, (_, i) => source.address(chain, start + i));
+    const batch = Array.from({ length: GAP_LIMIT }, (_, i) =>
+      source.address(chain, start + i, type),
+    );
     derived.push(...batch);
     const { used } = await fetch<{ used: string[] }>('/wallet/used-addresses', {
       addresses: batch.map((a) => a.address),
@@ -54,11 +69,18 @@ export async function scanWallet(
   source: AddressSource,
   fetch: WalletFetch,
 ): Promise<WalletSnapshot> {
-  const [receive, change] = await Promise.all([
-    scanChain(source, 0, fetch),
-    scanChain(source, 1, fetch),
+  const [receive, change, taprootReceive, taprootChange] = await Promise.all([
+    scanChain(source, 0, 'p2mr', fetch),
+    scanChain(source, 1, 'p2mr', fetch),
+    scanChain(source, 0, 'taproot', fetch),
+    scanChain(source, 1, 'taproot', fetch),
   ]);
-  const addresses = [...receive.known, ...change.known];
+  const addresses = [
+    ...receive.known,
+    ...change.known,
+    ...taprootReceive.known,
+    ...taprootChange.known,
+  ];
   const byAddress = new Map(addresses.map((a) => [a.address, a]));
 
   const utxos: WalletSnapshot['utxos'] = [];
@@ -105,6 +127,7 @@ export async function scanWallet(
     addresses,
     nextReceive: receive.next,
     nextChange: change.next,
+    nextTaprootReceive: taprootReceive.next,
     utxos,
     history,
     confirmedGrains: sum(utxos.filter((x) => x.confirmations > 0)),

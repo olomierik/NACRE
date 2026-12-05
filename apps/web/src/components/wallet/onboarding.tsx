@@ -350,9 +350,11 @@ export function Onboarding({ network }: { network: PearlNetwork }) {
           The phrase is stored encrypted on this device; the page has a strict security policy that
           blocks third-party scripts.
         </p>
-        <p className="flex items-center gap-2">
-          <KeyRoundIcon className="size-4" aria-hidden /> Standard Taproot addresses (prl1p…),
-          compatible with the official wallet.
+        <p className="flex items-start gap-2">
+          <KeyRoundIcon className="mt-0.5 size-4 shrink-0" aria-hidden /> New coins go to
+          quantum-resistant P2MR addresses (prl1z…), which keep the public key hidden until you
+          spend. The phrase also finds coins on Taproot addresses (prl1p…) from Pearl’s official
+          wallet; P2MR coins show only in Erica CFO Labs wallets for now.
         </p>
       </aside>
     </div>

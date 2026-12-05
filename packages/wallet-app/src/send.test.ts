@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { NOT_NATIVE_PEARL_WARNING } from './guards.js';
 import { RECENT_RECIPIENTS, defaultMeta, rememberRecipient } from './meta.js';
 import type { WalletSnapshot } from './scan.js';
-import { assessRecipient, spendableUtxos } from './send.js';
+import { assessRecipient, planProtectCoins, quantumExposedUtxos, spendableUtxos } from './send.js';
 
 const account = WalletAccount.fromMnemonic(
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about',
@@ -96,5 +96,41 @@ describe('send helpers', () => {
     for (let i = 0; i < 60; i++) meta = rememberRecipient(meta, `x${String(i)}`);
     expect(meta.recentRecipients).toHaveLength(RECENT_RECIPIENTS);
     expect(meta.recentRecipients[0]).toBe('x59');
+  });
+
+  it('finds coins a quantum computer could reach and moves them to P2MR', () => {
+    const coinAt = (type: 'taproot' | 'p2mr', chain: 0 | 1, index: number, value: string) => {
+      const a = account.address(chain, index, type);
+      return {
+        txid: (type === 'p2mr' ? 'b' : 'a') + String(chain) + String(index) + '0'.repeat(61),
+        vout: 0,
+        address: a.address,
+        valueGrains: value,
+        scriptHex: a.scriptHex,
+        height: 1,
+        confirmations: 3,
+        coinbase: false,
+        spendable: true,
+        chain,
+        index,
+      };
+    };
+    const nextChange = account.address(1, 5, 'p2mr');
+    const snap = {
+      utxos: [
+        coinAt('taproot', 0, 0, '600000'),
+        coinAt('taproot', 1, 2, '400000'),
+        coinAt('p2mr', 0, 0, '900000'),
+      ],
+      nextChange,
+    } as unknown as WalletSnapshot;
+    expect(quantumExposedUtxos(snap).map((u) => u.valueGrains)).toEqual([600_000n, 400_000n]);
+    const plan = planProtectCoins(snap, 'regtest', 2n);
+    expect(plan.inputs).toHaveLength(2);
+    expect(plan.outputs).toEqual([
+      expect.objectContaining({ address: nextChange.address, grains: 1_000_000n - plan.feeGrains }),
+    ]);
+    const signed = account.signTransaction(plan);
+    expect(signed.vsize).toBe(plan.vsize);
   });
 });

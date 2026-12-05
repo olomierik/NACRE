@@ -1,4 +1,4 @@
-import { WalletAccount } from '@nacre/wallet-core';
+import { WalletAccount, type AddressType } from '@nacre/wallet-core';
 import { describe, expect, it } from 'vitest';
 import type { ChainTx, ChainUtxo, WalletFetch } from './chain.js';
 import { GAP_LIMIT, scanWallet } from './scan.js';
@@ -7,7 +7,8 @@ const account = WalletAccount.fromMnemonic(
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about',
   'regtest',
 );
-const addr = (chain: 0 | 1, i: number) => account.address(chain, i).address;
+const addr = (chain: 0 | 1, i: number, type: AddressType = 'p2mr') =>
+  account.address(chain, i, type).address;
 
 function utxo(address: string, value: number, confirmations: number, spendable = true): ChainUtxo {
   return {
@@ -59,9 +60,11 @@ describe('scanWallet', () => {
     const s = await scanWallet(account, fetch);
     expect(s.nextReceive.address).toBe(addr(0, 0));
     expect(s.nextChange.address).toBe(addr(1, 0));
-    expect(s.addresses).toHaveLength(2);
+    expect(s.nextReceive.address).toMatch(/^rprl1z/); // P2MR: quantum-resistant at rest
+    expect(s.nextTaprootReceive.address).toBe(addr(0, 0, 'taproot'));
+    expect(s.addresses).toHaveLength(4);
     expect(s.confirmedGrains + s.pendingGrains + s.spendableGrains).toBe(0n);
-    expect(calls.filter((c) => c.path === '/wallet/used-addresses')).toHaveLength(2);
+    expect(calls.filter((c) => c.path === '/wallet/used-addresses')).toHaveLength(4);
   });
 
   it('follows used addresses past a gap and stops after GAP_LIMIT unused ones', async () => {
@@ -70,7 +73,7 @@ describe('scanWallet', () => {
     const s = await scanWallet(account, fetch);
     expect(s.nextReceive.index).toBe(GAP_LIMIT + 4);
     expect(s.nextChange.index).toBe(1);
-    expect(s.addresses).toHaveLength(GAP_LIMIT + 5 + 2);
+    expect(s.addresses).toHaveLength(GAP_LIMIT + 5 + 2 + 2);
   });
 
   it('sums balances by kind and tags utxos with their derivation', async () => {
@@ -91,6 +94,19 @@ describe('scanWallet', () => {
     ]);
   });
 
+  it('still finds coins on Taproot addresses (Pearl-wallet phrases, older Nacre wallets)', async () => {
+    const used = [addr(0, 0, 'taproot'), addr(1, 3, 'taproot')];
+    const utxos = [utxo(addr(0, 0, 'taproot'), 800, 2), utxo(addr(1, 3, 'taproot'), 40, 1)];
+    const s = await scanWallet(account, fakeApi(used, utxos, {}).fetch);
+    expect(s.spendableGrains).toBe(840n);
+    expect(s.utxos.map((u) => [u.chain, u.index])).toEqual([
+      [0, 0],
+      [1, 3],
+    ]);
+    expect(s.nextTaprootReceive.index).toBe(1);
+    expect(s.nextReceive.index).toBe(0);
+  });
+
   it('orders history newest first with pending on top, merging halves of one transaction', async () => {
     const used = Array.from({ length: 230 }, (_, i) => addr(0, i));
     const history = {
@@ -102,7 +118,8 @@ describe('scanWallet', () => {
     const { fetch, calls } = fakeApi(used, [], history);
     const s = await scanWallet(account, fetch);
     expect(calls.filter((c) => c.path === '/wallet/history').map((c) => c.count)).toEqual([
-      200, 32,
+      200,
+      34, // 231 P2MR receive + 1 P2MR change + 1 + 1 Taproot
     ]);
     expect(s.history.map((t) => t.txid[0])).toEqual(['d', 'b', 'c', 'a']);
     expect(s.history[3]).toMatchObject({

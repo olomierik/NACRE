@@ -1,5 +1,6 @@
 import {
   WalletAccount,
+  type AddressType,
   type Chain,
   type DerivedAddress,
   type PearlNetwork,
@@ -170,8 +171,8 @@ export function createWalletSession(opts: WalletSessionOptions) {
       }, autoLockMs);
     },
 
-    address(chain: Chain, index: number): DerivedAddress {
-      return requireAccount().address(chain, index);
+    address(chain: Chain, index: number, type: AddressType = 'p2mr'): DerivedAddress {
+      return requireAccount().address(chain, index, type);
     },
 
     sign(plan: TxPlan): SignedTransaction {

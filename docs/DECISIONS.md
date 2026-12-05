@@ -1136,6 +1136,75 @@ Nothing is built yet: the facts below decide which language and service the pool
   build of the zk-pow library (no local Go/Rust toolchain; CI runs the Go tests with the
   stub). Check both on testnet before announcing the pool.
 
+## Wallet quantum exposure — 2026-12-05 (founder chose option 1)
+
+Founder asked that the wallet be secure against quantum attacks. Verified at Pearl commit
+`81327bd264529c8482991980bb15ed74808f067e`:
+
+- **P2MR is live in consensus.** Witness v2, 32-byte program = Merkle root, script-path only;
+  a key-path spend is rejected (`ErrMerkleRootNoKeyPathSpend`). Control block is 1 byte
+  (leaf version, parity bit must be 1) plus 32-byte proof nodes; leaf and branch hashing are
+  shared with Taproot
+  ([node/txscript/engine.go](https://github.com/pearl-research-labs/pearl/blob/81327bd264529c8482991980bb15ed74808f067e/node/txscript/engine.go) `verifyMerkleRootSpend`,
+  [node/txscript/taproot.go](https://github.com/pearl-research-labs/pearl/blob/81327bd264529c8482991980bb15ed74808f067e/node/txscript/taproot.go) `ParseMerkleRootControlBlock`).
+- **Sighash.** `sighash.go` has no P2MR-specific branch: leaf spends use the BIP-341/342
+  tapscript message (ext flag 1, tapleaf hash)
+  ([node/txscript/sighash.go](https://github.com/pearl-research-labs/pearl/blob/81327bd264529c8482991980bb15ed74808f067e/node/txscript/sighash.go)).
+- **XMSS.** `OP_CHECKXMSSSIG` (0xde), tapscript only, XMSS_SHAKE256 (64-byte public key,
+  2340-byte signature pushed as 5 × 468 bytes), verifies the tapscript sighash
+  ([node/txscript/opcode.go](https://github.com/pearl-research-labs/pearl/blob/81327bd264529c8482991980bb15ed74808f067e/node/txscript/opcode.go) `opcodeCheckXmssSig`). Pearl's `xmss/` wraps the
+  XMSS reference C code (`xmss/external`), with Go `Keygen`, `Sign(msgUID, …)`, `Verify`;
+  signing twice with one `msgUID` lets anyone forge
+  ([xmss/xmss.go](https://github.com/pearl-research-labs/pearl/blob/81327bd264529c8482991980bb15ed74808f067e/xmss/xmss.go)). No audited JavaScript XMSS exists (`@noble/post-quantum`
+  has ML-DSA, SLH-DSA and ML-KEM, which Pearl does not accept).
+- Pearl's own wallets (oyster, desktop) use BIP-86 Taproot only; neither signs P2MR or XMSS.
+
+**What this means for Nacre's wallet today:** it receives on BIP-86 Taproot. A Taproot
+address *is* a public key, so every funded address is open to a future quantum computer
+running Shor's algorithm, whether or not it has spent. That is the same exposure as Pearl's
+official wallet. Keys and seeds never leave the device; that is unaffected.
+
+**Options put to the founder:**
+1. *P2MR with a Schnorr leaf* (audited libraries only). The public key stays hidden behind a
+   hash until the coin is spent, so coins at rest are protected; the remaining gap is the
+   minutes a spend sits in the mempool. Costs: these coins do not show up if the phrase is
+   restored in Pearl's own wallet; own witness/sighash assembly needs test vectors and the
+   M16 audit; reverses the 2026-12-03 "receive on Taproot only" decision.
+2. *P2MR with an XMSS leaf* (full post-quantum). Needs an XMSS signer in the browser and
+   on the phone: not available as an audited library (CLAUDE.md rule 3), and XMSS keys allow
+   only 32 signatures with strict one-time state — dangerous when the same phrase is used
+   on web and mobile.
+3. *Stay on Taproot*, disclose the risk, and move to Pearl's post-quantum path when Pearl
+   ships it in its own wallet.
+
+**Decision (founder, 2026-12-05): option 1, P2MR with a Schnorr leaf.** This replaces the
+2026-12-03 "receive on Taproot only" rule. What was built:
+
+- **Keys.** P2MR keys come from `m/360'/coin'/account'/chain/index` (Nacre's own purpose,
+  named after BIP-360; Pearl's wallet has no P2MR scope). A separate branch means a P2MR key
+  is never also shown as a Taproot address. The same phrase still derives the BIP-86 Taproot
+  addresses, so phrases from Pearl's wallet and older Nacre coins keep working.
+- **Output.** One tapscript leaf `<x-only key> OP_CHECKSIG` (version 0xc0); the address is
+  `OP_2 <TapLeaf hash>`. Spends carry `[Schnorr sig, leaf, 0xc1]` and sign the BIP-342
+  sighash with SIGHASH_DEFAULT. Only `@scure/btc-signer` (`tapLeafHash`,
+  `preimageWitnessV1`, `signSchnorr`) and `@noble` do hashing and signing
+  (`packages/wallet-core/src/p2mr.ts`).
+- **Wallet.** New receive and change addresses are P2MR. Scanning covers four chains (P2MR
+  and Taproot, receive and change). Coins on Taproot addresses get a "Move to
+  quantum-resistant addresses" action (one sweep to the next P2MR change address) on web and
+  mobile. Receive offers a Taproot address on request, with a warning, for senders that can't
+  pay `prl1z…`.
+- **Verified.** `test/vectors/signed-p2mr-tx.json` (one Taproot + two P2MR inputs) is
+  reproduced byte for byte by wallet-core, and in CI `apps/pool/internal/walletcheck` runs
+  it and the older Taproot vector through Pearl's own `CheckTransactionSanity` and script
+  engine (pearl@81327bd). Tampering with a P2MR signature, leaf or control-block parity, or
+  trying a key-path spend, makes Pearl reject it.
+- **Limits.** While a spend waits in the mempool its public key is visible (minutes). Full
+  protection needs an XMSS leaf (option 2), still blocked on an audited library. Pearl's own
+  wallet does not show P2MR coins. The payout hot wallet (`apps/payout-signer`) still uses
+  Taproot; it holds float, not user savings, and can move later. The M16 audit must cover
+  `p2mr.ts` and the mixed-input signer.
+
 ## GPU marketplace (proposal history)
 
 ## VERIFY status

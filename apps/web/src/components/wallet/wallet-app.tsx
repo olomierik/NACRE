@@ -14,6 +14,7 @@ import { useChainTip, useWalletMeta, useWalletSnapshot, useWalletStatus } from '
 import { NetworkBanner } from './network-banner';
 import { Onboarding } from './onboarding';
 import { Overview } from './overview';
+import { ProtectCoins } from './protect-coins';
 import { Receive } from './receive';
 import { Send } from './send';
 import { UnlockWallet } from './unlock';
@@ -55,7 +56,8 @@ function UnlockedWallet({ network }: { network: PearlNetwork }) {
         <TabsTrigger value="book">Address book</TabsTrigger>
         <TabsTrigger value="settings">Settings</TabsTrigger>
       </TabsList>
-      <TabsContent value="overview">
+      <TabsContent value="overview" className="grid gap-6">
+        <ProtectCoins network={network} snapshot={snapshot.data} />
         <Overview
           snapshot={snapshot.data}
           tip={tip.data}
@@ -67,7 +69,10 @@ function UnlockedWallet({ network }: { network: PearlNetwork }) {
         <Send network={network} snapshot={snapshot.data} meta={meta.data} />
       </TabsContent>
       <TabsContent value="receive">
-        <Receive address={snapshot.data.nextReceive} />
+        <Receive
+          address={snapshot.data.nextReceive}
+          taprootAddress={snapshot.data.nextTaprootReceive}
+        />
       </TabsContent>
       <TabsContent value="book">
         <AddressBook network={network} meta={meta.data} />

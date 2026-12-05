@@ -15,6 +15,8 @@ chaincfg/params) and record findings with links in `docs/DECISIONS.md`:
 1. **Signature scheme**: Schnorr/Taproot (secp256k1) as in Bitcoin, or something else
    (one third-party guide claims XMSS)? This decides the whole library.
 2. **Address format**: bech32m with HRP `prl`, Taproot-only (`prl1p…`)? Any other types?
+   *Answered:* Taproot (`prl1p…`) and P2MR (`prl1z…`). Since 2026-12-05 the wallet receives on
+   P2MR (quantum-resistant at rest); see DECISIONS.md, "Wallet quantum exposure".
 3. **Derivation**: Does the official wallet use BIP39 + BIP32/BIP86-style paths? Which
    coin type / path? We must be compatible so users can restore in the official wallet.
 4. **Transaction format & sighash**: same as Bitcoin segwit v1? Any Pearl-specific fields?

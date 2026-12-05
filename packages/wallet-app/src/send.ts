@@ -1,4 +1,11 @@
-import type { AddressCheck, PearlNetwork, Utxo } from '@nacre/wallet-core';
+import {
+  scriptType,
+  type AddressCheck,
+  type PearlNetwork,
+  type TxPlan,
+  type Utxo,
+  planSweep,
+} from '@nacre/wallet-core';
 import { foreignTokenWarning, poisoningMatch, validateRecipient } from './guards.js';
 import type { AddressBookEntry, WalletMeta } from './meta.js';
 import type { WalletSnapshot } from './scan.js';
@@ -50,4 +57,26 @@ export function spendableUtxos(snapshot: WalletSnapshot): Utxo[] {
       index: u.index,
       spendable: true,
     }));
+}
+
+/**
+ * Coins on Taproot addresses. A Taproot address is its public key, so a large enough
+ * quantum computer could take these; P2MR coins only reveal their key when spent.
+ */
+export function quantumExposedUtxos(snapshot: WalletSnapshot): Utxo[] {
+  return spendableUtxos(snapshot).filter((u) => scriptType(u.scriptHex) === 'taproot');
+}
+
+/** Moves every spendable Taproot coin to this wallet's next P2MR change address. */
+export function planProtectCoins(
+  snapshot: WalletSnapshot,
+  network: PearlNetwork,
+  feeRate: bigint,
+): TxPlan {
+  return planSweep({
+    network,
+    utxos: quantumExposedUtxos(snapshot),
+    to: snapshot.nextChange.address,
+    feeRate,
+  });
 }

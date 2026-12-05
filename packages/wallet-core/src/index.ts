@@ -8,5 +8,6 @@ export * from './errors.js';
 export * from './keys.js';
 export * from './mnemonic.js';
 export * from './networks.js';
+export * from './p2mr.js';
 export * from './tx.js';
 export type * from './types.js';
