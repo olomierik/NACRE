@@ -1036,6 +1036,51 @@ Format: date — decision — why — source (if any).
 - **Off by default.** Without `LISTING_FEE_ADDRESS` nothing changes from M18. With it, every
   listing needs a paid period to route, including listings made before the fee was turned on.
 
+## Nacre mining pool (M20) — research, 2026-12-05
+
+Verified from Pearl's source at commit
+[81327bd](https://github.com/pearl-research-labs/pearl/tree/81327bd264529c8482991980bb15ed74808f067e).
+Nothing is built yet: the facts below decide which language and service the pool needs.
+
+- **Pearl Stratum v1, as the official client speaks it**
+  ([pool_stratum_client.py](https://github.com/pearl-research-labs/pearl/blob/81327bd264529c8482991980bb15ed74808f067e/miner/pearl-gateway/src/pearl_gateway/pool_stratum_client.py),
+  [comm/stratum.py](https://github.com/pearl-research-labs/pearl/blob/81327bd264529c8482991980bb15ed74808f067e/miner/pearl-gateway/src/pearl_gateway/comm/stratum.py),
+  [comm/dataclasses.py](https://github.com/pearl-research-labs/pearl/blob/81327bd264529c8482991980bb15ed74808f067e/miner/pearl-gateway/src/pearl_gateway/comm/dataclasses.py)):
+  newline-delimited JSON-RPC over TCP (`stratum+tcp`, default port 3333) or TLS
+  (`stratum+ssl`); lines up to 512 KB.
+  - `mining.subscribe ["pearl-gateway/1.0"]` → `[subscriptions, extranonce1_hex, extranonce2_size]`
+    (size 0–32; 0 = none).
+  - `mining.authorize [user, password]` → `true`. User is `<payout address>.<worker>`;
+    the start difficulty rides in the password as `d=N` (e.g. `x;d=128`).
+  - `mining.set_difficulty [bits]`: **compact target bits** (an integer), not Bitcoin's
+    float difficulty.
+  - `mining.notify [job_id, prev_hash, coinb1, coinb2, merkle_branch[], version, bits,
+    ntime, clean_jobs, cert_version]`: version/bits/ntime are 4-byte big-endian hex;
+    branch hashes are display order; coinbase = coinb1 + extranonce1 + extranonce2 + coinb2,
+    witness-free, so its double-SHA256 is the txid.
+  - `mining.submit [user, job_id, (extranonce2_hex), ntime_hex, zkcert_hex]` → `true`.
+    The share is a full **ZK certificate** (~80 KB hex), proved on the miner's box.
+- **Block wire format**: `ZK_CERTIFICATE | HEADER (incomplete header + 32-byte proof
+  commitment) | varint tx count | txs`
+  ([pearl_block.py](https://github.com/pearl-research-labs/pearl/blob/81327bd264529c8482991980bb15ed74808f067e/miner/pearl-gateway/src/pearl_gateway/blockchain_utils/pearl_block.py),
+  [zk_certificate.py](https://github.com/pearl-research-labs/pearl/blob/81327bd264529c8482991980bb15ed74808f067e/miner/pearl-gateway/src/pearl_gateway/blockchain_utils/zk_certificate.py)).
+  Proof commitment = double-SHA256(cert_version u32 LE ‖ public_data).
+- **Checking a share needs a verifier that takes the pool's share target.** The share is
+  proved against the network header, so it fails the normal block check unless it is also a
+  block (`submission_service.py`, PoolSubmissionService comment).
+  - Python (`py-pearl-mining`): `verify_proof_for_cert_version(cert_version, header, proof)`
+    has **no target override**
+    ([cert_version.rs#L68](https://github.com/pearl-research-labs/pearl/blob/81327bd264529c8482991980bb15ed74808f067e/py-pearl-mining/src/cert_version.rs#L68));
+    only the plain-proof check has `nbits_override`, and a pool never sees plain proofs.
+  - Go (pearld's own package): `zkpow.VerifyZKProofFFI(header, cert, nbitsOverride)`,
+    documented as "A pool passes its share target"
+    ([node/zkpow/verify.go#L137](https://github.com/pearl-research-labs/pearl/blob/81327bd264529c8482991980bb15ed74808f067e/node/zkpow/verify.go#L137)),
+    backed by the Rust FFI `verify_zk_proof_v2_with_nbits` / `_v3_with_nbits`.
+  - So the pool server should be **Go**, importing pearld's `wire` and `zkpow` packages
+    (cgo + Pearl's Rust zk-pow library), not TypeScript or Python.
+- **Also needed:** a mainnet `pearld` that Nacre runs (for `getblocktemplate` /
+  `submitblock`; production has none today) and a public TCP port for miners.
+
 ## GPU marketplace (proposal history)
 
 ## VERIFY status
