@@ -49,6 +49,15 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   return (await res.json()) as T;
 }
 
+/** GET a public API route: no session, so it works for visitors who are not signed in. */
+export async function publicFetch<T>(path: string): Promise<T> {
+  const res = await fetch(`${publicEnv.NEXT_PUBLIC_API_URL}${path}`, {
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw await toApiError(res);
+  return (await res.json()) as T;
+}
+
 /** POST JSON and return the raw (streaming) response; throws ApiError on non-2xx. */
 export async function apiStream(
   path: string,

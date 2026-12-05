@@ -2,17 +2,20 @@
 
 import { Loader2Icon, MenuIcon } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Logo } from '@/components/brand/logo';
+import { signInHref } from '@/components/auth/sign-in-gate';
+import { GuestPreview, isOpenToGuests } from '@/components/dashboard/guest-preview';
 import { Sidebar } from '@/components/dashboard/sidebar';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api';
-import { useMe } from '@/lib/queries';
+import { useViewer } from '@/lib/queries';
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const me = useMe();
+  const pathname = usePathname();
+  const { me, guest } = useViewer();
   const [navOpen, setNavOpen] = useState(false);
 
   useEffect(() => {
@@ -26,17 +29,17 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     };
   }, [navOpen]);
 
+  // Signed in but owing a 2FA challenge: finish signing in. Guests are not redirected:
+  // they can open every page, and pages that need an account show a sign-in prompt.
   const needsMfa =
     me.data?.mfa.satisfied === false ||
     (me.error instanceof ApiError && me.error.code === 'mfa_required');
-  const signedOut = me.error instanceof ApiError && me.error.status === 401;
 
   useEffect(() => {
     if (needsMfa) router.replace('/login?next=/dashboard');
-    else if (signedOut) router.replace('/login');
-  }, [needsMfa, signedOut, router]);
+  }, [needsMfa, router]);
 
-  if (me.isPending || needsMfa || signedOut) {
+  if (me.isPending || needsMfa) {
     return (
       <div className="flex min-h-dvh items-center justify-center text-muted-foreground">
         <Loader2Icon className="size-5 animate-spin" aria-label="Loading" />
@@ -44,7 +47,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     );
   }
 
-  if (me.isError) {
+  if (me.isError && !guest) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-2 px-6 text-center">
         <p className="font-medium">We couldn’t reach the Erica CFO Labs API.</p>
@@ -53,11 +56,14 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     );
   }
 
-  const isAdmin = me.data.user.role === 'admin';
+  const email = me.data?.user.email;
+  const isAdmin = me.data?.user.role === 'admin';
+  const content =
+    guest && !isOpenToGuests(pathname) ? <GuestPreview pathname={pathname} /> : children;
 
   return (
     <div className="flex h-dvh">
-      <Sidebar email={me.data.user.email} isAdmin={isAdmin} className="hidden md:flex" />
+      <Sidebar email={email} guest={guest} isAdmin={isAdmin} className="hidden md:flex" />
       {navOpen && (
         <div
           className="fixed inset-0 z-50 flex md:hidden"
@@ -66,7 +72,8 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
           aria-label="Navigation"
         >
           <Sidebar
-            email={me.data.user.email}
+            email={email}
+            guest={guest}
             isAdmin={isAdmin}
             className="bg-background"
             onNavigate={() => {
@@ -88,19 +95,26 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
           <Link href="/dashboard" aria-label="Dashboard home">
             <Logo />
           </Link>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Open menu"
-            aria-expanded={navOpen}
-            onClick={() => {
-              setNavOpen(true);
-            }}
-          >
-            <MenuIcon />
-          </Button>
+          <div className="flex items-center gap-1">
+            {guest && (
+              <Button asChild size="sm" variant="nacre">
+                <Link href={signInHref(pathname)}>Sign in</Link>
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Open menu"
+              aria-expanded={navOpen}
+              onClick={() => {
+                setNavOpen(true);
+              }}
+            >
+              <MenuIcon />
+            </Button>
+          </div>
         </div>
-        <div className="mx-auto max-w-[1100px] px-4 py-8 md:px-8 md:py-10">{children}</div>
+        <div className="mx-auto max-w-[1100px] px-4 py-8 md:px-8 md:py-10">{content}</div>
       </main>
     </div>
   );

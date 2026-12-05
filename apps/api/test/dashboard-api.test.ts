@@ -106,6 +106,36 @@ describe('GET /api/catalog', () => {
     expect(JSON.stringify(body)).not.toContain(seeded.providers.b.slug.toUpperCase());
   });
 
+  it('has a public version for visitors: list prices, nothing about any account', async () => {
+    await db.providerCredential.create({
+      data: {
+        accountId: userId,
+        providerId: seeded.providers.c.id,
+        keyCiphertext: new Uint8Array(8),
+        createdByUserId: userId,
+        wrappedDataKey: new Uint8Array(8),
+        last4: '2222',
+        status: 'valid',
+      },
+    });
+    catalog.invalidate();
+    const res = await app.inject({ method: 'GET', url: '/api/catalog/public' });
+    expect(res.statusCode).toBe(200);
+    const body = res.json<{ data: CatalogModel[]; aliases: { id: string }[] }>();
+    expect(body.data.map((m) => m.id)).toEqual(['test/byok-only', 'test/echo', 'test/text-only']);
+    expect(body.data.find((m) => m.id === 'test/echo')).toMatchObject({
+      inputPriceMicrosPer1M: '1000000',
+      availableToYou: true,
+    });
+    // Someone's own key does not make a BYOK-only model available to a visitor.
+    const byok = body.data.find((m) => m.id === 'test/byok-only');
+    expect(byok).toMatchObject({ byokOnly: true, availableToYou: false });
+    expect(byok?.providers.every((p) => p.yourKey === null)).toBe(true);
+    expect(body.aliases.map((a) => a.id)).toEqual(['auto-test']);
+    expect(res.body).not.toMatch(/cost/i);
+    expect(res.body).not.toContain('up-');
+  });
+
   it('requires a signed-in user', async () => {
     expect((await app.inject({ method: 'GET', url: '/api/catalog' })).statusCode).toBe(401);
     // An API key is not a dashboard session.

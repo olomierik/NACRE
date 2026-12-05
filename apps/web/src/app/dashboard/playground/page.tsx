@@ -5,6 +5,7 @@ import { CodeIcon, EraserIcon, Loader2Icon, SendIcon, SquareIcon } from 'lucide-
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { FormAlert } from '@/components/auth/form-bits';
+import { SignInDialog } from '@/components/auth/sign-in-gate';
 import { PageHeader } from '@/components/dashboard/page-header';
 import { CodeWindow } from '@/components/marketing/code-window';
 import { Button } from '@/components/ui/button';
@@ -22,7 +23,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { publicEnv } from '@/env';
 import { ApiError, apiStream } from '@/lib/api';
 import { emptyReplyNote, finishLabel } from '@/lib/playground';
-import { queryKeys, useCatalog } from '@/lib/queries';
+import { queryKeys, useCatalog, useViewer } from '@/lib/queries';
 import { requestSnippets, type ChatRequestSpec } from '@/lib/request-code';
 import { readChunk, takeSseEvents } from '@/lib/sse';
 import { cn } from '@/lib/utils';
@@ -52,6 +53,8 @@ const DEFAULT_MODEL = 'auto-cheap';
 
 export default function PlaygroundPage() {
   const catalog = useCatalog();
+  const { guest } = useViewer();
+  const [askSignIn, setAskSignIn] = useState(false);
   const qc = useQueryClient();
   const [picked, setModel] = useState('');
   const [system, setSystem] = useState('');
@@ -110,6 +113,11 @@ export default function PlaygroundPage() {
   async function send() {
     const text = input.trim();
     if (!text || !model || running || maxInvalid) return;
+    // Requests are billed to an account: guests can compose, then sign in to send.
+    if (guest) {
+      setAskSignIn(true);
+      return;
+    }
     const history: Message[] = [...messages, { role: 'user', content: text }];
     setMessages([...history, { role: 'assistant', content: '' }]);
     setInput('');
@@ -208,6 +216,12 @@ export default function PlaygroundPage() {
 
   return (
     <>
+      <SignInDialog
+        open={askSignIn}
+        onOpenChange={setAskSignIn}
+        title="Sign in to send"
+        description="Playground requests run on real models and are billed to an account. Sign in, or create a free account, to send your message."
+      />
       <PageHeader
         title="Playground"
         description="Chat with any model through the Erica CFO Labs API. Requests are billed to your account like any other."

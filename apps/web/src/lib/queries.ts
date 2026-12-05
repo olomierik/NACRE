@@ -1,7 +1,7 @@
 'use client';
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiFetch } from './api';
+import { ApiError, apiFetch, publicFetch } from './api';
 import type {
   ApiKeyDto,
   BillingSummary,
@@ -31,7 +31,26 @@ export const queryKeys = {
 };
 
 export function useMe() {
-  return useQuery({ queryKey: queryKeys.me, queryFn: () => apiFetch<Me>('/api/me'), retry: false });
+  return useQuery({
+    queryKey: queryKeys.me,
+    queryFn: () => apiFetch<Me>('/api/me'),
+    retry: false,
+    // A guest's "signed out" result must not refetch each time a page mounts this hook:
+    // that resets the query to pending, the layout shows its spinner and unmounts the page,
+    // and the cycle repeats. Sign-in and sign-out reset the cache instead (providers.tsx).
+    retryOnMount: false,
+  });
+}
+
+/**
+ * Who is looking at the app. Visitors who are not signed in (`guest`) can open every page;
+ * pages that need an account show a sign-in prompt instead of their data. A signed-in user
+ * who still owes a 2FA challenge gets a 403 (`mfa_required`), not a 401, so is not a guest.
+ */
+export function useViewer() {
+  const me = useMe();
+  const guest = me.error instanceof ApiError && me.error.status === 401;
+  return { me, guest, loading: me.isPending, signedIn: me.data !== undefined };
 }
 
 export function useApiKeys() {
@@ -177,10 +196,14 @@ export function useOpenBillingPortal() {
   });
 }
 
+/** The model catalogue: the account's view when signed in, list prices for guests. */
 export function useCatalog() {
+  const { guest, signedIn } = useViewer();
   return useQuery({
-    queryKey: queryKeys.catalog,
-    queryFn: () => apiFetch<Catalog>('/api/catalog'),
+    queryKey: [...queryKeys.catalog, guest ? 'public' : 'account'],
+    queryFn: () =>
+      guest ? publicFetch<Catalog>('/api/catalog/public') : apiFetch<Catalog>('/api/catalog'),
+    enabled: guest || signedIn,
   });
 }
 

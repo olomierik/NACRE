@@ -1,6 +1,18 @@
 'use client';
 
-import { ArrowRightIcon, CheckCircle2Icon, CircleIcon } from 'lucide-react';
+import {
+  ArrowRightIcon,
+  BookOpenIcon,
+  BoxesIcon,
+  CheckCircle2Icon,
+  CircleIcon,
+  CpuIcon,
+  KeyRoundIcon,
+  MessageSquareCodeIcon,
+  PickaxeIcon,
+  StoreIcon,
+  WalletIcon,
+} from 'lucide-react';
 import Link from 'next/link';
 import { PageHeader } from '@/components/dashboard/page-header';
 import { CodeWindow } from '@/components/marketing/code-window';
@@ -9,9 +21,108 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { publicEnv } from '@/env';
 import { formatMicros } from '@/lib/money';
-import { useApiKeys, useBillingSummary, useMe, useProviderKeys } from '@/lib/queries';
+import { useApiKeys, useBillingSummary, useMe, useProviderKeys, useViewer } from '@/lib/queries';
 
 export default function OverviewPage() {
+  const { guest } = useViewer();
+  return guest ? <GuestOverview /> : <AccountOverview />;
+}
+
+const TOUR = [
+  {
+    href: '/dashboard/models',
+    icon: <BoxesIcon />,
+    title: 'Models',
+    text: 'Every model, with its price per million tokens.',
+  },
+  {
+    href: '/dashboard/playground',
+    icon: <MessageSquareCodeIcon />,
+    title: 'Playground',
+    text: 'Pick a model and write a prompt; sign in to send it.',
+  },
+  {
+    href: '/dashboard/docs',
+    icon: <BookOpenIcon />,
+    title: 'Docs',
+    text: 'Point any OpenAI SDK at Erica CFO Labs.',
+  },
+  {
+    href: '/dashboard/keys',
+    icon: <KeyRoundIcon />,
+    title: 'API keys',
+    text: 'Create keys for your apps (needs an account).',
+  },
+  {
+    href: '/dashboard/wallet',
+    icon: <WalletIcon />,
+    title: 'Wallet',
+    text: 'A non-custodial PRL wallet (needs an account).',
+  },
+  {
+    href: '/dashboard/miner',
+    icon: <CpuIcon />,
+    title: 'Miner',
+    text: 'Earn PRL with your GPU (needs an account).',
+  },
+  {
+    href: '/marketplace',
+    icon: <StoreIcon />,
+    title: 'GPU marketplace',
+    text: 'GPUs serving open models at their owners’ prices.',
+  },
+  {
+    href: '/pool',
+    icon: <PickaxeIcon />,
+    title: 'Mining pool',
+    text: 'Mine Pearl together and get paid in every block.',
+  },
+];
+
+/** The overview for visitors who are not signed in: a tour of the app. */
+function GuestOverview() {
+  return (
+    <>
+      <PageHeader
+        title="Welcome to Erica CFO Labs"
+        description="Look around: every page is open. You’ll be asked to sign in only for things tied to an account, such as keys, billing, the wallet and mining."
+        action={
+          <Button asChild variant="nacre">
+            <Link href="/signup">
+              Create a free account <ArrowRightIcon />
+            </Link>
+          </Button>
+        }
+      />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {TOUR.map((t) => (
+          <Link
+            key={t.href}
+            href={t.href}
+            className="rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <Card className="h-full transition hover:border-white/[0.16]">
+              <CardContent>
+                <div className="text-nacre-lilac [&_svg]:size-5">{t.icon}</div>
+                <p className="mt-3 font-medium">{t.title}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{t.text}</p>
+              </CardContent>
+            </Card>
+          </Link>
+        ))}
+      </div>
+      <div className="mt-10">
+        <h2 className="mb-3 font-semibold tracking-tight">Quick start</h2>
+        <CodeWindow snippets={quickstartSnippets(publicEnv.NEXT_PUBLIC_API_URL)} />
+        <p className="mt-2 text-xs text-muted-foreground">
+          Any OpenAI SDK works: point it at Erica CFO Labs’ base URL and use an Erica CFO Labs key.
+        </p>
+      </div>
+    </>
+  );
+}
+
+function AccountOverview() {
   const me = useMe();
   const keys = useApiKeys();
   const providerKeys = useProviderKeys();

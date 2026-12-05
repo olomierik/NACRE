@@ -14,6 +14,22 @@ Format: date — decision — why — source (if any).
   (api.ericacfo.com).** Owner's choice. Transactional email goes through Resend from
   `no-reply@ericacfo.com`, wired into Supabase Auth SMTP.
 
+## Guest browsing (founder request, 2026-12-05)
+
+- **Every page opens without signing in.** The web proxy no longer redirects signed-out
+  visitors from `/dashboard`. Overview (a tour), Models, Playground and Docs work for guests;
+  account pages (API keys, provider keys, usage, billing, wallet, miner, security, admin)
+  show what they do and a sign-in prompt (`components/dashboard/guest-preview.tsx`). The
+  playground lets guests compose and asks them to sign in on Send, because requests are
+  billed. The API is unchanged in what it protects: every account route still requires a
+  session, 2FA where it did, and roles.
+- **`GET /api/catalog/public`**: list prices and what Erica CFO Labs serves with its own
+  keys; nothing about any account (`availableToYou` = served on platform keys).
+- **Query cache follows the session.** `useMe` no longer refetches on mount after a failure
+  (that looped a guest's page between spinner and content), and the browser resets the
+  React Query cache whenever the signed-in user or their 2FA level changes, so one person's
+  data never shows to the next person in the same tab.
+
 ## Repo foundation (M1)
 
 - **2026-12-02 — Node 22 locally (`.nvmrc`), `engines.node >=20.12`.** 20.12 is the

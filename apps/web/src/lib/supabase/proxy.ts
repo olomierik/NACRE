@@ -2,12 +2,9 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { publicEnv } from '@/env';
 
-/** Paths that require a signed-in user. Everything else is public. */
-export const PROTECTED_PREFIXES = ['/dashboard'];
-
-export function isProtectedPath(pathname: string): boolean {
-  return PROTECTED_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
-}
+// No page redirects signed-out visitors: they can open every page of the app, and each
+// page asks them to sign in where it needs an account (components/auth/sign-in-gate.tsx).
+// The API still enforces sign-in, 2FA and roles on every request.
 
 // Source: supabase/supabase examples/auth/nextjs/lib/supabase/proxy.ts
 export async function updateSession(request: NextRequest) {
@@ -37,16 +34,8 @@ export async function updateSession(request: NextRequest) {
   );
 
   // Do not run code between createServerClient and getClaims() (see official example).
-  // getClaims() verifies the token signature; never trust the cookie without it.
-  const { data } = await supabase.auth.getClaims();
-  const user = data?.claims;
-
-  if (!user && isProtectedPath(request.nextUrl.pathname)) {
-    const url = request.nextUrl.clone();
-    url.pathname = '/login';
-    url.search = `?next=${encodeURIComponent(request.nextUrl.pathname)}`;
-    return NextResponse.redirect(url);
-  }
+  // getClaims() refreshes an expiring session and verifies the token signature.
+  await supabase.auth.getClaims();
 
   // Must return supabaseResponse as-is so refreshed cookies reach the browser.
   return supabaseResponse;
