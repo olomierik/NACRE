@@ -1205,6 +1205,37 @@ official wallet. Keys and seeds never leave the device; that is unaffected.
   Taproot; it holds float, not user savings, and can move later. The M16 audit must cover
   `p2mr.ts` and the mixed-input signer.
 
+## Production Pearl node on Railway Hobby: pruned (2026-12-05)
+
+Founder decision: stay on Railway Hobby (volumes up to 5 GB) rather than Pro, and not run
+the node on a separate server for now.
+
+- **Chain size, measured** with the community explorer's public API (data from its own
+  full node): mainnet height 152,788; blocks about 60 KB at heights 1,000 / 40,000 /
+  80,000 / 120,000, 88–138 KB recently (`https://lordofpearls.xyz/api/public`,
+  `https://lordofpearls.xyz/api/block?id=<height>`). About 9 GB in all, growing about
+  30 MB a day at the 174 s average block time. A full node does not fit in 5 GB.
+- **Pruning is possible.** pearld's `--prune <MiB>` (minimum 1536; refused with `--txindex`
+  or `--addrindex`, neither of which we use) deletes old block data
+  ([node/config.go](https://github.com/pearl-research-labs/pearl/blob/81327bd264529c8482991980bb15ed74808f067e/node/config.go)).
+  The ZK certificate is stored with the block data, not in the never-pruned block index,
+  which keeps only the 108-byte header
+  ([node/blockchain/chainio.go](https://github.com/pearl-research-labs/pearl/blob/81327bd264529c8482991980bb15ed74808f067e/node/blockchain/chainio.go)
+  `dbStoreBlock`, `dbFetchCertificate`;
+  [node/wire/blockheader.go](https://github.com/pearl-research-labs/pearl/blob/81327bd264529c8482991980bb15ed74808f067e/node/wire/blockheader.go)
+  `MaxBlockHeaderPayload`). So a pruned node's disk use is roughly the prune target plus one
+  512 MiB block file, chainstate and logs.
+- **Setting:** `PEARL_PRUNE_MIB=2560` in `infra/pearld` (about 40,000 blocks of history kept,
+  about 3.2 GB on disk).
+- **The indexer must stay ahead of pruning.** It reads every block from genesis, so it has
+  to read each block before the node deletes it. It now indexes 100 blocks per database
+  transaction, fetching 8 blocks at a time, with spends applied in one bulk statement.
+  That should keep pace with the node's initial sync; watch the first sync to confirm. If a
+  block is gone, the
+  indexer stops and logs why; recovery is to empty the node's volume and resync.
+- **Not affected:** the wallet API needs only blocks it hasn't indexed yet, the mempool and
+  fee estimates. The pool needs only the tip (block templates).
+
 ## GPU marketplace (proposal history)
 
 ## VERIFY status

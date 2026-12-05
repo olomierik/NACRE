@@ -292,13 +292,21 @@ pool cannot start. One mainnet node serves both, over Railway's private network.
 1. **Railway service** `pearld` (the name matters: others reach it at
    `pearld.railway.internal`) from this repo, root directory `infra/pearld`. It runs Pearl's
    official image, pinned by digest, with a start script that writes the config.
-2. **Volume** mounted at `/root/.pearld`. It holds the whole chain, including every
-   block's ZK certificate, so check the current mainnet size before choosing a plan: the
-   Hobby plan allows volumes up to 5 GB, Pro up to 1000 GB (https://railway.com/pricing).
-   Don't prune: the API's indexer reads every block from the start of the chain.
-3. **Variables:** `PEARL_RPC_USER` (e.g. `nacre`) and `PEARL_RPC_PASS` (24+ random
-   letters and digits; paste it yourself, keep it nowhere else). Optional `PEARL_NETWORK`
-   (`mainnet` default, or `testnet` / `testnet2`).
+2. **Volume** mounted at `/root/.pearld`. Every block carries its ZK certificate (about
+   60 KB), so the full mainnet chain was about 9 GB at height 152,800 (December 2026) and
+   grows about 30 MB a day. The Hobby plan allows volumes up to 5 GB, Pro up to 1000 GB
+   (https://railway.com/pricing).
+   - **Hobby (what we run): pruned node.** Set `PEARL_PRUNE_MIB=2560`. The node keeps about
+     2.5 GB of recent blocks (some 40,000 blocks, about 80 days) and deletes older ones; disk
+     use stays near 3.2 GB. The API's indexer reads blocks in batches of 100 and catches up
+     faster than the node syncs, so it reads each block before the node deletes it. If the
+     indexer is ever stopped for longer than the pruned window, its log says the node no
+     longer has a block: empty the volume and let the node resync.
+   - **Pro:** leave `PEARL_PRUNE_MIB` unset and use a volume of 50 GB or more.
+3. **Variables:** `PEARL_RPC_USER` (e.g. `nacre`), `PEARL_RPC_PASS` (24+ random
+   letters and digits; paste it yourself, keep it nowhere else) and, on Hobby,
+   `PEARL_PRUNE_MIB=2560`. Optional `PEARL_NETWORK` (`mainnet` default, or `testnet` /
+   `testnet2`).
 4. **No public networking.** RPC listens on port 44107 inside the private network only
    (WireGuard-encrypted between services, so TLS is off); the node makes outbound
    connections to peers and accepts none.
@@ -306,7 +314,9 @@ pool cannot start. One mainnet node serves both, over Railway's private network.
    `PEARL_RPC_URL=http://pearld.railway.internal:44107`,
    `PEARL_RPC_USER=${{pearld.PEARL_RPC_USER}}`, `PEARL_RPC_PASS=${{pearld.PEARL_RPC_PASS}}`.
    The API's indexer then copies every output into `chain_tx_outs`, from the first block.
-   That table grows with the chain: watch the database size against your Supabase plan.
+   Early blocks hold only the coinbase; recent ones carry up to a dozen or so transactions
+   (sampled December 2026), so expect hundreds of thousands of rows. Check the table size
+   after the first sync and keep watching it against your Supabase plan (500 MB on free).
 6. **Sync.** The node first downloads the whole chain, then the indexer catches up. Until
    both finish, wallet balances and history are incomplete. `GET /wallet/tip` on the API
    shows the indexed height.

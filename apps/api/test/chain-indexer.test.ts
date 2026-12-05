@@ -1,6 +1,6 @@
 import pino from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createIndexer, type ChainIndexer } from '../src/chain/indexer.js';
+import { BATCH_BLOCKS, createIndexer, type ChainIndexer } from '../src/chain/indexer.js';
 import { createPearlRpc, type PearlRpc } from '../src/chain/rpc.js';
 import { createDb, type Db } from '../src/lib/db.js';
 import { resetDb } from './helpers.js';
@@ -137,4 +137,37 @@ describe('chain indexer', () => {
     );
     expect(hashes).toEqual(node.blocks.map((b) => b.hash));
   });
+
+  it('catches up across several batches, with spends that cross a batch boundary', async () => {
+    const b0 = node.mine();
+    for (let i = 1; i < BATCH_BLOCKS + 5; i++) node.mine();
+    // Spent in the first block of the next batch, created in the last block of this one.
+    const early = makeTx({
+      inputs: [{ txid: b0.txs[0]?.txid ?? '', vout: 0 }],
+      outputs: [{ address: ALICE, grains: 4_000_000_000n }],
+    });
+    node.mine([early]); // height BATCH_BLOCKS + 5
+    const later = makeTx({
+      inputs: [{ txid: early.txid, vout: 0 }],
+      outputs: [{ address: BOB, grains: 3_999_000_000n }],
+    });
+    node.mine([later]);
+    for (let i = 0; i < BATCH_BLOCKS; i++) node.mine();
+    const tip = node.blocks.length - 1;
+
+    const r = await indexer.syncOnce();
+    expect(r).toMatchObject({ tip, indexed: tip + 1, rolledBack: 0 });
+    expect(await db.chainBlock.count()).toBe(tip + 1);
+    const hashes = (await db.chainBlock.findMany({ orderBy: { height: 'asc' } })).map(
+      (b) => b.hash,
+    );
+    expect(hashes).toEqual(node.blocks.map((b) => b.hash));
+    expect(await unspent(ALICE)).toHaveLength(0);
+    const [bob] = await unspent(BOB);
+    expect(bob).toMatchObject({ txid: later.txid, height: BATCH_BLOCKS + 6 });
+    const spentEarly = await db.chainTxOut.findUniqueOrThrow({
+      where: { txid_vout: { txid: early.txid, vout: 0 } },
+    });
+    expect(spentEarly).toMatchObject({ spentByTxid: later.txid, spentHeight: BATCH_BLOCKS + 6 });
+  }, 60_000);
 });
