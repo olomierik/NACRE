@@ -252,6 +252,37 @@ biometrics (the app should turn biometric unlock off and ask for the password), 
 regtest, background the app for over a minute (it should lock), and how long unlocking
 takes (scrypt N=2^17 runs in JavaScript).
 
+## 13. Mining pool (`apps/pool`)
+
+Off until you deploy it and set `POOL_STRATUM_URL` on the API. The pool holds no keys:
+each block's coinbase pays the miners and the fee address directly.
+
+1. **Mainnet pearld.** Run a pearld you control (Railway service with a volume, or a VPS),
+   fully synced, with `rpcuser`/`rpcpass`. Keep its RPC private (Railway private network).
+2. **Fee address.** Create a Pearl Taproot address **offline** for the pool fee. Only the
+   address goes on the server.
+3. **Railway service** from this repo, root `apps/pool`, Dockerfile `apps/pool/Dockerfile`
+   (it builds Pearl's zk-pow library; the first build is slow). Variables:
+   - `DATABASE_URL` (same database as the API), `PEARL_NETWORK=mainnet`,
+     `PEARL_RPC_URL`, `PEARL_RPC_USER`, `PEARL_RPC_PASS` (`PEARL_RPC_CERT` if pearld uses TLS),
+     `POOL_FEE_ADDRESS`.
+   - Optional: `POOL_FEE_BPS` (1000 = 10 %), `POOL_SHARE_SECONDS` (180),
+     `POOL_START_DIFFICULTY` (1024), `POOL_WINDOW_FACTOR` (8), `POOL_MIN_PAYOUT_GRAINS`
+     (10000), `POOL_MAX_OUTPUTS` (200), `POOL_JOB_REFRESH_SECONDS` (600),
+     `POOL_SHARE_RETENTION_DAYS` (30), `POOL_MAX_CONNECTIONS` (1000), `POOL_MAX_PER_IP`
+     (32), `POOL_COINBASE_TAG` (`/ericacfo/`), `POOL_TLS_LISTEN` + `POOL_TLS_CERT` +
+     `POOL_TLS_KEY` for `stratum+ssl`.
+   - Health check path `/health` on port 8080 (`POOL_HEALTH_LISTEN`).
+4. **Public TCP port.** In Railway, add a TCP proxy to port 3333. Point a DNS name at it
+   (e.g. a CNAME `pool.ericacfo.com`) and use the proxy's port.
+5. **API.** Set `POOL_STRATUM_URL=stratum+tcp://<host>:<port>` and the same `POOL_FEE_BPS`
+   on the API. The `/pool` page and the miner console then show the pool.
+6. **Miners** add `NACRE_POOL_URL=<that URL>` (and optionally `NACRE_POOL_WORKER`) to the
+   agent installer line.
+
+Check before opening it to the public: a legal review of operating a pool, and a first
+block found on mainnet with the split as expected (`pool_blocks`, `pool_payouts`).
+
 ## Local development without a Supabase project
 Plain Postgres works for the API and tests. The API's 2FA check calls
 `nacre_private.has_verified_mfa`, which reads `auth.mfa_factors`, so create stand-ins once

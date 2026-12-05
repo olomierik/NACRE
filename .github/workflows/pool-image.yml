@@ -1,0 +1,34 @@
+name: Pool image
+
+# Builds the mining pool image (apps/pool/Dockerfile) with Pearl's real zk-pow verifier and
+# runs the Go tests with -tags zkpow inside it. Build only: nothing is pushed. Railway
+# builds its own copy from the same Dockerfile.
+
+on:
+  push:
+    branches: [main, phase-*]
+    paths: ['apps/pool/**', '.github/workflows/pool-image.yml']
+  pull_request:
+    paths: ['apps/pool/**', '.github/workflows/pool-image.yml']
+
+concurrency:
+  group: pool-image-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: apps/pool
+          push: false
+          tags: nacre-pool:ci
+          cache-from: type=gha,scope=pool
+          cache-to: type=gha,mode=max,scope=pool

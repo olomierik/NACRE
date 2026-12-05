@@ -14,6 +14,8 @@ PRL wallet. Full context lives in `docs/`. Read the relevant doc before working 
 - `apps/web` — Next.js (App Router), Tailwind, shadcn/ui, TanStack Query.
 - `apps/mobile` — Expo (React Native) wallet app — **Phase 4 only**.
 - `apps/agent` — Python 3.11 miner agent — **Phase 3 only**.
+- `apps/pool` — Go mining pool (Pearl Stratum v1), importing pearld's own packages —
+  **Phase 5** (approved 2026-12-05). Holds no keys; pays miners in the coinbase.
 - `packages/wallet-core` — pure TS library: keys, addresses, tx building/signing for PRL.
   No network calls, no logging of secrets. Runs in browser and React Native.
 - `packages/router` — provider selection / routing logic, pure and unit-tested.

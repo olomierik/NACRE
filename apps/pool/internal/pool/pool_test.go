@@ -149,6 +149,13 @@ func (c *client) expect(method string) msg {
 	}
 }
 
+// testClock runs from the test template's curtime (testutil.GBT), so ntime checks pass
+// whatever the real date is.
+func testClock() func() time.Time {
+	start := time.Now()
+	return func() time.Time { return time.Unix(1_800_000_000, 0).Add(time.Since(start)) }
+}
+
 func setup(t *testing.T) (*Pool, *fakeNode, *store.Memory, *fakeVerifier, string) {
 	testingT = t
 	fee, _ := config.PayoutScript(testutil.Address(t, 0xfe), testutil.Net)
@@ -160,7 +167,7 @@ func setup(t *testing.T) (*Pool, *fakeNode, *store.Memory, *fakeVerifier, string
 		StartDifficulty: 16, WindowFactor: 8, MinPayoutGrains: 1, MaxOutputs: 10,
 		JobRefresh: time.Hour, ShareRetention: time.Hour, MaxConnections: 10, MaxPerIP: 10,
 		CoinbaseTag: "/test/",
-	}, node, st, v, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	}, node, st, v, slog.New(slog.NewTextHandler(io.Discard, nil)), testClock())
 	if err := p.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
 	}

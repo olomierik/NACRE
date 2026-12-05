@@ -43,6 +43,13 @@ balances and broadcast transactions without each user running a Pearl node.
    wallet key for payouts. It pulls admin-approved batches from the API, checks their
    Ed25519 signature, applies its own caps, signs, and reports the transaction back.
    Never exposed publicly: no inbound ports.
+6. **pool** (Phase 5, `apps/pool`, Go) — Nacre mining pool: Pearl Stratum v1 server for
+   miners (public TCP port), share verification with pearld's own `zkpow` verifier (cgo +
+   Pearl's Rust zk-pow library), block templates and submission through our mainnet
+   `pearld`. Block rewards are split inside the coinbase, so the pool holds no keys and no
+   funds. Writes `pool_shares`, `pool_blocks`, `pool_payouts`; the api reads them. Go was
+   approved 2026-12-05 because only pearld's Go package can verify a share at the pool's
+   target (docs/DECISIONS.md, M20).
 
 ## Inference request flow
 1. Client calls `POST /v1/chat/completions` with `Authorization: Bearer nk_live_…`.

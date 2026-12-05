@@ -113,3 +113,6 @@ on top of the network fee, public marketplace page, miner console listing panel.
 live only while paid; pro rata refunds through an admin queue (keys stay offline).
 **M20.** Nacre mining pool: Pearl Stratum v1 server, share verification with Pearl's own
 verifier, block reward split in the coinbase (90 % to miners by shares, 10 % to Nacre).
+✅ Built 2026-12-05 (`apps/pool`, Go): Stratum server, PPLNS split in the coinbase,
+maturity tracking, public `/pool` page and miner console panel. Not yet run against live
+miners or mainnet; see docs/SETUP.md §13.

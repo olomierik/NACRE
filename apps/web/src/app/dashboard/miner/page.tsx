@@ -9,6 +9,7 @@ import { AddEndpointDialog } from '@/components/miner/add-endpoint-dialog';
 import { EarningsPanel } from '@/components/miner/earnings-panel';
 import { EndpointCard } from '@/components/miner/endpoint-card';
 import { PayoutsPanel } from '@/components/miner/payouts-panel';
+import { PoolPanel } from '@/components/miner/pool-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -20,6 +21,7 @@ import {
   useMiner,
   useMinerEarnings,
   useMinerPayouts,
+  useMinerPool,
   useRegisterMiner,
   useUpdateMiner,
 } from '@/lib/miner';
@@ -217,6 +219,7 @@ export default function MinerPage() {
   const endpoints = miner.data?.endpoints ?? [];
   const earnings = useMinerEarnings(profile !== null && !mfaMissing);
   const payouts = useMinerPayouts(profile !== null && !mfaMissing);
+  const pool = useMinerPool(profile !== null && !mfaMissing);
   const statsById = new Map((earnings.data?.endpoints ?? []).map((e) => [e.id, e]));
 
   return (
@@ -258,6 +261,7 @@ export default function MinerPage() {
           <ProfileCard key={profile.payoutAddress ?? ''} miner={profile} />
           <EarningsPanel earnings={earnings.data} error={earnings.error} />
           <PayoutsPanel payouts={payouts.data} error={payouts.error} />
+          <PoolPanel pool={pool.data} error={pool.error} />
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="font-semibold">Endpoints</h2>
             <p className="text-xs text-muted-foreground">

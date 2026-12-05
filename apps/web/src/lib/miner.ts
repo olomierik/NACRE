@@ -152,6 +152,28 @@ export interface MinerEarnings {
 export type PayoutStatus =
   'pending' | 'approved' | 'broadcast' | 'confirmed' | 'failed' | 'excluded';
 
+/** Status of a block the Nacre mining pool found (apps/api/src/modules/pool/routes.ts). */
+export type PoolBlockStatus = 'accepted' | 'mature' | 'orphaned';
+
+/** GET /api/miner/pool: the signed-in miner's pool workers and coinbase payouts. */
+export interface MinerPool {
+  enabled: boolean;
+  stratumUrl: string | null;
+  feeBps: number;
+  /** The miner's payout address; the pool pays whatever address mines, so this is the filter. */
+  address: string | null;
+  workers: Array<{ worker: string; shares1h: number; shares24h: number; lastShareAt: string }>;
+  /** Amounts are decimal PRL strings. */
+  payouts: Array<{
+    height: number;
+    hash: string;
+    amount: string;
+    status: PoolBlockStatus;
+    foundAt: string;
+  }>;
+  totals: { mature: string; maturing: string } | null;
+}
+
 export interface MinerPayouts {
   /** Integer micro-dollars, as strings. */
   unpaidMicros: string;
@@ -187,6 +209,7 @@ const k = {
   models: ['miner', 'models'] as const,
   earnings: ['miner', 'earnings'] as const,
   payouts: ['miner', 'payouts'] as const,
+  pool: ['miner', 'pool'] as const,
   checks: (id: string) => ['miner', 'checks', id] as const,
   fee: (id: string) => ['miner', 'fee', id] as const,
 };
@@ -227,6 +250,15 @@ export const useMinerPayouts = (enabled: boolean) =>
     queryFn: async () => (await apiFetch<{ data: MinerPayouts }>('/api/miner/payouts')).data,
     enabled,
     retry: false,
+  });
+
+export const useMinerPool = (enabled: boolean) =>
+  useQuery({
+    queryKey: k.pool,
+    queryFn: async () => (await apiFetch<{ data: MinerPool }>('/api/miner/pool')).data,
+    enabled,
+    retry: false,
+    refetchInterval: 60_000,
   });
 
 export const useMinableModels = (enabled: boolean) =>

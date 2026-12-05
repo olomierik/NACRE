@@ -6,6 +6,7 @@ const NAV = [
   { href: '/#features', label: 'Product' },
   { href: '/#pearl', label: 'Why it’s cheaper' },
   { href: '/marketplace', label: 'GPU marketplace' },
+  { href: '/pool', label: 'Mining pool' },
   { href: '/#security', label: 'Security' },
   { href: '/#roadmap', label: 'Roadmap' },
   { href: '/#faq', label: 'FAQ' },

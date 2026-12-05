@@ -1081,6 +1081,45 @@ Nothing is built yet: the facts below decide which language and service the pool
 - **Also needed:** a mainnet `pearld` that Nacre runs (for `getblocktemplate` /
   `submitblock`; production has none today) and a public TCP port for miners.
 
+## Nacre mining pool (M20) — design, 2026-12-05
+
+- **Go service, approved by the founder 2026-12-05** (`apps/pool`). It imports pearld's
+  own `wire`, `blockchain`, `chaincfg`, `txscript` and `zkpow` packages at commit 81327bd
+  (go.mod pseudo-version `v1.5.9-0.20261203164547-81327bd26452`). The real verifier needs
+  the `zkpow` build tag and Pearl's Rust library; the Dockerfile builds both. Without the
+  tag, pearld's stub refuses every proof, so the binary refuses to start (`share.Real`).
+- **Payouts in the coinbase (PPLNS by work).** The window is the most recent shares worth
+  `POOL_WINDOW_FACTOR` (8) × the network block's work (`blockchain.CalcWork`); each share
+  counts `CalcWork(shareBits)`. The split is integer (big.Int): 10 % fee
+  (`POOL_FEE_BPS`), miners pro rata; amounts below `POOL_MIN_PAYOUT_GRAINS` are dropped
+  and redistributed, at most `POOL_MAX_OUTPUTS` miners get outputs, and rounding
+  remainders go to the fee. The pool holds no keys and no balances.
+- **Bootstrap.** While the window is empty (a new pool), each connection's job pays its own
+  miner the 90 % and the fee address 10 %, so the first block is paid fairly.
+- **Difficulty.** `mining.set_difficulty` carries compact bits. Difficulty 1 = the
+  network's PowLimit; difficulty N = PowLimit / N. Vardiff aims for one share per
+  `POOL_SHARE_SECONDS` (180 s), changes by at most 4× and ignores ratios within 0.8–1.25,
+  never easier than PowLimit or harder than the network target. A `d=N` in the authorize
+  password sets the starting difficulty.
+- **Certificate versions.** Only V2 and V3 are mined (mainnet requires V3 since the
+  SaltedSeed fork); on a template that needs another version the pool pauses work instead
+  of guessing.
+- **Coinbase.** scriptSig = height push, 8-byte extranonce push (4 + 4), the template's
+  `coinbaseaux.flags`, and a tag push (`/ericacfo/`); push-only and at most 75 bytes,
+  because the gateway parses it. Outputs: miners, fee, then the witness commitment from
+  `default_witness_commitment`; the block's coinbase carries the 32-byte zero witness.
+- **Jobs.** Pearl's gateway drops in-flight proofs whenever it gets a new job id, so the
+  pool sends a new job only when the tip changes or the job is older than
+  `POOL_JOB_REFRESH_SECONDS` (600), never for mempool churn.
+- **Maturity.** Blocks are `accepted` after `submitblock`; every minute the pool marks them
+  `orphaned` if the chain has another hash at that height, or `mature` after
+  CoinbaseMaturity (100) confirmations. The API shows mature and maturing totals.
+- **Workers.** User is `<Pearl address>.<worker>`; worker names follow the agent installer
+  (`[A-Za-z0-9._-]{1,64}`, split at the first dot), default `default`.
+- **Not verified yet:** real proofs from live miners against our verifier, and the Docker
+  build of the zk-pow library (no local Go/Rust toolchain; CI runs the Go tests with the
+  stub). Check both on testnet before announcing the pool.
+
 ## GPU marketplace (proposal history)
 
 ## VERIFY status
