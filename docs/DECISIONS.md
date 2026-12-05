@@ -1377,3 +1377,18 @@ scope until Pearl's own wallet supports it.
 - **Railway CLI note.** `railway environment edit --service-config` (CLI 5.64.1) reported "No
   changes to apply" for root directory, builder and region; the settings were applied with the
   GraphQL `serviceInstanceUpdate` mutation instead.
+
+## Wallet "synced" flag compares the node with its peers — 2026-12-05
+- **Bug.** `/wallet/tip` reported `synced: true` whenever the index matched our own node, so a
+  node still downloading the chain (block 30,000 of ~152,900) looked current.
+- **Pearl facts (pearl@81327bd).** `getblockchaininfo` sets `headers` equal to `blocks` and never
+  sets `initialblockdownload` (node/rpcserver.go `handleGetBlockChainInfo`). The node's own
+  "current" rule is: past the latest checkpoint and tip newer than 24 hours
+  (node/blockchain/chain.go `isCurrentAt`), too loose for balances. `getpeerinfo` gives each
+  peer's `startingheight` (from its version message) and `currentheight` (raised on block
+  announcements) (node/btcjson/chainsvrresults.go, node/peer/peer.go).
+- **Rule** (`apps/api/src/chain/sync-status.ts`): network height = median of the peers' best
+  heights; the node is synced within 2 blocks of it; no peer heights = not synced (regtest
+  excepted). `synced` = node synced and index caught up. The tip also returns `networkHeight`
+  and `nodeSynced`. Deployed as 414b051; live answer at 12:22 UTC: node 70,000, network 152,917,
+  `synced: false`.
