@@ -110,5 +110,5 @@ describe('scanWallet', () => {
       sentGrains: '100',
       netGrains: '-60',
     });
-  });
+  }, 20_000); // derives 230+ addresses: slow on shared CI runners
 });

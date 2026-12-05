@@ -88,7 +88,7 @@ func TestCoinbaseLayout(t *testing.T) {
 		!bytes.Equal(tx.TxOut[3].PkScript, append(append([]byte{}, blockchain.WitnessMagicBytes...), tpl.WitnessCommitment...)) {
 		t.Fatal("witness commitment output must come last")
 	}
-	if len(tx.TxIn[0].Witness) != 1 || len(tx.TxIn[0].Witness[0]) != 32 {
+	if w := tx.TxIn[0].DecodeWitness(); len(w) != 1 || len(w[0]) != 32 {
 		t.Fatal("coinbase needs the 32-byte witness nonce")
 	}
 	if _, err := chain.BuildCoinbase(tpl, outs[:2], ""); err == nil {

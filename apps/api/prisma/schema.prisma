@@ -526,17 +526,17 @@ model Listing {
 
 /// What to send for one fee period, at the ETH/USD rate when it was asked for.
 model ListingFeeQuote {
-  id              String    @id @default(uuid(7)) @db.Uuid
-  listingId       String    @map("listing_id") @db.Uuid
+  id              String   @id @default(uuid(7)) @db.Uuid
+  listingId       String   @map("listing_id") @db.Uuid
   /// Fee in integer micro-dollars and the rate used, micro-dollars per 1 ETH.
-  feeUsdMicros    BigInt    @map("fee_usd_micros")
-  usdMicrosPerEth BigInt    @map("usd_micros_per_eth")
-  weiAmount       Decimal   @map("wei_amount") @db.Decimal(78, 0)
+  feeUsdMicros    BigInt   @map("fee_usd_micros")
+  usdMicrosPerEth BigInt   @map("usd_micros_per_eth")
+  weiAmount       Decimal  @map("wei_amount") @db.Decimal(78, 0)
   /// Lower-case 0x address the payment must go to (LISTING_FEE_ADDRESS at the time).
-  payTo           String    @map("pay_to")
-  chainId         Int       @map("chain_id")
-  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(3)
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  payTo           String   @map("pay_to")
+  chainId         Int      @map("chain_id")
+  expiresAt       DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   listing Listing            @relation(fields: [listingId], references: [id], onDelete: Restrict)
   payment ListingFeePayment?
@@ -556,24 +556,24 @@ enum ListingFeeStatus {
 
 /// An on-chain payment for a quote. One transaction pays for at most one quote.
 model ListingFeePayment {
-  id            String           @id @default(uuid(7)) @db.Uuid
-  quoteId       String           @unique @map("quote_id") @db.Uuid
-  listingId     String           @map("listing_id") @db.Uuid
+  id           String           @id @default(uuid(7)) @db.Uuid
+  quoteId      String           @unique @map("quote_id") @db.Uuid
+  listingId    String           @map("listing_id") @db.Uuid
   /// Lower-case 0x transaction hash.
-  txHash        String           @unique @map("tx_hash")
-  fromAddress   String?          @map("from_address")
+  txHash       String           @unique @map("tx_hash")
+  fromAddress  String?          @map("from_address")
   /// What the transaction actually sent.
-  weiAmount     Decimal?         @map("wei_amount") @db.Decimal(78, 0)
-  blockNumber   BigInt?          @map("block_number")
-  blockTime     DateTime?        @map("block_time") @db.Timestamptz(3)
-  status        ListingFeeStatus @default(pending)
-  rejectReason  String?          @map("reject_reason")
+  weiAmount    Decimal?         @map("wei_amount") @db.Decimal(78, 0)
+  blockNumber  BigInt?          @map("block_number")
+  blockTime    DateTime?        @map("block_time") @db.Timestamptz(3)
+  status       ListingFeeStatus @default(pending)
+  rejectReason String?          @map("reject_reason")
   /// The period this payment bought (set when confirmed).
-  periodStart   DateTime?        @map("period_start") @db.Timestamptz(3)
-  periodEnd     DateTime?        @map("period_end") @db.Timestamptz(3)
-  confirmedAt   DateTime?        @map("confirmed_at") @db.Timestamptz(3)
-  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  periodStart  DateTime?        @map("period_start") @db.Timestamptz(3)
+  periodEnd    DateTime?        @map("period_end") @db.Timestamptz(3)
+  confirmedAt  DateTime?        @map("confirmed_at") @db.Timestamptz(3)
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   quote   ListingFeeQuote    @relation(fields: [quoteId], references: [id], onDelete: Restrict)
   listing Listing            @relation(fields: [listingId], references: [id], onDelete: Restrict)
@@ -600,16 +600,16 @@ enum ListingFeeRefundStatus {
 
 /// ETH owed back to the address that paid. Sent by an admin, then verified on chain.
 model ListingFeeRefund {
-  id         String                 @id @default(uuid(7)) @db.Uuid
-  paymentId  String                 @map("payment_id") @db.Uuid
-  reason     ListingFeeRefundReason
-  weiAmount  Decimal                @map("wei_amount") @db.Decimal(78, 0)
-  toAddress  String                 @map("to_address")
-  status     ListingFeeRefundStatus @default(due)
-  txHash     String?                @unique @map("tx_hash")
-  sentById   String?                @map("sent_by_id") @db.Uuid
-  sentAt     DateTime?              @map("sent_at") @db.Timestamptz(3)
-  createdAt  DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  id        String                 @id @default(uuid(7)) @db.Uuid
+  paymentId String                 @map("payment_id") @db.Uuid
+  reason    ListingFeeRefundReason
+  weiAmount Decimal                @map("wei_amount") @db.Decimal(78, 0)
+  toAddress String                 @map("to_address")
+  status    ListingFeeRefundStatus @default(due)
+  txHash    String?                @unique @map("tx_hash")
+  sentById  String?                @map("sent_by_id") @db.Uuid
+  sentAt    DateTime?              @map("sent_at") @db.Timestamptz(3)
+  createdAt DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
 
   payment ListingFeePayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
@@ -724,4 +724,72 @@ model Payout {
   @@unique([batchId, minerId])
   @@index([minerId, createdAt])
   @@map("payouts")
+}
+
+// ---------------------------------------------------------------------------
+// Nacre mining pool (M20). Written by apps/pool (Go); read by the API for the pool page
+// and the miner console. Miners are paid in each block's coinbase: these rows are a
+// record, not balances (docs/DECISIONS.md "Nacre mining pool (M20)").
+
+/// One accepted share. `work` is the share target's expected work,
+/// floor(2^256 / (target + 1)) (pearld blockchain.CalcWork); payouts split by it (PPLNS).
+model PoolShare {
+  id         BigInt   @id @default(autoincrement())
+  /// Pearl payout address from the Stratum user (<address>.<worker>).
+  address    String
+  worker     String
+  work       Decimal  @db.Decimal(78, 0)
+  /// Compact share target the share was judged at.
+  shareBits  BigInt   @map("share_bits")
+  height     Int
+  headerHash String   @unique @map("header_hash")
+  isBlock    Boolean  @default(false) @map("is_block")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([address, createdAt])
+  @@index([createdAt])
+  @@map("pool_shares")
+}
+
+enum PoolBlockStatus {
+  submitted
+  accepted
+  rejected
+  mature
+  orphaned
+}
+
+/// A block the pool found. Mature after coinbase maturity (100 blocks on mainnet).
+model PoolBlock {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  height        Int
+  hash          String          @unique
+  rewardGrains  BigInt          @map("reward_grains")
+  feeGrains     BigInt          @map("fee_grains")
+  finderAddress String          @map("finder_address")
+  finderWorker  String          @map("finder_worker")
+  status        PoolBlockStatus @default(submitted)
+  rejectReason  String?         @map("reject_reason")
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  payouts PoolPayout[]
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("pool_blocks")
+}
+
+/// One coinbase output paying a miner in a pool block (integer grains).
+model PoolPayout {
+  id      String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  blockId String @map("block_id") @db.Uuid
+  address String
+  grains  BigInt
+
+  block PoolBlock @relation(fields: [blockId], references: [id], onDelete: Restrict)
+
+  @@unique([blockId, address])
+  @@index([address])
+  @@map("pool_payouts")
 }

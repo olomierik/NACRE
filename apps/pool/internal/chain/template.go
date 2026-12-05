@@ -260,7 +260,7 @@ func (t *Template) Assemble(cb Coinbase, extranonce1, extranonce2 []byte) (*wire
 		return nil, nil, errors.New("coinbase does not decode")
 	}
 	if t.WitnessCommitment != nil {
-		tx.TxIn[0].Witness = wire.TxWitness{make([]byte, blockchain.CoinbaseWitnessDataLen)}
+		tx.TxIn[0].SetWitness(wire.TxWitness{make([]byte, blockchain.CoinbaseWitnessDataLen)})
 	}
 	return tx, raw, nil
 }

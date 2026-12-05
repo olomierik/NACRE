@@ -136,6 +136,16 @@ export const envSchema = z.object({
   /** 4663 mainnet, 46630 testnet (https://docs.robinhood.com/chain/connecting). */
   ROBINHOOD_CHAIN_ID: z.coerce.number().int().positive().default(4663),
   LISTING_FEE_CHECKS: z.enum(['on', 'off']).default('on'),
+  /**
+   * Nacre mining pool (M20), shown on /pool and in the miner console. The pool itself is
+   * apps/pool (Go); these only describe it. Unset POOL_STRATUM_URL = pool not offered.
+   */
+  POOL_STRATUM_URL: z
+    .string()
+    .regex(/^stratum\+(tcp|ssl|tls):\/\/[^\s/]+$/, 'must look like stratum+tcp://host:port')
+    .optional(),
+  /** Must match the pool's own POOL_FEE_BPS (founder decision 2026-12-03: 10 %). */
+  POOL_FEE_BPS: z.coerce.number().int().min(0).max(5_000).default(1_000),
   /** Paid-plan (premium) traffic only goes to miners with at least this trust score (0–1). */
   MINER_PREMIUM_MIN_TRUST: z.coerce.number().min(0).max(1).default(0.5),
   /**

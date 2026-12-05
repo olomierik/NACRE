@@ -37,6 +37,7 @@ import { usdStringToMicros } from './modules/marketplace/fee.js';
 import { listingFeeRoutes } from './modules/marketplace/fee-routes.js';
 import type { FeeConfig } from './modules/marketplace/fee-service.js';
 import { marketplaceRoutes } from './modules/marketplace/routes.js';
+import { poolRoutes } from './modules/pool/routes.js';
 import { modelsRoutes } from './modules/models/routes.js';
 import { usageRoutes } from './modules/usage/routes.js';
 import { walletRoutes } from './modules/wallet/routes.js';
@@ -187,6 +188,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   usageRoutes(app, { db: deps.db, guards });
   marketplaceRoutes(app, { db: deps.db, requirePaid: feeConfig.payTo !== null });
+  poolRoutes(app, {
+    db: deps.db,
+    guards,
+    stratumUrl: env.POOL_STRATUM_URL ?? null,
+    feeBps: env.POOL_FEE_BPS,
+  });
   listingFeeRoutes(app, {
     db: deps.db,
     config: feeConfig,
