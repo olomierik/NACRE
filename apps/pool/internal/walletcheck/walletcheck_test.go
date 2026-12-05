@@ -98,6 +98,15 @@ func TestWalletTransactionsPassConsensus(t *testing.T) {
 	}
 }
 
+// copyWitness deep-copies decoded items: they share memory with the TxIn.
+func copyWitness(w wire.TxWitness) wire.TxWitness {
+	out := make(wire.TxWitness, len(w))
+	for i, item := range w {
+		out[i] = append([]byte(nil), item...)
+	}
+	return out
+}
+
 func TestP2mrSpendsAreScriptPathOnly(t *testing.T) {
 	tx, fetcher, _ := load(t, "signed-p2mr-tx.json")
 	var p2mr []int
@@ -105,7 +114,7 @@ func TestP2mrSpendsAreScriptPathOnly(t *testing.T) {
 		out := fetcher.FetchPrevOutput(in.PreviousOutPoint)
 		if txscript.GetScriptClass(out.PkScript) == txscript.WitnessV2MerkleRootTy {
 			p2mr = append(p2mr, i)
-			if len(in.Witness) != 3 || len(in.Witness[2]) != 1 {
+			if w := in.DecodeWitness(); len(w) != 3 || len(w[2]) != 1 {
 				t.Fatalf("input %d: witness is not [sig, leaf, 1-byte control block]", i)
 			}
 		}
@@ -122,7 +131,10 @@ func TestP2mrSpendsAreScriptPathOnly(t *testing.T) {
 	for name, tamper := range cases {
 		t.Run(name, func(t *testing.T) {
 			tx, fetcher, _ := load(t, "signed-p2mr-tx.json")
-			tamper(tx.TxIn[p2mr[0]].Witness)
+			in := tx.TxIn[p2mr[0]]
+			w := copyWitness(in.DecodeWitness())
+			tamper(w)
+			in.SetWitness(w)
 			if err := verify(tx, fetcher); err == nil {
 				t.Fatal("Pearl accepted a tampered P2MR spend")
 			}
@@ -131,7 +143,8 @@ func TestP2mrSpendsAreScriptPathOnly(t *testing.T) {
 
 	t.Run("key-path spend refused", func(t *testing.T) {
 		tx, fetcher, _ := load(t, "signed-p2mr-tx.json")
-		tx.TxIn[p2mr[0]].Witness = wire.TxWitness{tx.TxIn[p2mr[0]].Witness[0]}
+		in := tx.TxIn[p2mr[0]]
+		in.SetWitness(wire.TxWitness{in.DecodeWitness()[0]})
 		if err := verify(tx, fetcher); err == nil {
 			t.Fatal("Pearl accepted a key-path spend of a P2MR output")
 		}
