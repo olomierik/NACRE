@@ -7,11 +7,11 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: {
-    default: 'Erica CFO Labs — One API for every AI model',
+    default: 'Erica CFO Labs — Run AI. Mine Pearl. Keep it yours.',
     template: '%s · Erica CFO Labs',
   },
   description:
-    'One OpenAI-compatible API for Claude, GPT, Gemini and open models. Automatic fallback, bring your own key, and low-cost open models served by GPUs that also mine Pearl.',
+    'AI inference, a GPU marketplace, a mining pool and a non-custodial wallet on Pearl (PRL). One OpenAI-compatible API for Claude, GPT, Gemini and open models; a pool that pays in every block; quantum-resistant wallet addresses.',
 };
 
 export const viewport: Viewport = {
