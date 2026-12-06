@@ -1346,3 +1346,71 @@ port given, 8000 in the official examples, with model ids like
 official wallet (it uses BIP-86 Taproot only). Nacre's wallet will receive on BIP-86 Taproot
 and must accept P2MR (`prl1z…`) addresses as destinations; spending from P2MR/XMSS is out of
 scope until Pearl's own wallet supports it.
+
+## Official token: Deflational PRL (DPRL) on Robinhood Chain — 2026-12-05 (founder's decision)
+- The founder named `0xe03508402f7bd0c72a6104fd71b3ab71e45bea15` on Robinhood Chain as the
+  official Erica CFO Labs token. It is shown on the homepage (#token) and pinned on @EricaCFO.
+- Read from the contract via https://rpc.mainnet.chain.robinhood.com (eth_chainId 0x1237 = 4663):
+  name() "Deflational PRL", symbol() "DPRL", decimals() 18, totalSupply() 10^27 (1,000,000,000
+  DPRL); owner() reverts. Its deflation mechanics were not verified (no verified source read), so
+  the site and posts make no claims about them, or about price.
+- DPRL is an ERC-20 on Robinhood Chain, separate from Pearl's native PRL coin; the copy says so.
+
+## Production Pearl node and pool services deployed — 2026-12-05 (founder: "fix the wallet, deploy the pool")
+- **Why the wallet was down.** Production had no Pearl node and the API ran with
+  `PEARL_NETWORK=regtest` and no `PEARL_RPC_URL`, so `/wallet/tip` answered `chain_unavailable`
+  and the wallet page showed "The wallet service is unavailable right now".
+- **Railway (project imaginative-determination, EU West).** New service `pearld` (root
+  `infra/pearld`, Dockerfile, 5 GB volume at `/root/.pearld`, `PEARL_PRUNE_MIB=2560`, RPC user
+  `nacre`, a 48-character random RPC password generated straight into Railway and never shown).
+  API: `PEARL_NETWORK=mainnet`, `PEARL_RPC_URL=http://pearld.railway.internal:44107`, user and
+  password as references to the `pearld` service. Commit 26de84c (pruned node, batched
+  indexer) went to `phase-1` as 61505df.
+- **Pool service** `pool` (root `apps/pool`, Dockerfile, same database and node references,
+  `POOL_FEE_BPS=1000`). It refuses to start until `POOL_FEE_ADDRESS` is set; the founder will
+  create that Taproot address offline. The API has no `POOL_STRATUM_URL` and there is no TCP
+  proxy yet, so the pool is not offered on the site (founder: run and test it, don't announce
+  it before the legal review).
+- **Pearl version.** Our image is v1.5.8, the latest published release
+  (`gh release list -R pearl-research-labs/pearl`, 2026-12-05). Many mainnet peers report
+  `pearld:1.6.0`, which has no published release yet; watch for it.
+- **Railway CLI note.** `railway environment edit --service-config` (CLI 5.64.1) reported "No
+  changes to apply" for root directory, builder and region; the settings were applied with the
+  GraphQL `serviceInstanceUpdate` mutation instead.
+
+## Wallet "synced" flag compares the node with its peers — 2026-12-05
+- **Bug.** `/wallet/tip` reported `synced: true` whenever the index matched our own node, so a
+  node still downloading the chain (block 30,000 of ~152,900) looked current.
+- **Pearl facts (pearl@81327bd).** `getblockchaininfo` sets `headers` equal to `blocks` and never
+  sets `initialblockdownload` (node/rpcserver.go `handleGetBlockChainInfo`). The node's own
+  "current" rule is: past the latest checkpoint and tip newer than 24 hours
+  (node/blockchain/chain.go `isCurrentAt`), too loose for balances. `getpeerinfo` gives each
+  peer's `startingheight` (from its version message) and `currentheight` (raised on block
+  announcements) (node/btcjson/chainsvrresults.go, node/peer/peer.go).
+- **Rule** (`apps/api/src/chain/sync-status.ts`): network height = median of the peers' best
+  heights; the node is synced within 2 blocks of it; no peer heights = not synced (regtest
+  excepted). `synced` = node synced and index caught up. The tip also returns `networkHeight`
+  and `nodeSynced`. Deployed as 414b051; live answer at 12:22 UTC: node 70,000, network 152,917,
+  `synced: false`.
+
+## Pool opened publicly; chain index cleared; email links need a click — 2026-12-06
+- **Pool.** `POOL_FEE_ADDRESS` set (founder's offline Taproot address). Railway TCP proxy
+  `switchback.proxy.rlwy.net:14976` → pool port 3333 (GraphQL `tcpProxyCreate`). API has
+  `POOL_STRATUM_URL=stratum+tcp://switchback.proxy.rlwy.net:14976`, `POOL_FEE_BPS=1000`;
+  `/api/pool` reports `enabled: true`. Test through the proxy: `mining.subscribe` →
+  extranonce1 + size 4, `mining.authorize` → true, then `mining.set_difficulty` and a live
+  `mining.notify`. No shares tested (needs an H100/H200). Founder approved opening and
+  announcing it. A `pool.ericacfo.com` CNAME is optional and not set.
+- **Chain index cleared.** The pruned node deleted blocks before the indexer read them, so the
+  index stalled at 64,857 and filled the Supabase Free plan (0.5 GB). With the founder's OK,
+  `chain_txouts` and `chain_blocks` were emptied and the indexer turned off. Wallet balances
+  are unavailable until a smaller index (unspent outputs + recent history) replaces it.
+- **Railway deploy failures** were one-off Railpack builds of new services before their
+  Dockerfile settings applied. Watch patterns now keep `pearld` and `pool` from redeploying on
+  unrelated pushes.
+- **Email links.** Supabase auth logs showed a recovery link verified once, then three more
+  `POST /verify` calls failing with `otp_expired`: something (mail scanner or link preview)
+  opens links too. `/auth/confirm` verified on GET, so a scanner could spend a signup token
+  before the person clicked. Now GET redirects to `/auth/verify`, a page with a button; the
+  button POSTs the token to `/auth/confirm`, which checks Origin/Referer host and only then
+  calls `verifyOtp` (303 to `next` or `/auth/error`). Emails already sent keep working.

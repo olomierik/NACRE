@@ -7,6 +7,7 @@ import {
   FingerprintIcon,
   KeyRoundIcon,
   LockKeyholeIcon,
+  PickaxeIcon,
   PlugIcon,
   ShieldCheckIcon,
   SplitIcon,
@@ -134,6 +135,14 @@ const ROADMAP = [
     title: 'Compute network',
     body: 'GPU owners who mine Pearl register their endpoints, serve paid inference jobs and earn on top of block rewards.',
     icon: <CpuIcon />,
+  },
+  {
+    status: 'live' as const,
+    label: 'Live',
+    title: 'Mining pool',
+    body: 'Point your Pearl miner at the pool and earn from every block it finds, split by your shares. Payouts go straight into the block, so we never hold your PRL. 10% pool fee.',
+    icon: <PickaxeIcon />,
+    href: '/pool',
   },
   {
     status: 'live' as const,
@@ -439,7 +448,7 @@ export default function HomePage() {
           title="Built in the open, one layer at a time."
           intro="We label what is available today and what is still being built."
         >
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
             {ROADMAP.map((r) => (
               <div
                 key={r.title}
@@ -453,6 +462,14 @@ export default function HomePage() {
                 </div>
                 <h3 className="mt-5 font-semibold tracking-tight">{r.title}</h3>
                 <p className="mt-2 text-sm text-muted-foreground">{r.body}</p>
+                {'href' in r && (
+                  <Link
+                    href={r.href}
+                    className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-foreground hover:underline"
+                  >
+                    Start mining <ArrowRightIcon className="size-4" aria-hidden />
+                  </Link>
+                )}
               </div>
             ))}
           </div>
