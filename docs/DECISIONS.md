@@ -1392,3 +1392,25 @@ scope until Pearl's own wallet supports it.
   excepted). `synced` = node synced and index caught up. The tip also returns `networkHeight`
   and `nodeSynced`. Deployed as 414b051; live answer at 12:22 UTC: node 70,000, network 152,917,
   `synced: false`.
+
+## Pool opened publicly; chain index cleared; email links need a click — 2026-12-06
+- **Pool.** `POOL_FEE_ADDRESS` set (founder's offline Taproot address). Railway TCP proxy
+  `switchback.proxy.rlwy.net:14976` → pool port 3333 (GraphQL `tcpProxyCreate`). API has
+  `POOL_STRATUM_URL=stratum+tcp://switchback.proxy.rlwy.net:14976`, `POOL_FEE_BPS=1000`;
+  `/api/pool` reports `enabled: true`. Test through the proxy: `mining.subscribe` →
+  extranonce1 + size 4, `mining.authorize` → true, then `mining.set_difficulty` and a live
+  `mining.notify`. No shares tested (needs an H100/H200). Founder approved opening and
+  announcing it. A `pool.ericacfo.com` CNAME is optional and not set.
+- **Chain index cleared.** The pruned node deleted blocks before the indexer read them, so the
+  index stalled at 64,857 and filled the Supabase Free plan (0.5 GB). With the founder's OK,
+  `chain_txouts` and `chain_blocks` were emptied and the indexer turned off. Wallet balances
+  are unavailable until a smaller index (unspent outputs + recent history) replaces it.
+- **Railway deploy failures** were one-off Railpack builds of new services before their
+  Dockerfile settings applied. Watch patterns now keep `pearld` and `pool` from redeploying on
+  unrelated pushes.
+- **Email links.** Supabase auth logs showed a recovery link verified once, then three more
+  `POST /verify` calls failing with `otp_expired`: something (mail scanner or link preview)
+  opens links too. `/auth/confirm` verified on GET, so a scanner could spend a signup token
+  before the person clicked. Now GET redirects to `/auth/verify`, a page with a button; the
+  button POSTs the token to `/auth/confirm`, which checks Origin/Referer host and only then
+  calls `verifyOtp` (303 to `next` or `/auth/error`). Emails already sent keep working.
