@@ -30,11 +30,11 @@ export async function runBotsOnce(d: BotDeps, now = new Date()): Promise<number>
       sealedAt: { not: null },
       sealedUntil: { gt: now },
       haltedAt: null,
-      NOT: { bot: { equals: null } },
     },
   });
   let placed = 0;
   for (const v of vaults) {
+    if (v.bot === null) continue;
     const cfg = botConfigSchema.safeParse(v.bot);
     if (!cfg.success || !cfg.data.enabled) continue;
     const bot = cfg.data;
