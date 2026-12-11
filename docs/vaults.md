@@ -27,10 +27,10 @@ hour; the approval is used once. Requests not decided within 24 hours expire.
 **Replay.** A draft spending vault shows the agent's last 30 days of payments replayed
 against its rules: what would have gone through, waited for approval, or been blocked.
 
-## Trading vaults (paper)
+## Trading vaults
 
-A trading vault is a simulated account (paper balance in USD) that trades at **live
-Chainlink prices**. Buying is possible only while sealed. The account (cash, positions,
+A trading vault runs in **PAPER** mode (a simulated USD balance that trades at **live
+Chainlink prices**) or **LIVE** mode (real swaps, see below). Buying is possible only while sealed. The account (cash, positions,
 P&L, losing streak) is never stored: it is rebuilt from the vault's filled orders.
 
 | Rule                   | Meaning                                                                                         |
@@ -59,14 +59,58 @@ GET  /v1/agent/vaults/:id                   rules; for trading: cash, positions,
 GET  /v1/agent/markets                      enabled markets (stock, crypto)
 GET  /v1/agent/markets/:symbol/quote        latest Chainlink price and its age
 POST /v1/agent/vaults/:id/orders/preview    run the checks without placing
-POST /v1/agent/vaults/:id/orders            place a paper order
+POST /v1/agent/vaults/:id/orders            place an order (PAPER fills; LIVE returns a swap to sign)
+POST /v1/agent/vaults/:id/orders/:orderId/confirm   LIVE: report the swap's tx hash
+GET  /v1/agent/vaults/:id/orders/pending    LIVE: swaps waiting for a signature
      {"side":"buy","symbol":"NVDA","amountUsd":"25","idempotencyKey":"…"}
      {"side":"sell","symbol":"NVDA","all":true}
 ```
 
-An order answers `status: "filled" | "refused" | "halted"`, with `code`, `reason`, `checks`
+An order answers `status: "filled" | "refused" | "halted" | "awaiting_signature"`, with `code`, `reason`, `checks`
 and, when filled, `fill: { usd, shares, priceUsd, realizedUsd? }`. Retrying with the same
 `idempotencyKey` returns the original result.
+
+### LIVE mode (real swaps, agent-signed)
+
+The owner can switch a trading vault to LIVE on its page: enter the agent's wallet on
+Arbitrum One and a USDC budget (the wallet must hold at least that much USDC; the rules
+apply to that budget). Then:
+
+1. The agent places an order as usual. If the sealed rules pass, the order answers
+   `status: "awaiting_signature"` with `live.transactions`: an ERC-20 approval of exactly the
+   order's amount (only if needed) and a Uniswap v3 swap through SwapRouter02, bound to a
+   5-minute deadline, paying the vault wallet, with a minimum output 0.5% under the quote.
+   Swaps whose pool price is more than 2% from the Chainlink price are refused.
+2. The agent signs and sends those transactions from the vault wallet.
+3. The agent confirms: `POST /v1/agent/vaults/:id/orders/:orderId/confirm {"txHash":"0x…"}`.
+   The API checks the mined transaction came from the vault wallet, called the router with
+   exactly the built calldata and succeeded, then records the fill from the token transfers
+   it actually made.
+
+One swap can be pending at a time. `GET /v1/agent/vaults/:id/orders/pending` lists swaps
+waiting for a signature (including ones the trading bot placed). The owner can also sign a
+pending swap on the vault page if their connected browser wallet is the vault wallet.
+LIVE markets: BTC (WBTC), ETH (WETH), LINK, UNI and AAVE, against native USDC. Other markets
+stay refused in LIVE. AetherPay never holds keys or funds; switching back to PAPER stops new
+swaps immediately and leaves bought tokens in the wallet. Contract addresses and sources are
+in `packages/db/src/live.ts`.
+
+The limits are enforced for orders that go through AetherPay. An on-chain vault contract
+that enforces them for every transaction from the wallet would need an independent audit
+first.
+
+### Trading bots and backtests
+
+A vault can run a **trading bot**: a well-known long-only strategy (moving-average
+crossover, Donchian breakout, time-series momentum, RSI or Bollinger mean reversion) on one
+market. Every 5 minutes the API reads the strategy's signal on the market's real oracle
+history and, when it changes, places the agent's buy (fixed USD size) or sell-all. Bot
+orders pass the same sealed rules; in LIVE mode they wait for the agent's signature.
+
+`/backtest` (public) and `GET /v1/public/backtest?symbol=BTC&strategy=sma_cross&feeBps=10`
+test any strategy on about six months of the market's actual Chainlink rounds: signal at a
+close, trade at the next price, fees on both sides, results against buy-and-hold. Past
+results do not predict future ones.
 
 ### MCP server
 
@@ -96,12 +140,23 @@ checked on chain on 2026-12-11:
   (https://docs.chain.link/data-feeds/price-feeds/addresses?network=arbitrum), because
   Robinhood Chain has no feed for them. No meme coins.
 
-Prices are read with `latestRoundData()` and cached for 15 seconds. Set `ROBINHOOD_RPC_URL`
-and `ARBITRUM_RPC_URL` (API and dashboard) to dedicated RPC endpoints in production: the
-public ones are rate-limited.
+Prices are read with `latestRoundData()` and cached for 15 seconds. Without
+`ROBINHOOD_RPC_URL` / `ARBITRUM_RPC_URL`, reads go to free keyless endpoints with automatic
+failover, chosen by a benchmark on 2026-12-11 (median of 5 calls, and JSON-RPC batch support,
+which the history reads need):
+
+| Chain     | Primary                                  | Fallback                              |
+| --------- | ---------------------------------------- | ------------------------------------- |
+| Arbitrum  | arbitrum-one-rpc.publicnode.com (216 ms) | arb1.arbitrum.io/rpc (283 ms)         |
+| Robinhood | rpc.mainnet.chain.robinhood.com (299 ms) | robinhood-rpc.publicnode.com (600 ms) |
+
+dRPC's free tier rejected batches and Ankr now requires a key. For production volume, a
+keyed endpoint (Alchemy, QuickNode, Chainstack all support Robinhood Chain) goes in the env
+vars and is tried first.
 
 ## Not yet
 
-- Real money. Trading vaults are paper only. Real-money vaults need an on-chain vault
-  contract that holds the tokens, enforces the same rules and is independently audited.
+- An audited on-chain vault contract that enforces the rules for every transaction from
+  the LIVE wallet (today they bind orders placed through AetherPay).
+- LIVE stock tokens: no verified on-chain venue yet, so stocks stay PAPER.
 - Paying from the MCP server (x402 `pay`) — use the agent SDK for that today.

@@ -10,12 +10,13 @@ import {
   vaultPhase,
   type Loosening,
 } from '@aetherpay/core';
-import { placeOrder } from '@aetherpay/db';
+import { botConfigSchema } from '@aetherpay/core';
+import { confirmLiveOrder, placeOrder, setTradeMode } from '@aetherpay/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { audit, requireProject } from '@/lib/access';
 import { prisma } from '@/lib/db';
-import { prices, spendRulesFromForm, tradeRulesFromForm } from '@/lib/vaults';
+import { liveChain, prices, spendRulesFromForm, tradeRulesFromForm } from '@/lib/vaults';
 import { fail, str, type ActionState } from './state';
 
 /** How long an approved payment stays usable (matches the API). */
@@ -218,8 +219,12 @@ export async function ownerSell(
       side: 'sell',
       symbol,
       all: true,
+      live: liveChain(),
     });
     revalidatePath(`${path(projectId)}/${vaultId}`);
+    if (r.status === 'awaiting_signature') {
+      return { ok: 'Swap built: sign it below with the vault wallet to sell on chain.' };
+    }
     if (r.status !== 'filled') return { error: r.reason ?? 'Not filled' };
     return { ok: `Sold ${r.fill?.shares ?? ''} ${symbol} for $${r.fill?.usd ?? ''}` };
   } catch (err) {
@@ -255,4 +260,104 @@ export async function decideApproval(
     );
   }
   revalidatePath(`/projects/${projectId}`, 'layout');
+}
+
+/** Switch a trade vault between PAPER and LIVE. */
+export async function setVaultMode(
+  projectId: string,
+  vaultId: string,
+  _prev: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  try {
+    const { user } = await requireProject(projectId, 'ADMIN');
+    const mode = str(form, 'mode') === 'LIVE' ? 'LIVE' : 'PAPER';
+    if (mode === 'LIVE' && str(form, 'confirm').toUpperCase() !== 'LIVE') {
+      return { error: 'Type LIVE to confirm that orders will move real funds' };
+    }
+    let budgetMicros: bigint | undefined;
+    if (mode === 'LIVE') {
+      try {
+        budgetMicros = parseUsd(str(form, 'budget').replace(/[$,s]/g, ''));
+      } catch {
+        return { error: 'Budget: a USD amount such as 500' };
+      }
+    }
+    await setTradeMode(prisma, liveChain(), {
+      vaultId,
+      projectId,
+      userId: user.id,
+      mode,
+      wallet: str(form, 'wallet'),
+      ...(budgetMicros === undefined ? {} : { budgetMicros }),
+    });
+    await audit(projectId, user.id, mode === 'LIVE' ? 'vault.live' : 'vault.paper', vaultId);
+    revalidatePath(`${path(projectId)}/${vaultId}`);
+    return { ok: mode === 'LIVE' ? 'LIVE trading is on.' : 'Back to paper trading.' };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Save the vault's trading bot (strategy, market, order size, on/off). */
+export async function saveBot(
+  projectId: string,
+  vaultId: string,
+  _prev: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  try {
+    const { user } = await requireProject(projectId, 'ADMIN');
+    const params: Record<string, number> = {};
+    for (const [k, v] of form.entries()) {
+      if (k.startsWith('p_') && typeof v === 'string' && /^d{1,4}$/.test(v))
+        params[k.slice(2)] = Number(v);
+    }
+    const parsed = botConfigSchema.safeParse({
+      strategy: str(form, 'strategy'),
+      params,
+      symbol: str(form, 'symbol').toUpperCase(),
+      orderUsd: str(form, 'orderUsd').replace(/[$,s]/g, ''),
+      enabled: str(form, 'enabled') === 'on',
+    });
+    if (!parsed.success) return { error: 'Check the strategy, market and order size (e.g. 100)' };
+    const v = await prisma.vault.findFirst({ where: { id: vaultId, projectId, kind: 'TRADE' } });
+    if (!v) return { error: 'Vault not found' };
+    const market = await prisma.market.findUnique({ where: { symbol: parsed.data.symbol } });
+    if (!market?.enabled) return { error: 'Unknown market' };
+    await prisma.$transaction([
+      prisma.vault.update({ where: { id: v.id }, data: { bot: parsed.data } }),
+      prisma.vaultEvent.create({
+        data: { vaultId: v.id, actor: user.id, type: 'BOT_UPDATED', data: parsed.data },
+      }),
+    ]);
+    revalidatePath(`${path(projectId)}/${vaultId}`);
+    return { ok: parsed.data.enabled ? 'Bot saved and running.' : 'Bot saved (paused).' };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** The owner signed a LIVE swap in the browser: record its fill from the chain. */
+export async function confirmOwnerSwap(
+  projectId: string,
+  vaultId: string,
+  orderId: string,
+  txHash: string,
+): Promise<{ ok?: string; error?: string }> {
+  try {
+    await requireProject(projectId, 'ADMIN');
+    const r = await confirmLiveOrder(prisma, prices(), liveChain(), {
+      vaultId,
+      projectId,
+      orderId,
+      txHash,
+    });
+    revalidatePath(`${path(projectId)}/${vaultId}`);
+    return r.status === 'filled'
+      ? { ok: 'Swap confirmed on chain and recorded.' }
+      : { error: r.reason ?? 'Not filled' };
+  } catch (err) {
+    return { error: fail(err).error ?? 'Could not confirm' };
+  }
 }

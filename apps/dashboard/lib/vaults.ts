@@ -7,10 +7,13 @@ import {
   type SpendVaultRules,
   type TradeVaultRules,
 } from '@aetherpay/core';
-import { PriceSource } from '@aetherpay/db';
+import { LIVE_CHAIN_ID, PriceSource, viemLiveChain, type LiveChain } from '@aetherpay/db';
 import type { z } from 'zod';
 
-const g = globalThis as unknown as { __aetherpayPrices?: PriceSource };
+const g = globalThis as unknown as {
+  __aetherpayPrices?: PriceSource;
+  __aetherpayLive?: LiveChain;
+};
 
 /** One cached Chainlink reader per server process. */
 export function prices(): PriceSource {
@@ -24,6 +27,11 @@ export function prices(): PriceSource {
         : {}),
     },
   }));
+}
+
+/** Arbitrum access for LIVE trade vaults (Uniswap quotes, balances, receipts). */
+export function liveChain(): LiveChain {
+  return (g.__aetherpayLive ??= viemLiveChain(prices().rpcUrls(LIVE_CHAIN_ID)));
 }
 
 function val(form: FormData, key: string): string {

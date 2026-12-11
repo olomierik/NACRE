@@ -8,7 +8,8 @@ import {
   FEATURED_SYMBOLS,
   PRICE_CHAINS,
   MARKET_SEEDS,
-  PUBLIC_RPC_BY_CHAIN,
+  rpcFallbackFetch,
+  rpcUrlsFor,
   marketLogo,
   readFeedHistory,
   type BoardSnapshot,
@@ -40,14 +41,14 @@ export interface BoardMarket {
   history: BoardPoint[];
 }
 
-function rpcFor(chainId: number): string {
+function rpcUrls(chainId: number): string[] {
   const env =
     chainId === 4663
       ? process.env.ROBINHOOD_RPC_URL
       : chainId === 42161
         ? process.env.ARBITRUM_RPC_URL
         : undefined;
-  return env ?? PUBLIC_RPC_BY_CHAIN[chainId] ?? '';
+  return rpcUrlsFor(chainId, env);
 }
 
 async function readBoard(m: MarketSeed, retries = 1): Promise<BoardMarket | null> {
@@ -55,7 +56,8 @@ async function readBoard(m: MarketSeed, retries = 1): Promise<BoardMarket | null
   if (!chain) return null;
   try {
     const h = await readFeedHistory(m.feed, {
-      rpcUrl: rpcFor(m.priceChainId),
+      rpcUrl: rpcUrls(m.priceChainId)[0] ?? '',
+      fetchImpl: rpcFallbackFetch(rpcUrls(m.priceChainId)),
       points: 24,
       timeoutMs: 5_000,
       retries,

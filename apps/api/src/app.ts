@@ -9,12 +9,20 @@ import {
   priceMicros,
   sellerEventBatchSchema,
   MarketBoard,
+  compareStrategies,
+  runBacktest,
+  SeriesCache,
+  STRATEGY_IDS,
 } from '@aetherpay/core';
 import {
+  confirmLiveOrder,
+  LIVE_CHAIN_ID,
   placeOrder,
   PriceSource,
   tradeVaultStatus,
   VaultError,
+  viemLiveChain,
+  type LiveChain,
   type PrismaClient,
 } from '@aetherpay/db';
 import { paymentKey } from '@aetherpay/router';
@@ -57,9 +65,21 @@ export interface AppDeps {
   prices?: PriceSource;
   /** Public market board (landing page charts). Default: built on `prices`. */
   board?: MarketBoard;
+  /** Long oracle histories for backtests. Default: built on `prices`. */
+  series?: SeriesCache;
+  /** Arbitrum access for LIVE trade vaults. Default: viem over the public endpoints. */
+  live?: LiveChain;
 }
 
 type Env = { Variables: AppVariables };
+
+const confirmSchema = z.object({ txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/) }).strict();
+
+const backtestQuerySchema = z.object({
+  symbol: z.string().regex(/^[A-Za-z0-9.]{1,12}$/),
+  strategy: z.enum(STRATEGY_IDS).optional(),
+  feeBps: z.coerce.number().int().min(0).max(500).default(10),
+});
 
 const HTTP_CODES: Partial<Record<number, string>> = {
   400: 'BAD_REQUEST',
@@ -103,7 +123,9 @@ export function createApp(deps: AppDeps): Hono<Env> {
   const app = new Hono<Env>();
   const limiter = new RateLimiter(deps.rateLimitPerSecond ?? 50);
   const prices = deps.prices ?? new PriceSource();
-  const board = deps.board ?? new MarketBoard({ rpcFor: (id) => prices.rpcFor(id) });
+  const board = deps.board ?? new MarketBoard({ rpcUrls: (id) => prices.rpcUrls(id) });
+  const series = deps.series ?? new SeriesCache({ rpcUrls: (id) => prices.rpcUrls(id) });
+  const live = deps.live ?? viemLiveChain(prices.rpcUrls(LIVE_CHAIN_ID));
 
   app.use('*', async (c, next) => {
     const requestId = c.req.header('x-request-id')?.slice(0, 64) ?? randomUUID();
@@ -153,6 +175,36 @@ export function createApp(deps: AppDeps): Hono<Env> {
     const snap = await board.snapshot();
     c.header('Cache-Control', 'public, max-age=30');
     return c.json(snap);
+  });
+
+  // Public: ~180 days of a market's real oracle rounds (for charts and backtests).
+  app.get('/v1/public/series/:symbol', async (c) => {
+    const snap = await series.get(c.req.param('symbol'));
+    if (!snap) throw new HTTPException(404, { message: 'No history for this market right now' });
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.json(snap);
+  });
+
+  // Public: backtest one strategy (or all of them) on that history.
+  app.get('/v1/public/backtest', async (c) => {
+    const q = backtestQuerySchema.safeParse(c.req.query());
+    if (!q.success)
+      throw new HTTPException(400, { message: 'Bad query: symbol, strategy, feeBps' });
+    const snap = await series.get(q.data.symbol);
+    if (!snap) throw new HTTPException(404, { message: 'No history for this market right now' });
+    const pts = snap.points.map((x) => ({ t: x.t, p: Number(x.p) / 1e8 }));
+    const params: Record<string, number> = {};
+    for (const [k, v] of Object.entries(c.req.query())) {
+      if (/^p_[a-z]{1,20}$/.test(k) && /^d{1,4}$/.test(v)) params[k.slice(2)] = Number(v);
+    }
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.json({
+      symbol: snap.symbol,
+      refreshedAt: snap.refreshedAt,
+      results: q.data.strategy
+        ? [runBacktest(pts, q.data.strategy, params, q.data.feeBps)]
+        : compareStrategies(pts, q.data.feeBps),
+    });
   });
   app.get('/ready', async (c) => {
     await prisma.$queryRaw`SELECT 1`;
@@ -296,6 +348,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
         ...(body.all ? { all: true } : {}),
         ...(body.idempotencyKey ? { idempotencyKey: body.idempotencyKey } : {}),
         preview,
+        live,
       });
       return c.json(r);
     } catch (err) {
@@ -304,6 +357,54 @@ export function createApp(deps: AppDeps): Hono<Env> {
   };
   agent.post('/vaults/:id/orders/preview', (c) => order(c, true));
   agent.post('/vaults/:id/orders', (c) => order(c, false));
+
+  // LIVE: after signing and sending the swap, report its hash; the fill is read on chain.
+  agent.post('/vaults/:id/orders/:orderId/confirm', async (c) => {
+    const body = await parseBody(c, confirmSchema);
+    const { projectId, agentId } = c.var.auth;
+    try {
+      return c.json(
+        await confirmLiveOrder(prisma, prices, live, {
+          vaultId: c.req.param('id'),
+          orderId: c.req.param('orderId'),
+          projectId,
+          agentId: agentId as string,
+          txHash: body.txHash,
+        }),
+      );
+    } catch (err) {
+      return vaultError(err);
+    }
+  });
+
+  // LIVE: swaps waiting for this agent's signature (including ones its trading bot placed).
+  agent.get('/vaults/:id/orders/pending', async (c) => {
+    const { projectId, agentId } = c.var.auth;
+    const rows = await prisma.tradeOrder.findMany({
+      where: {
+        vaultId: c.req.param('id'),
+        result: 'PENDING',
+        expiresAt: { gt: new Date() },
+        vault: { projectId, agentId: agentId as string },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, side: true, symbol: true, live: true, expiresAt: true, createdAt: true },
+    });
+    return c.json({
+      orders: rows.map((o) => {
+        const plan = o.live as { transactions?: unknown; wallet?: string } | null;
+        return {
+          orderId: o.id,
+          side: o.side,
+          symbol: o.symbol,
+          wallet: plan?.wallet ?? null,
+          transactions: plan?.transactions ?? [],
+          expiresAt: o.expiresAt?.toISOString() ?? null,
+          confirmPath: `/v1/agent/vaults/${c.req.param('id')}/orders/${o.id}/confirm`,
+        };
+      }),
+    });
+  });
   app.route('/v1/agent', agent);
 
   // --- Seller middleware events ---------------------------------------------------------

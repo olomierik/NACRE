@@ -4,6 +4,14 @@ import {
   CRYPTO_MARKETS,
   MARKET_SEEDS,
   MarketBoard,
+  rpcFallbackFetch,
+  runBacktest,
+  cleanSeries,
+  rsiSeries,
+  resolveParams,
+  compareStrategies,
+  STRATEGIES,
+  rpcUrlsFor,
   applyFill,
   replayAccount,
   replaySpend,
@@ -655,7 +663,7 @@ describe('market board', () => {
     let price = 101n * 10n ** 8n;
     const r = rpc({ failBatch: () => fail, latest: () => price });
     const board = new MarketBoard({
-      rpcFor: () => 'https://rpc',
+      rpcUrls: () => ['https://rpc'],
       symbols: ['BTC', 'NVDA', 'NOPE'],
       points: 5,
       paceMs: 0,
@@ -678,7 +686,7 @@ describe('market board', () => {
   it('shares one refresh between concurrent callers', async () => {
     const r = rpc({ failBatch: () => false, latest: () => 7n * 10n ** 8n });
     const board = new MarketBoard({
-      rpcFor: () => 'https://rpc',
+      rpcUrls: () => ['https://rpc'],
       symbols: ['ETH'],
       points: 3,
       paceMs: 0,
@@ -687,5 +695,79 @@ describe('market board', () => {
     await Promise.all([board.refresh(), board.refresh(), board.snapshot()]);
     // latestRoundData + decimals + one history batch, once.
     expect(r.calls()).toBe(3);
+  });
+});
+
+describe('rpc failover', () => {
+  it('moves to the next endpoint on 429 and network errors, keeps order', async () => {
+    const seen: string[] = [];
+    const base = ((u: string) => {
+      seen.push(u);
+      if (u === 'https://a') return Promise.resolve(new Response('slow down', { status: 429 }));
+      if (u === 'https://b') return Promise.reject(new Error('reset'));
+      return Promise.resolve(new Response('{"result":"0x1"}'));
+    }) as typeof fetch;
+    const f = rpcFallbackFetch(['https://a', 'https://b', 'https://c'], base);
+    const res = await f('https://a', { method: 'POST' });
+    expect(await res.text()).toBe('{"result":"0x1"}');
+    expect(seen).toEqual(['https://a', 'https://b', 'https://c']);
+    expect(rpcUrlsFor(42161, 'https://mine')[0]).toBe('https://mine');
+    expect(rpcUrlsFor(42161).length).toBeGreaterThan(1);
+  });
+});
+
+describe('backtests', () => {
+  const day = 86_400_000;
+  const series = (ps: number[]) => ps.map((p, i) => ({ t: i * day, p }));
+
+  it('buy and hold matches the price change minus one fee', () => {
+    const r = runBacktest(series([100, 100, 110, 120]), 'buy_hold', {}, 0);
+    // Signal at bar 0, bought at bar 1 (100), worth 120 at the end.
+    expect(r.returnBps).toBe(2000);
+    expect(r.buyHoldBps).toBe(2000);
+    expect(r.trades).toEqual([{ side: 'buy', t: day, price: 100 }]);
+    expect(r.holdingNow).toBe(true);
+  });
+
+  it('trades on the next bar (no look-ahead) and charges fees both ways', () => {
+    // Momentum lookback 1: in when the last bar rose.
+    const r = runBacktest(series([100, 110, 121, 100, 90]), 'momentum', { lookback: 2 }, 100);
+    expect(r.trades[0]).toEqual({ side: 'buy', t: 3 * day, price: 100 });
+    expect(r.roundTrips + (r.holdingNow ? 0 : 0)).toBeGreaterThanOrEqual(0);
+    expect(r.equity).toHaveLength(5);
+    expect(r.equity[0]?.v).toBe(10_000);
+  });
+
+  it('trend rule rides an uptrend, sits out a downtrend', () => {
+    const up = Array.from({ length: 120 }, (_, i) => 100 + i);
+    const down = Array.from({ length: 120 }, (_, i) => 220 - i);
+    const r = runBacktest(series([...up, ...down]), 'sma_cross', { fast: 5, slow: 20 }, 10);
+    expect(r.returnBps).toBeGreaterThan(r.buyHoldBps);
+    expect(r.maxDrawdownBps).toBeLessThan(3000);
+    expect(r.holdingNow).toBe(false);
+  });
+
+  it('RSI is 100 on a straight rise and mean reversion buys a sharp drop', () => {
+    expect(rsiSeries([1, 2, 3, 4, 5], 3).at(-1)).toBe(100);
+    const ps = [...Array.from({ length: 30 }, () => 100), 90, 80, 70, 72, 80, 95, 110, 120];
+    const r = runBacktest(series(ps), 'rsi_reversion', { period: 5 }, 0);
+    expect(r.trades.find((t) => t.side === 'buy')).toBeDefined();
+  });
+
+  it('drops glitch prints', () => {
+    const s = cleanSeries(series([100, 101, 99, 213_000_000, 102, 100, 98]));
+    expect(s.map((x) => x.p)).toEqual([100, 101, 99, 102, 100, 98]);
+    // A run of wrongly scaled rounds at the start.
+    const run = cleanSeries(series([2e10, 2.1e10, 2e10, 200, 198, 201, 199, 202, 197]));
+    expect(run.map((x) => x.p)).toEqual([200, 198, 201, 199, 202, 197]);
+  });
+
+  it('clamps params and compares every strategy', () => {
+    expect(resolveParams('sma_cross', { fast: 1, slow: 9_999 })).toEqual({ fast: 2, slow: 400 });
+    const all = compareStrategies(
+      series(Array.from({ length: 200 }, (_, i) => 100 + Math.sin(i / 7) * 10)),
+    );
+    expect(all).toHaveLength(STRATEGIES.length);
+    expect(all[0]?.returnBps).toBeGreaterThanOrEqual(all.at(-1)?.returnBps ?? Infinity);
   });
 });

@@ -1,4 +1,7 @@
 import {
+  botConfigSchema,
+  runBacktest,
+  STRATEGIES,
   parseSpendVaultRules,
   parseTradeVaultRules,
   replaySpend,
@@ -6,12 +9,22 @@ import {
   type Check,
   marketLogo,
 } from '@aetherpay/core';
-import { getUsage, tradeVaultStatus } from '@aetherpay/db';
+import { getUsage, LIVE_SYMBOLS, tradeVaultStatus, type LiveSwapPlan } from '@aetherpay/db';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AssetIcon } from '@/components/asset-icon';
 import { notFound } from 'next/navigation';
-import { deleteDraftVault, ownerSell, sealVault, updateVaultRules } from '@/actions/vaults';
+import {
+  confirmOwnerSwap,
+  deleteDraftVault,
+  ownerSell,
+  saveBot,
+  sealVault,
+  setVaultMode,
+  updateVaultRules,
+} from '@/actions/vaults';
+import { BotForm, LiveSigner, ModeForm } from '@/components/live-trading';
+import { marketSeries, toPricePoints } from '@/lib/series';
 import {
   Badge,
   Button,
@@ -106,7 +119,7 @@ export default async function VaultPage({
     <div className="space-y-6">
       <PageHeader
         title={vault.name}
-        description={`${vault.kind === 'SPEND' ? 'Spending vault' : 'Trading vault (paper money, live Chainlink prices)'} for ${vault.agent.name}`}
+        description={`${vault.kind === 'SPEND' ? 'Spending vault' : vault.mode === 'LIVE' ? 'Trading vault · LIVE (real swaps on Arbitrum)' : 'Trading vault · PAPER (virtual balance, live Chainlink prices)'} for ${vault.agent.name}`}
         actions={
           <div className="flex items-center gap-2">
             <Badge tone={PHASE_TONE[phase]}>{phase}</Badge>
@@ -155,7 +168,12 @@ export default async function VaultPage({
       </div>
 
       {tradeRules ? (
-        <TradeSection projectId={projectId} vault={vault} editable={canEdit(role)} />
+        <TradeSection
+          projectId={projectId}
+          vault={vault}
+          editable={canEdit(role)}
+          markets={markets.map((m) => ({ symbol: m.symbol, name: m.name }))}
+        />
       ) : null}
       {spendRules ? (
         <SpendSection projectId={projectId} vault={vault} rules={spendRules} phase={phase} />
@@ -223,15 +241,49 @@ POST /v1/agent/vaults/${vaultId}/orders
   );
 }
 
+async function BotBacktest({ bot }: { bot: ReturnType<typeof botConfigSchema.parse> }) {
+  const series = await marketSeries(bot.symbol);
+  if (!series) return null;
+  const pts = toPricePoints(series);
+  if (pts.length < 10) return null;
+  const r = runBacktest(pts, bot.strategy, bot.params);
+  const hold = runBacktest(pts, 'buy_hold', {});
+  const pct = (b: number) => `${b >= 0 ? '+' : ''}${(b / 100).toFixed(1)}%`;
+  return (
+    <p className="mt-3 rounded-md border p-3 text-sm">
+      Backtest on {pts.length} real oracle rounds of {bot.symbol}: <b>{pct(r.returnBps)}</b> after
+      fees (buy and hold {pct(hold.returnBps)}), max drawdown -{(r.maxDrawdownBps / 100).toFixed(1)}
+      %, {r.roundTrips} round trips. Signal now:{' '}
+      <b>{r.holdingNow ? `hold ${bot.symbol}` : 'cash'}</b>.{' '}
+      <Link
+        className="text-primary hover:underline"
+        href={`/backtest?symbol=${bot.symbol}&strategy=${bot.strategy}${Object.entries(bot.params)
+          .map(([k, v]) => `&p_${k}=${String(v)}`)
+          .join('')}`}
+      >
+        Full backtest
+      </Link>
+    </p>
+  );
+}
+
 async function TradeSection({
   projectId,
   vault,
   editable,
+  markets,
 }: {
   projectId: string;
-  vault: Parameters<typeof tradeVaultStatus>[2] & { id: string };
+  vault: Parameters<typeof tradeVaultStatus>[2] & { id: string; bot: unknown };
   editable: boolean;
+  markets: { symbol: string; name: string }[];
 }) {
+  const bot = botConfigSchema.safeParse(vault.bot);
+  const pendingOrder = await prisma.tradeOrder.findFirst({
+    where: { vaultId: vault.id, result: 'PENDING', expiresAt: { gt: new Date() } },
+    orderBy: { createdAt: 'desc' },
+  });
+  const pendingPlan = pendingOrder?.live as unknown as LiveSwapPlan | null | undefined;
   let status: Awaited<ReturnType<typeof tradeVaultStatus>> | undefined;
   try {
     status = await tradeVaultStatus(prisma, prices(), vault);
@@ -278,6 +330,76 @@ async function TradeSection({
           <Stat label="Starting balance" value={money(status.startingCashUsd)} />
         </div>
       </Card>
+      {pendingOrder && pendingPlan ? (
+        <Card className="border-[#f87171]/50">
+          <CardTitle>LIVE swap waiting for a signature</CardTitle>
+          <CardDescription>
+            {pendingOrder.side} {pendingOrder.symbol}: the rules passed and the swap is built. The
+            vault wallet <span className="font-mono">{pendingPlan.wallet}</span> must sign it before{' '}
+            {pendingOrder.expiresAt?.toUTCString()}. The agent can fetch it from{' '}
+            <code>GET /v1/agent/vaults/{vault.id}/orders/pending</code>.
+          </CardDescription>
+          <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm">
+            {pendingPlan.transactions.map((t) => (
+              <li key={t.data.slice(0, 40)}>{t.description}</li>
+            ))}
+          </ol>
+          {editable ? (
+            <div className="mt-4">
+              <LiveSigner
+                wallet={pendingPlan.wallet}
+                transactions={pendingPlan.transactions}
+                confirm={confirmOwnerSwap.bind(null, projectId, vault.id, pendingOrder.id)}
+              />
+            </div>
+          ) : null}
+        </Card>
+      ) : null}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardTitle>Trading mode</CardTitle>
+          <CardDescription>
+            {status.mode === 'live'
+              ? 'LIVE: orders become real Uniswap swaps signed by the agent wallet.'
+              : 'PAPER: orders fill at the Chainlink price on a virtual balance.'}
+          </CardDescription>
+          <div className="mt-4">
+            {editable ? (
+              <ModeForm
+                action={setVaultMode.bind(null, projectId, vault.id)}
+                mode={status.mode}
+                wallet={status.liveWallet}
+                liveSymbols={LIVE_SYMBOLS}
+              />
+            ) : (
+              <Badge>{status.mode}</Badge>
+            )}
+          </div>
+        </Card>
+        <Card>
+          <CardTitle>Trading bot</CardTitle>
+          <CardDescription>
+            A proven strategy runs on the market&apos;s real oracle history and places the
+            agent&apos;s orders when its signal changes. Every bot order passes the same sealed
+            rules.
+          </CardDescription>
+          {bot.success ? <BotBacktest bot={bot.data} /> : null}
+          <div className="mt-4">
+            {editable ? (
+              <BotForm
+                action={saveBot.bind(null, projectId, vault.id)}
+                strategies={[...STRATEGIES]}
+                markets={markets}
+                current={bot.success ? bot.data : null}
+              />
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {bot.success ? `${bot.data.strategy} on ${bot.data.symbol}` : 'No bot'}
+              </p>
+            )}
+          </div>
+        </Card>
+      </div>
       <Card className="p-0">
         <div className="p-4 pb-0">
           <CardTitle>Positions</CardTitle>
@@ -368,11 +490,24 @@ async function TradeSection({
                           ? 'good'
                           : o.result === 'HALTED'
                             ? 'critical'
-                            : 'warning'
+                            : o.result === 'PENDING'
+                              ? 'info'
+                              : 'warning'
                       }
                     >
                       {o.result.toLowerCase()}
                     </Badge>
+                    {o.mode === 'LIVE' ? <Badge className="ml-1">live</Badge> : null}
+                    {o.txHash ? (
+                      <a
+                        href={`https://arbiscan.io/tx/${o.txHash}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="ml-1 text-xs text-primary hover:underline"
+                      >
+                        tx
+                      </a>
+                    ) : null}
                     {o.reason ? (
                       <p className="mt-1 text-xs text-muted-foreground">{o.reason}</p>
                     ) : null}

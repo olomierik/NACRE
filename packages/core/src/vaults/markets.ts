@@ -276,11 +276,55 @@ export const CRYPTO_MARKETS: readonly MarketSeed[] = [
 /** Every seeded market: stocks first, then coins. */
 export const MARKET_SEEDS: readonly MarketSeed[] = [...ROBINHOOD_STOCK_MARKETS, ...CRYPTO_MARKETS];
 
-/** Public RPC per price chain (override with env in production). */
-export const PUBLIC_RPC_BY_CHAIN: Readonly<Record<number, string>> = {
-  [ROBINHOOD_CHAIN_ID]: ROBINHOOD_PUBLIC_RPC,
-  [ARBITRUM_CHAIN_ID]: ARBITRUM_PUBLIC_RPC,
+/**
+ * Free, keyless RPC endpoints per price chain, fastest first. Picked by a benchmark on
+ * 2026-12-11 (median of 5 eth_blockNumber calls, plus a 30-call JSON-RPC batch, which the
+ * history reads need): Arbitrum publicnode 216 ms, official arb1 283 ms; Robinhood official
+ * 299 ms, publicnode 600 ms. dRPC's free tier rejects batches; Ankr now needs a key.
+ * See docs/DECISIONS.md. An env URL (ROBINHOOD_RPC_URL / ARBITRUM_RPC_URL) goes first.
+ */
+export const PUBLIC_RPCS_BY_CHAIN: Readonly<Record<number, readonly string[]>> = {
+  [ROBINHOOD_CHAIN_ID]: [ROBINHOOD_PUBLIC_RPC, 'https://robinhood-rpc.publicnode.com'],
+  [ARBITRUM_CHAIN_ID]: ['https://arbitrum-one-rpc.publicnode.com', ARBITRUM_PUBLIC_RPC],
 };
+
+/** The primary public RPC per price chain. */
+export const PUBLIC_RPC_BY_CHAIN: Readonly<Record<number, string>> = Object.fromEntries(
+  Object.entries(PUBLIC_RPCS_BY_CHAIN).flatMap(([id, urls]) => (urls[0] ? [[id, urls[0]]] : [])),
+);
+
+/** Endpoints to try for a chain: the configured one first, then the public ones. */
+export function rpcUrlsFor(chainId: number, configured?: string): string[] {
+  const list = [...(configured ? [configured] : []), ...(PUBLIC_RPCS_BY_CHAIN[chainId] ?? [])];
+  return [...new Set(list)];
+}
+
+/**
+ * A fetch for JSON-RPC that fails over: a request to one of `urls` that errors, times out
+ * or gets a 429/5xx is sent to the next one. Requests to other URLs pass through.
+ */
+export function rpcFallbackFetch(
+  urls: readonly string[],
+  base: typeof fetch = fetch,
+): typeof fetch {
+  return async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const start = urls.indexOf(url);
+    if (start < 0) return base(input, init);
+    let last: unknown;
+    for (let i = start; i < urls.length; i++) {
+      const target = urls[i] ?? url;
+      try {
+        const res = await base(target, init);
+        if (res.status !== 429 && res.status < 500) return res;
+        last = new Error(`RPC ${target} answered ${String(res.status)}`);
+      } catch (e) {
+        last = e;
+      }
+    }
+    throw last instanceof Error ? last : new Error('All RPC endpoints failed');
+  };
+}
 
 // AggregatorV3Interface selectors (keccak-256 of the signatures).
 const LATEST_ROUND_DATA = '0xfeaf968c'; // latestRoundData()
@@ -428,6 +472,75 @@ export async function readFeedHistory(
     if (past.length * 2 >= ids.length) break;
   }
   return [...past.sort((a, b) => (a.roundId < b.roundId ? -1 : 1)), latest];
+}
+
+/**
+ * A longer price series for backtests: `points` real oracle rounds spread evenly (by round
+ * number) over roughly the last `days` days of the current phase, oldest first. Each
+ * point is an actual round's answer and timestamp; nothing is interpolated. The round
+ * spacing comes from probing a round `PROBE` rounds back. History stops at the phase
+ * start (https://docs.chain.link/data-feeds/historical-data).
+ */
+export async function readFeedSeries(
+  feed: string,
+  opts: ReadFeedOptions & { days?: number; points?: number },
+): Promise<FeedPoint[]> {
+  const PROBE = 500n;
+  const [round, dec] = await Promise.all([
+    ethCall(opts, feed, LATEST_ROUND_DATA),
+    ethCall(opts, feed, DECIMALS),
+  ]);
+  const decimals = Number(word(dec, 0));
+  const latestId = word(round, 0);
+  const latest: FeedPoint = {
+    roundId: latestId,
+    priceE8: scaleTo8(signed(word(round, 1)), decimals),
+    updatedAt: new Date(Number(word(round, 3)) * 1000),
+  };
+  const phase = latestId >> 64n;
+  const agg = latestId & ((1n << 64n) - 1n);
+  if (agg <= 1n) return [latest];
+  const f = opts.fetchImpl ?? fetch;
+
+  // Seconds per round, measured.
+  const probeAgg = agg > PROBE ? agg - PROBE : 1n;
+  const [probe] = await readRounds(f, opts, feed, [(phase << 64n) | probeAgg], decimals);
+  const secs =
+    probe && agg > probeAgg
+      ? Math.max(
+          1,
+          (latest.updatedAt.getTime() - probe.updatedAt.getTime()) / 1000 / Number(agg - probeAgg),
+        )
+      : 3600;
+  const points = Math.max(10, Math.min(opts.points ?? 360, 1000));
+  // Never spread wider than the phase actually goes back.
+  const roundsWanted = Math.min(((opts.days ?? 180) * 86_400) / secs, Number(agg - 1n));
+  const stride = BigInt(Math.max(1, Math.round(roundsWanted / (points - 1))));
+  const ids: bigint[] = [];
+  for (let k = 1n; ids.length < points - 1; k++) {
+    const r = agg - k * stride;
+    if (r < 1n) break;
+    ids.push((phase << 64n) | r);
+  }
+
+  // Small paced batches; each retry asks again only for the rounds still missing.
+  const out: FeedPoint[] = [];
+  const attempts = (opts.retries ?? 2) + 2;
+  for (let i = 0; i < ids.length; i += 30) {
+    let missing = ids.slice(i, i + 30);
+    for (let attempt = 0; attempt < attempts && missing.length > 0; attempt++) {
+      await new Promise((r) => setTimeout(r, attempt === 0 ? 120 : 600 * 2 ** (attempt - 1)));
+      const got = await readRounds(f, opts, feed, missing, decimals);
+      out.push(...got);
+      const have = new Set(got.map((p) => p.roundId));
+      missing = missing.filter((id) => !have.has(id));
+    }
+  }
+  out.push(latest);
+  const seen = new Set<bigint>();
+  return out
+    .filter((p) => (seen.has(p.roundId) ? false : (seen.add(p.roundId), true)))
+    .sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime());
 }
 
 async function readRounds(

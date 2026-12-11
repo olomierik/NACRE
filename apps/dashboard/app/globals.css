@@ -4,45 +4,27 @@
 
 /* Design tokens (shadcn-style). Chart series colors come from the validated data-viz
    palette: slot 1 blue = money out (spent), slot 2 orange = money in (earned). */
+/* One dark theme for the whole app, matching the landing page. */
 :root {
-  --background: #ffffff;
-  --foreground: #191919;
-  --muted: #f5f5f4;
-  --muted-foreground: #666666;
-  --card: #ffffff;
-  --border: #e7e5e4;
-  --input: #d6d3d1;
-  --primary: #4338ca;
-  --primary-foreground: #ffffff;
-  --destructive: #dc3c3d;
-  --ring: #6366f1;
-  --chart-surface: #ffffff;
-  --chart-grid: #ececec;
-  --series-out: #257de0;
-  --series-in: #f47230;
-  --status-good: #0aac23;
-  --status-warning: #fbb315;
-  --status-critical: #dc3c3d;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #121212;
-    --foreground: #efefef;
-    --muted: #1f1f1f;
-    --muted-foreground: #9c9c9c;
-    --card: #191919;
-    --border: #2e2e2e;
-    --input: #3a3a3a;
-    --primary: #818cf8;
-    --primary-foreground: #0b0b14;
-    --destructive: #eb6263;
-    --ring: #818cf8;
-    --chart-surface: #191919;
-    --chart-grid: #2a2a2a;
-    --series-out: #338ced;
-    --series-in: #e76624;
-  }
+  color-scheme: dark;
+  --background: #070a14;
+  --foreground: #e6e9f5;
+  --muted: #10162a;
+  --muted-foreground: #8a93b2;
+  --card: #0b1020;
+  --border: #1c2540;
+  --input: #27314f;
+  --primary: #22d3ee;
+  --primary-foreground: #04060c;
+  --destructive: #f87171;
+  --ring: #22d3ee;
+  --chart-surface: #0b1020;
+  --chart-grid: #1a2238;
+  --series-out: #338ced;
+  --series-in: #e76624;
+  --status-good: #34d399;
+  --status-warning: #fbbf24;
+  --status-critical: #f87171;
 }
 
 @theme inline {
