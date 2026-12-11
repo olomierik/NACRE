@@ -6,6 +6,7 @@ import {
   MarketBoard,
   rpcFallbackFetch,
   runBacktest,
+  walkForward,
   cleanSeries,
   rsiSeries,
   resolveParams,
@@ -769,5 +770,25 @@ describe('backtests', () => {
     );
     expect(all).toHaveLength(STRATEGIES.length);
     expect(all[0]?.returnBps).toBeGreaterThanOrEqual(all.at(-1)?.returnBps ?? Infinity);
+  });
+
+  describe('walk-forward', () => {
+    it('picks on the first half and measures only the unseen half', () => {
+      // Up 100 six-hour bars, then down 100. The pick is an active strategy chosen on the
+      // climb; on the fall it must step aside, so it loses less than holding.
+      const pts = Array.from({ length: 200 }, (_, i) => ({
+        t: 1_700_000_000_000 + i * 21_600_000,
+        p: i < 100 ? 100 + i : 200 - (i - 100),
+      }));
+      const wf = walkForward(pts, 10);
+      expect(wf).not.toBeNull();
+      if (!wf) return;
+      expect(wf.splitAt).toBe(pts[100]?.t);
+      expect(wf.outBuyHoldBps).toBe(Math.round((101 / 200 - 1) * 10_000));
+      expect(wf.pick).not.toBe('buy_hold');
+      expect(wf.outSampleBps).toBeGreaterThan(wf.outBuyHoldBps);
+      expect(wf.outDays).toBe(25);
+      expect(walkForward(pts.slice(0, 50))).toBeNull();
+    });
   });
 });
