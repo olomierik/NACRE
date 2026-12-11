@@ -1,0 +1,26 @@
+{
+  "name": "@aetherpay/agent",
+  "version": "0.1.0",
+  "description": "Agent SDK for x402 payments: pay() handles 402 -> sign -> retry with local and server-side spending policies.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aetherpay/core": "workspace:*",
+    "@x402/core": "2.34.0",
+    "@x402/evm": "2.34.0"
+  },
+  "devDependencies": {
+    "viem": "2.58.12"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "name": "@aetherpay/server",
+  "version": "0.1.0",
+  "description": "Drop-in x402 payment middleware for Express, Hono and Fetch-API frameworks (Next.js, Bun, Deno), with smart facilitator routing and AetherPay analytics.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./express": { "types": "./dist/express.d.ts", "import": "./dist/express.js" },
+    "./hono": { "types": "./dist/hono.d.ts", "import": "./dist/hono.js" },
+    "./fetch": { "types": "./dist/fetch.d.ts", "import": "./dist/fetch.js" }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aetherpay/core": "workspace:*",
+    "@aetherpay/router": "workspace:*",
+    "@x402/core": "2.34.0",
+    "@x402/evm": "2.34.0",
+    "@x402/express": "2.34.0",
+    "@x402/hono": "2.34.0",
+    "@x402/svm": "2.34.0",
+    "@solana/kit": "8.6.0"
+  },
+  "peerDependencies": {
+    "express": "^4.22.3 || ^5.3.0",
+    "hono": ">=4.13.7 <5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "express": { "optional": true },
+    "hono": { "optional": true }
+  },
+  "devDependencies": {
+    "@aetherpay/agent": "workspace:*",
+    "@types/express": "5.0.6",
+    "express": "5.3.0",
+    "hono": "4.13.24",
+    "viem": "2.58.12"
+  }
+}
