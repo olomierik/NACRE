@@ -1,4 +1,4 @@
-// Shared flat ESLint config. apps/web extends this with Next.js rules.
+// Shared flat ESLint config. apps/dashboard extends this with Next.js rules.
 import js from '@eslint/js';
 import prettier from 'eslint-config-prettier';
 import globals from 'globals';
@@ -13,6 +13,7 @@ export const ignores = {
     '**/.turbo/**',
     '**/next-env.d.ts',
     '**/src/generated/**',
+    'python/**',
   ],
 };
 
@@ -23,12 +24,9 @@ export const base = [
   {
     languageOptions: {
       globals: { ...globals.node },
-      parserOptions: {
-        projectService: true,
-      },
+      parserOptions: { projectService: true },
     },
     rules: {
-      // `any` is only allowed with an inline disable + explanation (CLAUDE.md).
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/consistent-type-imports': 'error',
       '@typescript-eslint/no-unused-vars': [

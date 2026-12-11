@@ -2,13 +2,7 @@ pnpm-lock.yaml
 dist
 .next
 coverage
-.expo
-.expo-export
 .turbo
 next-env.d.ts
-
-# Hand-written docs: keep the authors' formatting
-CLAUDE.md
-README.md
-docs/
-apps/agent/.venv
+packages/db/src/generated
+python

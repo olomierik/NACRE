@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "aetherpay-fastapi"
+version = "0.1.0"
+description = "x402 payment middleware for FastAPI with AetherPay hosted facilitator routing, analytics and webhooks."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = ["x402[fastapi,evm]==2.31.0"]
+
+[project.optional-dependencies]
+svm = ["x402[svm]==2.31.0"]
+dev = ["pytest==8.4.2", "httpx==0.28.1", "ruff==0.14.3", "mypy==1.18.2"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aetherpay"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["S101"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+ignore_missing_imports = true

@@ -1,0 +1,38 @@
+{
+  "name": "@aetherpay/dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AetherPay hosted dashboard: projects, API keys, agents, spending policies, live payments, analytics, facilitators and webhooks.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@aetherpay/core": "workspace:*",
+    "@aetherpay/db": "workspace:*",
+    "@aetherpay/policy-compiler": "workspace:*",
+    "@auth/prisma-adapter": "2.11.3",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "lucide-react": "1.89.0",
+    "next": "15.5.29",
+    "next-auth": "5.0.0-beta.32",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "0.0.1",
+    "tailwind-merge": "3.7.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "tailwindcss": "4.3.5"
+  }
+}

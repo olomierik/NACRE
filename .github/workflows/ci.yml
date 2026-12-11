@@ -2,82 +2,76 @@ name: CI
 
 on:
   push:
-    branches: [main, phase-*]
+    branches: [main, new-project]
   pull_request:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  TURBO_TELEMETRY_DISABLED: '1'
-
 jobs:
-  check:
+  node:
+    name: TypeScript (build, typecheck, lint, test)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-
-    # Postgres + Redis for integration tests (used from M2 onward).
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16
         env:
-          POSTGRES_USER: nacre
-          POSTGRES_PASSWORD: nacre
-          POSTGRES_DB: nacre_test
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: aetherpay_test
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U nacre" --health-interval 5s --health-timeout 3s
-          --health-retries 10
-      redis:
-        image: redis:7-alpine
-        ports: ['6379:6379']
-        options: >-
-          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s
-          --health-retries 10
-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      DATABASE_URL: postgresql://nacre:nacre@localhost:5432/nacre_test
-      REDIS_URL: redis://localhost:6379
-      WEB_ORIGIN: http://localhost:3000
-      TEST_DATABASE_URL: postgresql://nacre:nacre@localhost:5432/nacre_test
-      SUPABASE_URL: https://ci.supabase.co
-      # Throwaway key for CI only (32 zero bytes); real keys come from a secrets manager.
-      NACRE_MASTER_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
-      NEXT_PUBLIC_API_URL: http://localhost:4000
-      NEXT_PUBLIC_SUPABASE_URL: https://ci.supabase.co
-      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci
-
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aetherpay_test
+      # Throwaway values so the dashboard build can load its config.
+      AETHERPAY_ENCRYPTION_KEY: '0000000000000000000000000000000000000000000000000000000000000000'
+      AUTH_SECRET: ci-only-not-a-secret
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version-file: .nvmrc
+          node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # apps/agent is Python; its pnpm scripts run through uv (versions pinned in uv.lock).
-      - uses: astral-sh/setup-uv@v7
-        with:
-          working-directory: apps/agent
-      - run: uv sync --frozen
-        working-directory: apps/agent
-      # apps/pool is Go; its pnpm scripts run the Go toolchain (pinned by go.mod / go.sum).
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: apps/pool/go.mod
-          cache-dependency-path: apps/pool/go.sum
-      - run: go mod tidy -diff
-        working-directory: apps/pool
-      # Wallet code moves money: no known-vulnerable production dependency (WALLET.md).
-      - run: pnpm audit --prod
       - run: pnpm format:check
+      - run: pnpm build
+      - name: Apply migrations to the test database
+        run: pnpm db:deploy
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
-      - run: pnpm build
-      # The Expo wallet has no device in CI: bundle it for both platforms to catch
-      # resolution and transform errors (Metro, Hermes bytecode).
-      - run: pnpm --filter @nacre/mobile bundle:check
-        env:
-          EXPO_PUBLIC_API_URL: http://localhost:4000
+
+  python:
+    name: Python (aetherpay-fastapi)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: python/aetherpay-fastapi
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -e ".[dev,svm]"
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy src
+      - run: pytest -q
+
+  docker:
+    name: API Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f apps/api/Dockerfile -t aetherpay-api .

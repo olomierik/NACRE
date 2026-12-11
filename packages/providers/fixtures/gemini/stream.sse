@@ -1,6 +1,0 @@
-data: {"candidates":[{"content":{"role":"model","parts":[{"text":"Thinking about it","thought":true}]},"index":0}],"usageMetadata":{"promptTokenCount":12},"modelVersion":"gemini-test-flash","responseId":"resp_stream_1"}
-
-data: {"candidates":[{"content":{"role":"model","parts":[{"text":"Hel"}]},"index":0}],"usageMetadata":{"promptTokenCount":12},"modelVersion":"gemini-test-flash","responseId":"resp_stream_1"}
-
-data: {"candidates":[{"content":{"role":"model","parts":[{"text":"lo!"}]},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":3,"thoughtsTokenCount":8,"totalTokenCount":23},"modelVersion":"gemini-test-flash","responseId":"resp_stream_1"}
-

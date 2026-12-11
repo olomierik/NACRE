@@ -1,12 +1,15 @@
-# Keep secrets and build output out of the Docker build context.
-.env
-.env.*
-!.env.example
-.git
 **/node_modules
 **/dist
 **/.next
 **/.turbo
 **/coverage
-apps/api/src/generated
-apps/mobile/.expo
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+!**/.env.example
+.git
+python
+examples
+docs
+**/.venv
+**/__pycache__

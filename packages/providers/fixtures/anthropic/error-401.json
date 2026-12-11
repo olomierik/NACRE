@@ -1,8 +1,0 @@
-{
-  "type": "error",
-  "error": {
-    "type": "authentication_error",
-    "message": "invalid x-api-key sk-ant-api03-ABCDEFGHIJKLMNOP"
-  },
-  "request_id": "req_01"
-}

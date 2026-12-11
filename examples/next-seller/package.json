@@ -1,0 +1,20 @@
+{
+  "name": "@aetherpay/example-next-seller",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Next.js route handler that charges per request with AetherPay.",
+  "scripts": {
+    "dev": "next dev --port 3003",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aetherpay/server": "workspace:*",
+    "next": "15.5.29",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3"
+  }
+}

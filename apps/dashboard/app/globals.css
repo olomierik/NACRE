@@ -1,0 +1,77 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Design tokens (shadcn-style). Chart series colors come from the validated data-viz
+   palette: slot 1 blue = money out (spent), slot 2 orange = money in (earned). */
+:root {
+  --background: #ffffff;
+  --foreground: #191919;
+  --muted: #f5f5f4;
+  --muted-foreground: #666666;
+  --card: #ffffff;
+  --border: #e7e5e4;
+  --input: #d6d3d1;
+  --primary: #4338ca;
+  --primary-foreground: #ffffff;
+  --destructive: #dc3c3d;
+  --ring: #6366f1;
+  --chart-surface: #ffffff;
+  --chart-grid: #ececec;
+  --series-out: #257de0;
+  --series-in: #f47230;
+  --status-good: #0aac23;
+  --status-warning: #fbb315;
+  --status-critical: #dc3c3d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #121212;
+    --foreground: #efefef;
+    --muted: #1f1f1f;
+    --muted-foreground: #9c9c9c;
+    --card: #191919;
+    --border: #2e2e2e;
+    --input: #3a3a3a;
+    --primary: #818cf8;
+    --primary-foreground: #0b0b14;
+    --destructive: #eb6263;
+    --ring: #818cf8;
+    --chart-surface: #191919;
+    --chart-grid: #2a2a2a;
+    --series-out: #338ced;
+    --series-in: #e76624;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-card: var(--card);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-destructive: var(--destructive);
+  --color-ring: var(--ring);
+  --color-series-out: var(--series-out);
+  --color-series-in: var(--series-in);
+  --color-good: var(--status-good);
+  --color-warning: var(--status-warning);
+  --color-critical: var(--status-critical);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, monospace;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-feature-settings: 'tnum' 1;
+}
+
+* {
+  border-color: var(--border);
+}

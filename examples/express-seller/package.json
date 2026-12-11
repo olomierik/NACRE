@@ -1,0 +1,19 @@
+{
+  "name": "@aetherpay/example-express-seller",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Express API that charges per call with AetherPay.",
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aetherpay/server": "workspace:*",
+    "express": "5.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "tsx": "4.23.15"
+  }
+}
