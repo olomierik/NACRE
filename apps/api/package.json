@@ -1,0 +1,35 @@
+{
+  "name": "@aetherpay/api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AetherPay API: agent authorization and budgets, seller event ingestion, hosted x402 facilitator, webhooks.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aetherpay/core": "workspace:*",
+    "@aetherpay/db": "workspace:*",
+    "@aetherpay/router": "workspace:*",
+    "@hono/node-server": "2.1.11",
+    "@x402/core": "2.34.0",
+    "hono": "4.13.24",
+    "pino": "10.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@aetherpay/agent": "workspace:*",
+    "@aetherpay/server": "workspace:*",
+    "@x402/evm": "2.34.0",
+    "express": "5.3.0",
+    "@types/express": "5.0.6",
+    "tsx": "4.23.15",
+    "viem": "2.58.12"
+  }
+}

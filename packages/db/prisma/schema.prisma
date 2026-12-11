@@ -1,0 +1,363 @@
+// AetherPay database schema.
+//
+// Money: USD values are stored as micro-USD (BigInt, 6 decimals). Token amounts are
+// stored as atomic integer strings exactly as they appear in x402 requirements.
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  moduleFormat           = "esm"
+  importFileExtension    = "js"
+  generatedFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Auth.js (NextAuth v5) models
+// ---------------------------------------------------------------------------
+
+model User {
+  id            String          @id @default(cuid())
+  name          String?
+  email         String?         @unique
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  accounts      Account[]
+  sessions      Session[]
+  memberships   ProjectMember[]
+}
+
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@id([identifier, token])
+}
+
+// ---------------------------------------------------------------------------
+// Projects, members and API keys
+// ---------------------------------------------------------------------------
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  VIEWER
+}
+
+model Project {
+  id               String            @id @default(cuid())
+  name             String
+  /// Default recipient addresses for the project's paid endpoints, keyed by namespace.
+  payToEvm         String?
+  payToSvm         String?
+  /// Facilitator routing strategy for hosted mode (balanced, cheapest, fastest, reliable, priority).
+  routingStrategy  String            @default("balanced")
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  members          ProjectMember[]
+  apiKeys          ApiKey[]
+  agents           Agent[]
+  policies         Policy[]
+  payments         Payment[]
+  webhookEndpoints WebhookEndpoint[]
+  facilitators     Facilitator[]
+  auditEvents      AuditEvent[]
+}
+
+model ProjectMember {
+  projectId String
+  userId    String
+  role      MemberRole @default(OWNER)
+  createdAt DateTime   @default(now())
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+  @@index([userId])
+}
+
+enum ApiKeyKind {
+  /// Seller middleware: event reporting and hosted facilitator.
+  SERVER
+  /// One agent: authorize / complete payments.
+  AGENT
+}
+
+model ApiKey {
+  id         String     @id @default(cuid())
+  projectId  String
+  agentId    String?
+  kind       ApiKeyKind
+  name       String
+  /// First characters of the key, shown in the dashboard ("ap_sk_AbC1…").
+  prefix     String
+  /// SHA-256 of the full key. The key itself is shown once and never stored.
+  hash       String     @unique
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime   @default(now())
+  project    Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agent      Agent?     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+// ---------------------------------------------------------------------------
+// Agents and policies
+// ---------------------------------------------------------------------------
+
+enum AgentStatus {
+  ACTIVE
+  PAUSED
+}
+
+model Agent {
+  id            String      @id @default(cuid())
+  projectId     String
+  name          String
+  description   String?
+  status        AgentStatus @default(ACTIVE)
+  /// Wallet the agent pays from (informational; keys never leave the agent).
+  walletAddress String?
+  pausedAt      DateTime?
+  pausedReason  String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  apiKeys       ApiKey[]
+  policies      Policy[]
+  payments      Payment[]
+
+  @@unique([projectId, name])
+  @@index([projectId])
+}
+
+model Policy {
+  id         String   @id @default(cuid())
+  projectId  String
+  /// null = applies to every agent in the project (and their combined spend).
+  agentId    String?
+  name       String
+  /// Validated PolicyRules JSON (see @aetherpay/core).
+  rules      Json
+  /// The English text the policy was compiled from, if any.
+  sourceText String?
+  /// "provider/model" that compiled it, or "manual".
+  compiledBy String?
+  enabled    Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agent      Agent?   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, agentId])
+}
+
+// ---------------------------------------------------------------------------
+// Payments
+// ---------------------------------------------------------------------------
+
+enum PaymentDirection {
+  /// An agent of this project paid someone.
+  OUTBOUND
+  /// Someone paid one of this project's endpoints.
+  INBOUND
+}
+
+enum PaymentStatus {
+  /// Outbound: budget reserved, agent may sign. Counts against limits.
+  AUTHORIZED
+  /// Outbound: refused by policy before signing.
+  DENIED
+  /// Inbound: facilitator verified the payment, not settled yet.
+  VERIFIED
+  SETTLED
+  FAILED
+  /// Outbound: authorized but not used (no signature sent). Releases the reservation.
+  CANCELED
+}
+
+model Payment {
+  id             String           @id @default(cuid())
+  projectId      String
+  agentId        String?
+  direction      PaymentDirection
+  status         PaymentStatus
+  url            String
+  host           String
+  method         String           @default("GET")
+  scheme         String
+  network        String
+  asset          String
+  payTo          String
+  payer          String?
+  /// Atomic token units (integer string).
+  amount         String
+  /// USD value in micro-USD when the asset is a known stablecoin.
+  amountMicros   BigInt?
+  description    String?
+  facilitatorId  String?
+  transaction    String?
+  denyCode       String?
+  errorReason    String?
+  httpStatus     Int?
+  latencyMs      Int?
+  /// Agent-supplied key so retried authorizations do not reserve twice.
+  idempotencyKey String?
+  /// Seller-side payment id (hash of the payment payload), for idempotent event ingestion.
+  externalId     String?
+  expiresAt      DateTime?
+  settledAt      DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  project        Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agent          Agent?           @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, idempotencyKey])
+  @@unique([projectId, externalId])
+  @@index([projectId, createdAt(sort: Desc)])
+  @@index([agentId, status, createdAt])
+  @@index([projectId, status, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Webhooks
+// ---------------------------------------------------------------------------
+
+model WebhookEndpoint {
+  id              String            @id @default(cuid())
+  projectId       String
+  url             String
+  description     String?
+  /// Signing secret, encrypted with AETHERPAY_ENCRYPTION_KEY (AES-256-GCM).
+  secretEncrypted String
+  /// Event types to send; empty = all.
+  events          String[]
+  enabled         Boolean           @default(true)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  project         Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deliveries      WebhookDelivery[]
+
+  @@index([projectId])
+}
+
+enum DeliveryStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+model WebhookDelivery {
+  id            String          @id @default(cuid())
+  endpointId    String
+  /// Stable event id, sent as payload.id so receivers can de-duplicate.
+  eventId       String
+  eventType     String
+  payload       Json
+  status        DeliveryStatus  @default(PENDING)
+  attempts      Int             @default(0)
+  nextAttemptAt DateTime        @default(now())
+  /// Set while a worker is sending, so two workers never send the same delivery.
+  lockedUntil   DateTime?
+  lastStatus    Int?
+  lastError     String?
+  deliveredAt   DateTime?
+  createdAt     DateTime        @default(now())
+  endpoint      WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  @@unique([endpointId, eventId])
+  @@index([status, nextAttemptAt])
+}
+
+// ---------------------------------------------------------------------------
+// Facilitators
+// ---------------------------------------------------------------------------
+
+/// A facilitator the project's hosted mode may route to.
+model Facilitator {
+  id            String   @id @default(cuid())
+  projectId     String
+  /// Short id used in routing stats, e.g. "x402-org".
+  slug          String
+  name          String
+  url           String
+  feeFlatUsd    String?
+  feeBps        Int?
+  priority      Int      @default(0)
+  /// Optional auth header value, encrypted (AES-256-GCM).
+  authEncrypted String?
+  enabled       Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, slug])
+}
+
+/// Outcome of one facilitator call, used for router stats and the dashboard.
+model FacilitatorObservation {
+  id            BigInt   @id @default(autoincrement())
+  projectId     String?
+  facilitatorId String
+  operation     String
+  network       String?
+  ok            Boolean
+  latencyMs     Int
+  occurredAt    DateTime @default(now())
+
+  @@index([facilitatorId, occurredAt])
+  @@index([occurredAt])
+}
+
+// ---------------------------------------------------------------------------
+// Audit
+// ---------------------------------------------------------------------------
+
+model AuditEvent {
+  id        String   @id @default(cuid())
+  projectId String
+  /// User id, "agent:<id>", "apikey:<id>" or "system".
+  actor     String
+  action    String
+  target    String?
+  data      Json?
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt(sort: Desc)])
+}

@@ -42,7 +42,9 @@ export type DenyCode =
   | 'OUTSIDE_SCHEDULE'
   | 'MAINNET_NOT_ALLOWED'
   | 'ASSET_NOT_VALUED'
-  | 'INVALID_URL';
+  | 'INVALID_URL'
+  /** Set by the AetherPay API, not by the engine. */
+  | 'AGENT_PAUSED';
 
 export type PolicyDecision =
   { allowed: true } | { allowed: false; code: DenyCode; reason: string; policy: string };
