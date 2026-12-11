@@ -1,0 +1,410 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyFill,
+  evaluateOrder,
+  haltAfter,
+  microsForQty,
+  needsApproval,
+  parseSpendVaultRules,
+  parseTradeVaultRules,
+  qtyForMicros,
+  readFeed,
+  spendLoosenings,
+  tradeLoosenings,
+  validateSealSeconds,
+  vaultPhase,
+  type OrderContext,
+  type Quote,
+  type TradeAccount,
+} from '../src/index.js';
+
+const USD = 1_000_000n;
+const now = new Date('2026-12-11T15:00:00Z');
+
+describe('seal', () => {
+  it('bounds the seal length', () => {
+    expect(validateSealSeconds(3_599)).toMatch(/at least/);
+    expect(validateSealSeconds(3_600)).toBeUndefined();
+    expect(validateSealSeconds(31 * 86_400)).toMatch(/at most/);
+  });
+
+  it('derives the phase', () => {
+    expect(vaultPhase({ sealedAt: null, sealedUntil: null }, now)).toBe('draft');
+    expect(vaultPhase({ sealedAt: now, sealedUntil: new Date(now.getTime() + 1) }, now)).toBe(
+      'sealed',
+    );
+    expect(vaultPhase({ sealedAt: now, sealedUntil: now }, now)).toBe('ended');
+  });
+});
+
+describe('spend vault loosening', () => {
+  const base = parseSpendVaultRules({
+    policy: {
+      limits: { daily: '20', perRequest: '0.05' },
+      allow: { domains: ['*.example.com', 'data.io'] },
+      deny: { payTo: ['0x000000000000000000000000000000000000dEaD'] },
+      schedule: { timezone: 'UTC', days: [1, 2, 3, 4, 5], hours: { start: 8, end: 18 } },
+    },
+    approvalAbove: '1',
+  });
+
+  it('accepts tightening', () => {
+    const tighter = parseSpendVaultRules({
+      policy: {
+        limits: { daily: '10', perRequest: '0.05', monthly: '100' },
+        allow: { domains: ['api.example.com'] },
+        deny: {
+          payTo: [
+            '0x000000000000000000000000000000000000dead',
+            '0x1111111111111111111111111111111111111111',
+          ],
+        },
+        schedule: { timezone: 'UTC', days: [1, 2], hours: { start: 9, end: 17 } },
+      },
+      approvalAbove: '0.5',
+    });
+    expect(spendLoosenings(base, tighter)).toEqual([]);
+  });
+
+  it('names every loosened rule', () => {
+    const looser = parseSpendVaultRules({
+      policy: {
+        limits: { perRequest: '0.10' },
+        allow: { domains: ['*.example.com', 'evil.com'] },
+        schedule: { timezone: 'UTC', days: [0, 1], hours: { start: 0, end: 24 } },
+      },
+    });
+    const fields = spendLoosenings(base, looser).map((l) => l.field);
+    expect(fields).toEqual(
+      expect.arrayContaining([
+        'limits.perRequest',
+        'limits.daily',
+        'allow.domains',
+        'deny.payTo',
+        'schedule.days',
+        'schedule.hours',
+        'approvalAbove',
+      ]),
+    );
+  });
+
+  it('asks for approval above the threshold or when the price is unknown', () => {
+    expect(needsApproval(base, 1n * USD)).toBe(false);
+    expect(needsApproval(base, 1n * USD + 1n)).toBe(true);
+    expect(needsApproval(base, undefined)).toBe(true);
+    expect(needsApproval(parseSpendVaultRules({}), 10n ** 12n)).toBe(false);
+  });
+});
+
+const rules = parseTradeVaultRules({
+  maxSessionLoss: '10',
+  maxOrder: '50',
+  maxExposure: '135',
+  maxLosingStreak: 3,
+  maxOrders: 8,
+  cooldownAfterLossSec: 900,
+  maxPriceAgeSec: 3_600,
+});
+
+describe('trade vault loosening', () => {
+  it('only lets limits tighten', () => {
+    expect(
+      tradeLoosenings(rules, { ...rules, maxOrder: '25', cooldownAfterLossSec: 1_800 }),
+    ).toEqual([]);
+    const fields = tradeLoosenings(rules, {
+      ...rules,
+      maxSessionLoss: '20',
+      maxOrders: 0,
+      cooldownAfterLossSec: 0,
+      symbols: undefined,
+    }).map((l) => l.field);
+    expect(fields).toEqual(['maxSessionLoss', 'maxOrders', 'cooldownAfterLossSec']);
+    expect(
+      tradeLoosenings({ ...rules, symbols: ['NVDA'] }, { ...rules, symbols: ['NVDA', 'TSLA'] }),
+    ).toHaveLength(1);
+    expect(tradeLoosenings({ ...rules, agentMaySell: false }, rules)).toHaveLength(1);
+  });
+});
+
+describe('quantities', () => {
+  it('converts USD and shares with 18-decimal tokens and 8-decimal prices', () => {
+    const price = 12_702_000_000n; // $127.02
+    const qty = qtyForMicros(50n * USD, price);
+    expect(qty).toBe(393_638_797_039_836_246n); // 0.3936… shares
+    expect(microsForQty(qty, price)).toBe(49_999_999n); // rounds down
+  });
+});
+
+function account(over: Partial<TradeAccount> = {}): TradeAccount {
+  return {
+    cashMicros: 1_000n * USD,
+    positions: [],
+    realizedMicros: 0n,
+    ordersThisSession: 0,
+    losingStreak: 0,
+    lastLossAt: null,
+    halted: false,
+    haltReason: null,
+    ...over,
+  };
+}
+
+const nvda: Quote = {
+  symbol: 'NVDA',
+  priceE8: 12_702_000_000n,
+  updatedAt: new Date(now.getTime() - 60_000),
+};
+
+function ctx(over: Partial<OrderContext> = {}): OrderContext {
+  return {
+    rules,
+    account: account(),
+    phase: 'sealed',
+    now,
+    quote: nvda,
+    marketEnabled: true,
+    quotes: new Map([['NVDA', nvda]]),
+    ...over,
+  };
+}
+
+describe('order checks', () => {
+  it('fills a buy within every rule and records the trace', () => {
+    const r = evaluateOrder(ctx(), {
+      actor: 'agent',
+      side: 'buy',
+      symbol: 'NVDA',
+      micros: 25n * USD,
+    });
+    expect(r.result).toBe('fill');
+    expect(r.checks.every((c) => c.pass)).toBe(true);
+    expect(r.checks.map((c) => c.code)).toContain('EXPOSURE');
+  });
+
+  it('refuses the agent before the seal and after the session', () => {
+    const order = { actor: 'agent', side: 'buy', symbol: 'NVDA', micros: USD } as const;
+    expect(evaluateOrder(ctx({ phase: 'draft' }), order)).toMatchObject({
+      result: 'refuse',
+      code: 'VAULT_NOT_SEALED',
+    });
+    expect(evaluateOrder(ctx({ phase: 'ended' }), order)).toMatchObject({
+      result: 'refuse',
+      code: 'SESSION_ENDED',
+    });
+  });
+
+  it('applies the rules to the owner too once sealed', () => {
+    const r = evaluateOrder(ctx(), {
+      actor: 'owner',
+      side: 'buy',
+      symbol: 'NVDA',
+      micros: 60n * USD,
+    });
+    expect(r).toMatchObject({ result: 'refuse', code: 'ORDER_SIZE' });
+  });
+
+  it('stops at the first failing rule', () => {
+    expect(
+      evaluateOrder(ctx({ account: account({ ordersThisSession: 8 }) }), {
+        actor: 'agent',
+        side: 'buy',
+        symbol: 'NVDA',
+        micros: USD,
+      }),
+    ).toMatchObject({ code: 'ORDER_COUNT' });
+    expect(
+      evaluateOrder(ctx({ account: account({ losingStreak: 3 }) }), {
+        actor: 'agent',
+        side: 'buy',
+        symbol: 'NVDA',
+        micros: USD,
+      }),
+    ).toMatchObject({ code: 'LOSING_STREAK' });
+    expect(
+      evaluateOrder(ctx({ account: account({ lastLossAt: new Date(now.getTime() - 60_000) }) }), {
+        actor: 'agent',
+        side: 'buy',
+        symbol: 'NVDA',
+        micros: USD,
+      }),
+    ).toMatchObject({ code: 'COOLDOWN' });
+    expect(
+      evaluateOrder(ctx({ rules: { ...rules, symbols: ['TSLA'] } }), {
+        actor: 'agent',
+        side: 'buy',
+        symbol: 'NVDA',
+        micros: USD,
+      }),
+    ).toMatchObject({ code: 'SYMBOL_NOT_ALLOWED' });
+    expect(
+      evaluateOrder(ctx({ quote: null }), {
+        actor: 'agent',
+        side: 'buy',
+        symbol: 'NVDA',
+        micros: USD,
+      }),
+    ).toMatchObject({ code: 'NO_MARKET' });
+    const stale = { ...nvda, updatedAt: new Date(now.getTime() - 3_601_000) };
+    expect(
+      evaluateOrder(ctx({ quote: stale }), {
+        actor: 'agent',
+        side: 'buy',
+        symbol: 'NVDA',
+        micros: USD,
+      }),
+    ).toMatchObject({ code: 'STALE_PRICE' });
+    const held = account({
+      positions: [
+        { symbol: 'NVDA', qty: qtyForMicros(120n * USD, nvda.priceE8), costMicros: 120n * USD },
+      ],
+    });
+    expect(
+      evaluateOrder(ctx({ account: held }), {
+        actor: 'agent',
+        side: 'buy',
+        symbol: 'NVDA',
+        micros: 20n * USD,
+      }),
+    ).toMatchObject({ code: 'EXPOSURE' });
+    expect(
+      evaluateOrder(ctx({ account: account({ cashMicros: USD }) }), {
+        actor: 'agent',
+        side: 'buy',
+        symbol: 'NVDA',
+        micros: 2n * USD,
+      }),
+    ).toMatchObject({ code: 'CASH' });
+  });
+
+  it('halts instead of buying once the session loss reaches the limit', () => {
+    // Bought $50 of NVDA; the price fell 25%: an open loss of $12.50.
+    const qty = qtyForMicros(50n * USD, nvda.priceE8);
+    const fell: Quote = { ...nvda, priceE8: (nvda.priceE8 * 3n) / 4n };
+    const acc = account({ positions: [{ symbol: 'NVDA', qty, costMicros: 50n * USD }] });
+    const r = evaluateOrder(ctx({ account: acc, quote: fell, quotes: new Map([['NVDA', fell]]) }), {
+      actor: 'agent',
+      side: 'buy',
+      symbol: 'NVDA',
+      micros: USD,
+    });
+    expect(r).toMatchObject({ result: 'halt', code: 'SESSION_LOSS' });
+    expect(haltAfter(rules, acc, new Map([['NVDA', fell]]))).toMatch(/reached/);
+    // Once halted, every buy is refused until the session ends.
+    const halted = account({ ...acc, halted: true, haltReason: 'loss' });
+    expect(
+      evaluateOrder(ctx({ account: halted }), {
+        actor: 'agent',
+        side: 'buy',
+        symbol: 'NVDA',
+        micros: USD,
+      }),
+    ).toMatchObject({ code: 'HALTED' });
+  });
+
+  it('keeps the owner exit open while halted and with a stale price', () => {
+    const qty = qtyForMicros(50n * USD, nvda.priceE8);
+    const acc = account({
+      halted: true,
+      positions: [{ symbol: 'NVDA', qty, costMicros: 50n * USD }],
+    });
+    const stale = { ...nvda, updatedAt: new Date(now.getTime() - 86_400_000) };
+    const r = evaluateOrder(ctx({ account: acc, quote: stale, phase: 'sealed' }), {
+      actor: 'owner',
+      side: 'sell',
+      symbol: 'NVDA',
+      all: true,
+    });
+    expect(r).toMatchObject({ result: 'fill', qty });
+    // The agent's sell needs a fresh price.
+    expect(
+      evaluateOrder(ctx({ account: acc, quote: stale }), {
+        actor: 'agent',
+        side: 'sell',
+        symbol: 'NVDA',
+        all: true,
+      }),
+    ).toMatchObject({ code: 'STALE_PRICE' });
+    expect(
+      evaluateOrder(ctx({ account: acc, rules: { ...rules, agentMaySell: false } }), {
+        actor: 'agent',
+        side: 'sell',
+        symbol: 'NVDA',
+        all: true,
+      }),
+    ).toMatchObject({ code: 'AGENT_CANNOT_SELL' });
+  });
+});
+
+describe('fills', () => {
+  it('tracks cash, cost basis, realized P&L and the losing streak', () => {
+    const buy = applyFill(
+      account(),
+      { side: 'buy', symbol: 'NVDA' },
+      { micros: 50n * USD, qty: 4n * 10n ** 17n },
+      now,
+      true,
+    );
+    expect(buy.account.cashMicros).toBe(950n * USD);
+    expect(buy.account.ordersThisSession).toBe(1);
+    // Sell half for $20: cost of half is $25, so −$5.
+    const sell = applyFill(
+      buy.account,
+      { side: 'sell', symbol: 'NVDA' },
+      { micros: 20n * USD, qty: 2n * 10n ** 17n },
+      now,
+      true,
+    );
+    expect(sell.realizedMicros).toBe(-5n * USD);
+    expect(sell.account.losingStreak).toBe(1);
+    expect(sell.account.lastLossAt).toEqual(now);
+    expect(sell.account.positions[0]).toMatchObject({
+      qty: 2n * 10n ** 17n,
+      costMicros: 25n * USD,
+    });
+    // A winning sell resets the streak and closes the position.
+    const win = applyFill(
+      sell.account,
+      { side: 'sell', symbol: 'NVDA' },
+      { micros: 30n * USD, qty: 2n * 10n ** 17n },
+      now,
+      true,
+    );
+    expect(win.account.losingStreak).toBe(0);
+    expect(win.account.positions).toEqual([]);
+    expect(win.account.realizedMicros).toBe(0n);
+  });
+});
+
+describe('readFeed', () => {
+  const pad = (n: bigint) => n.toString(16).padStart(64, '0');
+  it('decodes latestRoundData and scales to 8 decimals', async () => {
+    const updated = BigInt(Math.floor(now.getTime() / 1000));
+    const fetchImpl = ((_url: string, init?: RequestInit) => {
+      const data = (JSON.parse(init?.body as string) as { params: [{ data: string }] }).params[0]
+        .data;
+      const result =
+        data === '0x313ce567'
+          ? `0x${pad(18n)}`
+          : `0x${pad(1n)}${pad(127_020_000_000_000_000_000n)}${pad(updated)}${pad(updated)}${pad(1n)}`;
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result })));
+    }) as typeof fetch;
+    const r = await readFeed('0xfeed', { rpcUrl: 'http://rpc', fetchImpl });
+    expect(r.priceE8).toBe(12_702_000_000n);
+    expect(r.updatedAt).toEqual(new Date(Number(updated) * 1000));
+  });
+
+  it('retries and then fails on RPC errors', async () => {
+    let calls = 0;
+    const fetchImpl = (() => {
+      calls++;
+      return Promise.resolve(
+        new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { message: 'boom' } })),
+      );
+    }) as typeof fetch;
+    await expect(
+      readFeed('0xfeed', { rpcUrl: 'http://rpc', fetchImpl, retries: 1 }),
+    ).rejects.toThrow(/boom/);
+    // The two reads run in parallel; at least one was retried before giving up.
+    expect(calls).toBeGreaterThanOrEqual(3);
+  });
+});

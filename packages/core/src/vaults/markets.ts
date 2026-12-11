@@ -1,0 +1,299 @@
+/**
+ * Robinhood Chain stock-token markets and the Chainlink price reader.
+ *
+ * Sources (checked 2026-12-11):
+ * - Token addresses: https://docs.robinhood.com/chain/contracts ("Stock Tokens & Tokenized
+ *   ETFs", generated from the on-chain asset registry). A token with the same ticker at a
+ *   different address is not a Robinhood Stock Token.
+ * - Feed proxies: https://docs.chain.link/data-feeds/price-feeds/addresses?network=robinhood
+ *   (Robinhood Chain Mainnet, "Standard Proxy"). The Robinhood docs name Chainlink's page as
+ *   the source of truth (https://docs.robinhood.com/chain/oracles-and-price-feeds); feeds
+ *   implement AggregatorV3Interface and update 24/5 in market hours. The feed price is the
+ *   share price times the token's multiplier.
+ * - Each pair was read on chain (chain id 4663) before it was added: token `symbol()` equals
+ *   the ticker with 18 decimals, and the feed's `description()` names the same stock
+ *   ("Robinhood NVDA / USD" or "RHNVDA / USD") with 8 decimals.
+ *
+ * This list only seeds the `Market` table; admins enable, disable or add markets there.
+ */
+
+export const ROBINHOOD_CHAIN_ID = 4663;
+/** Rate-limited public endpoint (docs: not for production); set ROBINHOOD_RPC_URL instead. */
+export const ROBINHOOD_PUBLIC_RPC = 'https://rpc.mainnet.chain.robinhood.com';
+
+export interface MarketSeed {
+  symbol: string;
+  name: string;
+  token: string;
+  feed: string;
+}
+
+export const ROBINHOOD_MARKETS: readonly MarketSeed[] = [
+  {
+    symbol: 'AAPL',
+    name: 'Apple',
+    token: '0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9',
+    feed: '0x6B22A786bAa607d76728168703a39Ea9C99f2cD0',
+  },
+  {
+    symbol: 'AMD',
+    name: 'AMD',
+    token: '0x86923f96303D656E4aa86D9d42D1e57ad2023fdC',
+    feed: '0x943A29E7ae51A4798823ca9eEd2ed533B2A22C72',
+  },
+  {
+    symbol: 'AMZN',
+    name: 'Amazon',
+    token: '0x12f190a9F9d7D37a250758b26824B97CE941bF54',
+    feed: '0xD5a1508ceD74c084eBf3cBe853e2C968fB2a651C',
+  },
+  {
+    symbol: 'ANT',
+    name: 'Anthropic, PBC Class A',
+    token: '0xbbB6c29bCc3a1028A2B54310DF73F4F7A3bcB373',
+    feed: '0x2CE18e8D24018b6d25FD8d920FB4A9915f3a233f',
+  },
+  {
+    symbol: 'ASML',
+    name: 'ASML Holding',
+    token: '0x47F93d52cBeC7C6D2CfC080e154002370a60dAEA',
+    feed: '0xB4106147E8cce40b7d46124090d373A71b70f87D',
+  },
+  {
+    symbol: 'BABA',
+    name: 'Alibaba',
+    token: '0xad25Ac6C84D497db898fa1E8387bf6Af3532a1c4',
+    feed: '0x62Cc8F9b5f56a33c9C8A60c8B92779f523c4E984',
+  },
+  {
+    symbol: 'CLSK',
+    name: 'CleanSpark',
+    token: '0xcBB95BBF36099d34dA091dc6Fa6F49EfA257Cee3',
+    feed: '0x810c12D3a554Bc47fd39597Fe3b3AAC4941F50eF',
+  },
+  {
+    symbol: 'COIN',
+    name: 'Coinbase',
+    token: '0x6330D8C3178a418788dF01a47479c0ce7CCF450b',
+    feed: '0xA3a468A452940B7D6b69991207B508c609a98Ef2',
+  },
+  {
+    symbol: 'CRCL',
+    name: 'Circle Internet Group',
+    token: '0xdF0992E440dD0be65BD8439b609d6D4366bf1CB5',
+    feed: '0x6652eDf64bA3731C4F2D3ce821A0Fb1f1f6b482a',
+  },
+  {
+    symbol: 'CRWV',
+    name: 'CoreWeave',
+    token: '0x5f10A1C971B69e47e059e1dC91901B59b3fB49C3',
+    feed: '0xe1b3aABCAFAd1c94708dc1367dcfF8Aa4407487C',
+  },
+  {
+    symbol: 'EWY',
+    name: 'iShares MSCI South Korea',
+    token: '0x7f0aBeF0C07280F82c6a08ead09dEd6BAE2C13Fc',
+    feed: '0xEFdf54610B62A7753Ec30bDc380847c12D32e1D1',
+  },
+  {
+    symbol: 'GME',
+    name: 'GameStop',
+    token: '0x1b0E319c6A659F002271B69dB8A7df2F911c153E',
+    feed: '0x27C71df6A64fB476468EdF256CF72c038baB5B67',
+  },
+  {
+    symbol: 'GOOGL',
+    name: 'Alphabet Class A',
+    token: '0x2e0847E8910a9732eB3fb1bb4b70a580ADAD4FE3',
+    feed: '0xF6f373a037c30F0e5010d854385cA89185AE638b',
+  },
+  {
+    symbol: 'INTC',
+    name: 'Intel',
+    token: '0xc72b96e0E48ecd4DC75E1e45396e26300BC39681',
+    feed: '0x3f390C5C24628Ac7C489515402235FeAD71D1913',
+  },
+  {
+    symbol: 'IONQ',
+    name: 'IonQ',
+    token: '0x558378E000D634A36593E338eBacdd6207640EfE',
+    feed: '0x22EfeC4919baf55F360E0EDee4AbEB26DE4971eb',
+  },
+  {
+    symbol: 'META',
+    name: 'Meta Platforms',
+    token: '0xc0D6457C16Cc70d6790Dd43521C899C87ce02f35',
+    feed: '0x7C38C00C30BEe9378381E7B6135d7283356D71b1',
+  },
+  {
+    symbol: 'MSFT',
+    name: 'Microsoft',
+    token: '0xe93237C50D904957Cf27E7B1133b510C669c2e74',
+    feed: '0x45C3C877C15E6BA2EBB19eA114Ea508d14C1Af2E',
+  },
+  {
+    symbol: 'MSTR',
+    name: 'Strategy',
+    token: '0xec262a75e413fAfD0dF80480274532C79D42da09',
+    feed: '0x396118bdFB181e6240E74D243F266B061c0edc3D',
+  },
+  {
+    symbol: 'MU',
+    name: 'Micron Technology',
+    token: '0xfF080c8ce2E5feadaCa0Da81314Ae59D232d4afD',
+    feed: '0x425EEFdCf05ed6526C3cE61Af99429A228a6d596',
+  },
+  {
+    symbol: 'NBIS',
+    name: 'Nebius Group',
+    token: '0x9D9c6684F596F66a64C030B93A886D51Fd4D7931',
+    feed: '0xE1D87B116Ba0fe898998f1D140339D1fA1E09705',
+  },
+  {
+    symbol: 'NVDA',
+    name: 'NVIDIA',
+    token: '0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC',
+    feed: '0x379EC4f7C378F34a1B47E4F3cbeBCbAC3E8E9F15',
+  },
+  {
+    symbol: 'ORCL',
+    name: 'Oracle',
+    token: '0xb0992820E760d836549ba69BC7598b4af75dEE03',
+    feed: '0x0e6a64a2B58A6693a531E6c555f3A5d042eEA844',
+  },
+  {
+    symbol: 'PLTR',
+    name: 'Palantir Technologies',
+    token: '0x894E1EC2D74FFE5AEF8Dc8A9e84686acCB964F2A',
+    feed: '0x820ABedFF239034956B7A9d2F0a331f9F075eB4c',
+  },
+  {
+    symbol: 'QQQ',
+    name: 'Invesco QQQ',
+    token: '0xD5f3879160bc7c32ebb4dC785F8a4F505888de68',
+    feed: '0x80901d846d5D7B030F26B480776EE3b29374C2ae',
+  },
+  {
+    symbol: 'RGTI',
+    name: 'Rigetti Computing',
+    token: '0x284358abc07F9359f19f4b5b4aC91901Be2597Ba',
+    feed: '0x2A045cF1C49c61c166C036d2f06FA2D2d984f765',
+  },
+  {
+    symbol: 'RKLB',
+    name: 'Rocket Lab',
+    token: '0x3b14C39E89D60D627b42a1A4CA45b5bb45Fc12e2',
+    feed: '0x045477BF65Aef6f4F2386ad0164579e48381CC74',
+  },
+  {
+    symbol: 'SLV',
+    name: 'iShares Silver Trust',
+    token: '0x411eFb0E7f985935DAec3D4C3ebaEa0d0AD7D89f',
+    feed: '0x209b73908e92Ae021826eD79609845451Ecba2ce',
+  },
+  {
+    symbol: 'SNDK',
+    name: 'Sandisk',
+    token: '0xB90A19fF0Af67f7779afF50A882A9CfF42446400',
+    feed: '0xfb133Fa4B7b385802B693a293606682Df47109A3',
+  },
+  {
+    symbol: 'SPCX',
+    name: 'Space Exploration Technologies Class A',
+    token: '0x4a0E65A3EcceC6dBe60AE065F2e7bb85Fae35eEa',
+    feed: '0xB265810950ba6c5C0Ff821c9963014a56fD8Bffb',
+  },
+  {
+    symbol: 'TSLA',
+    name: 'Tesla',
+    token: '0x322F0929c4625eD5bAd873c95208D54E1c003b2d',
+    feed: '0x4A1166a659A55625345e9515b32adECea5547C38',
+  },
+];
+
+// AggregatorV3Interface selectors (keccak-256 of the signatures).
+const LATEST_ROUND_DATA = '0xfeaf968c'; // latestRoundData()
+const DECIMALS = '0x313ce567'; // decimals()
+
+export class PriceFeedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PriceFeedError';
+  }
+}
+
+export interface FeedReading {
+  /** Answer scaled to 8 decimals. */
+  priceE8: bigint;
+  updatedAt: Date;
+}
+
+export interface ReadFeedOptions {
+  rpcUrl: string;
+  timeoutMs?: number;
+  retries?: number;
+  fetchImpl?: typeof fetch;
+}
+
+async function ethCall(opts: ReadFeedOptions, to: string, data: string): Promise<string> {
+  const f = opts.fetchImpl ?? fetch;
+  const attempts = (opts.retries ?? 2) + 1;
+  let last: unknown;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const res = await f(opts.rpcUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'eth_call',
+          params: [{ to, data }, 'latest'],
+        }),
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 5_000),
+      });
+      if (!res.ok) throw new PriceFeedError(`RPC answered HTTP ${res.status}`);
+      const body = (await res.json()) as { result?: string; error?: { message?: string } };
+      if (body.error) throw new PriceFeedError(`RPC error: ${body.error.message ?? 'unknown'}`);
+      if (typeof body.result !== 'string' || !/^0x[0-9a-fA-F]*$/.test(body.result)) {
+        throw new PriceFeedError('RPC returned no result');
+      }
+      return body.result;
+    } catch (err) {
+      last = err;
+      // Back off 200 ms, 400 ms… (reads are safe to retry).
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 200 * 2 ** i));
+    }
+  }
+  throw last instanceof Error ? last : new PriceFeedError('RPC call failed');
+}
+
+function word(hex: string, i: number): bigint {
+  const w = hex.slice(2 + i * 64, 2 + (i + 1) * 64);
+  if (w.length !== 64) throw new PriceFeedError('Short RPC result');
+  return BigInt(`0x${w}`);
+}
+
+function signed(v: bigint): bigint {
+  return v >= 1n << 255n ? v - (1n << 256n) : v;
+}
+
+/** Reads a Chainlink feed's latest answer, scaled to 8 decimals. */
+export async function readFeed(feed: string, opts: ReadFeedOptions): Promise<FeedReading> {
+  const [round, dec] = await Promise.all([
+    ethCall(opts, feed, LATEST_ROUND_DATA),
+    ethCall(opts, feed, DECIMALS),
+  ]);
+  const decimals = Number(word(dec, 0));
+  const answer = signed(word(round, 1));
+  const updatedAt = Number(word(round, 3));
+  if (answer <= 0n) throw new PriceFeedError('Feed answer is not positive');
+  if (updatedAt === 0) throw new PriceFeedError('Feed round is incomplete');
+  const priceE8 =
+    decimals === 8
+      ? answer
+      : decimals > 8
+        ? answer / 10n ** BigInt(decimals - 8)
+        : answer * 10n ** BigInt(8 - decimals);
+  return { priceE8, updatedAt: new Date(updatedAt * 1000) };
+}
