@@ -121,7 +121,8 @@ Markets with under two weeks of unseen data are left out.
 
 `packages/mcp` (`aetherpay-mcp`) exposes the same calls as MCP tools for Claude Code,
 Cursor and Codex: `budget`, `vaults_list`, `vault_status`, `markets_list`, `market_quote`,
-`order_preview`, `order_place`, and for LIVE vaults `order_confirm` and `orders_pending`.
+`order_preview`, `order_place`, for LIVE vaults `order_confirm` and `orders_pending`, and
+`pay` (x402, checked by the API before the local wallet signs) when `AETHERPAY_WALLET_KEY` is set.
 
 ```
 claude mcp add aetherpay --env AETHERPAY_AGENT_KEY=ap_ak_… -- npx aetherpay-mcp
@@ -164,4 +165,3 @@ vars and is tried first.
 - An audited on-chain vault contract that enforces the rules for every transaction from
   the LIVE wallet (today they bind orders placed through AetherPay).
 - LIVE stock tokens: no verified on-chain venue yet, so stocks stay PAPER.
-- Paying from the MCP server (x402 `pay`) — use the agent SDK for that today.

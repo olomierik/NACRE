@@ -8,13 +8,16 @@ Every rule is enforced by the AetherPay API, so the model cannot get around a se
 claude mcp add aetherpay --env AETHERPAY_AGENT_KEY=ap_ak_… -- npx aetherpay-mcp
 ```
 
-| Variable              |                                                               |
-| --------------------- | ------------------------------------------------------------- |
-| `AETHERPAY_AGENT_KEY` | Agent API key from the dashboard (required, never printed)    |
-| `AETHERPAY_API_URL`   | API base URL, default `https://api.ericacfo.com` (https only) |
+| Variable               |                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------- |
+| `AETHERPAY_AGENT_KEY`  | Agent API key from the dashboard (required, never printed)                      |
+| `AETHERPAY_API_URL`    | API base URL, default `https://api.ericacfo.com` (https only)                   |
+| `AETHERPAY_WALLET_KEY` | Optional: the agent wallet's private key. Turns on `pay`; stays in this process |
 
 Tools: `budget`, `vaults_list`, `vault_status`, `markets_list`, `market_quote`,
-`order_preview`, `order_place`, `order_confirm`, `orders_pending`. Orders carry an idempotency key, so a
+`order_preview`, `order_place`, `order_confirm`, `orders_pending`, and `pay` when a wallet
+key is set: it fetches an https URL and, on 402 Payment Required, has the AetherPay API check
+the payment against the agent's policies and sealed vault before signing it locally. Orders carry an idempotency key, so a
 retried call never places a second order. PAPER vaults trade paper money at live Chainlink
 prices. In a LIVE vault, `order_place` returns Uniswap transactions for the vault wallet to
 sign; the agent sends them, then calls `order_confirm` with the swap hash, and the fill is

@@ -1,6 +1,6 @@
 {
   "name": "@aetherpay/mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MCP server for AetherPay vaults: lets an AI agent in Claude Code, Cursor or Codex check its vault, quote markets and place orders under sealed rules.",
   "license": "Apache-2.0",
   "type": "module",
@@ -23,7 +23,9 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@aetherpay/agent": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.2",
+    "viem": "2.58.12",
     "zod": "4.6.7"
   }
 }
