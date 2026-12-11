@@ -8,7 +8,11 @@ describe('LocalLedger', () => {
     const a = l.add(100n);
     t = 30 * 60_000; // +30 min
     l.add(50n);
-    expect(l.snapshot([3600]).spentMicros).toMatchObject({ hourly: 150n, daily: 150n, total: 150n });
+    expect(l.snapshot([3600]).spentMicros).toMatchObject({
+      hourly: 150n,
+      daily: 150n,
+      total: 150n,
+    });
     expect(l.snapshot([3600]).requestCounts).toEqual({ 3600: 2 });
     t = 61 * 60_000; // first entry is now outside the hour
     expect(l.snapshot().spentMicros.hourly).toBe(50n);

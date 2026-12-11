@@ -5,10 +5,13 @@ import { createApp } from './app.js';
 import { loadEnv } from './env.js';
 import { createLogger } from './logger.js';
 import { FacilitatorRegistry } from './services/facilitators.js';
+import { installOutboundGuard } from './services/outbound.js';
 import { startWebhookWorker } from './services/webhooks.js';
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL);
+// Facilitator URLs come from project admins: never let fetch reach internal addresses.
+installOutboundGuard({ allowPrivate: env.WEBHOOK_ALLOW_PRIVATE_URLS });
 const prisma = createPrisma({ connectionString: env.DATABASE_URL });
 const encryptionKey = loadEncryptionKey(env.AETHERPAY_ENCRYPTION_KEY);
 

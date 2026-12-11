@@ -15,6 +15,32 @@ import { isPublicAddress, UnsafeUrlError, validateOutboundUrl } from '@aetherpay
 
 export { isPublicAddress, UnsafeUrlError, validateOutboundUrl };
 
+/**
+ * A `dns.lookup` replacement that fails unless every address the hostname resolves to is
+ * public. Used by webhook delivery and by the global fetch guard (outbound.ts).
+ */
+export function guardedLookup(allowPrivate: boolean): typeof dnsLookup {
+  return ((hostname: string, options: object, cb: LookupCb) => {
+    dnsLookup(hostname, { ...options, all: true }, (err, addresses: LookupAddress[]) => {
+      if (err) {
+        cb(err, '', 4);
+        return;
+      }
+      const usable = allowPrivate ? addresses : addresses.filter((a) => isPublicAddress(a.address));
+      if (usable.length === 0 || (!allowPrivate && usable.length !== addresses.length)) {
+        cb(new UnsafeUrlError(`${hostname} resolves to a private address`), '', 4);
+        return;
+      }
+      const all = (options as { all?: boolean }).all;
+      if (all) (cb as unknown as (e: null, a: LookupAddress[]) => void)(null, usable);
+      else {
+        const first = usable[0] as LookupAddress;
+        cb(null, first.address, first.family);
+      }
+    });
+  }) as unknown as typeof dnsLookup;
+}
+
 export interface PostResult {
   status: number;
   body: string;
@@ -29,27 +55,7 @@ export function safePost(
   const url = validateOutboundUrl(rawUrl, opts.allowPrivate);
   const lib = url.protocol === 'https:' ? https : http;
 
-  const lookup: typeof dnsLookup = ((hostname: string, options: object, cb: LookupCb) => {
-    dnsLookup(hostname, { ...options, all: true }, (err, addresses: LookupAddress[]) => {
-      if (err) {
-        cb(err, '', 4);
-        return;
-      }
-      const usable = opts.allowPrivate
-        ? addresses
-        : addresses.filter((a) => isPublicAddress(a.address));
-      if (usable.length === 0 || (!opts.allowPrivate && usable.length !== addresses.length)) {
-        cb(new UnsafeUrlError(`${hostname} resolves to a private address`), '', 4);
-        return;
-      }
-      const all = (options as { all?: boolean }).all;
-      if (all) (cb as unknown as (e: null, a: LookupAddress[]) => void)(null, usable);
-      else {
-        const first = usable[0] as LookupAddress;
-        cb(null, first.address, first.family);
-      }
-    });
-  }) as unknown as typeof dnsLookup;
+  const lookup = guardedLookup(opts.allowPrivate);
 
   return new Promise((resolve, reject) => {
     const req = lib.request(

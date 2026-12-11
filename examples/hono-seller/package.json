@@ -1,0 +1,19 @@
+{
+  "name": "@aetherpay/example-hono-seller",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Hono API that charges per call on Base and Solana with AetherPay.",
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aetherpay/server": "workspace:*",
+    "@hono/node-server": "2.1.11",
+    "hono": "4.13.24"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15"
+  }
+}

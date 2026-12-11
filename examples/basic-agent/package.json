@@ -1,0 +1,18 @@
+{
+  "name": "@aetherpay/example-basic-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimal agent that pays for an x402 resource within a budget.",
+  "scripts": {
+    "start": "tsx src/agent.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aetherpay/agent": "workspace:*",
+    "viem": "2.58.12"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15"
+  }
+}

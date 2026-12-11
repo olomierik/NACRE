@@ -62,6 +62,9 @@ importers:
       pino:
         specifier: 10.4.0
         version: 10.4.0
+      undici:
+        specifier: 6.29.2
+        version: 6.29.2
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -145,6 +148,89 @@ importers:
       tailwindcss:
         specifier: 4.3.5
         version: 4.3.5
+
+  examples/basic-agent:
+    dependencies:
+      '@aetherpay/agent':
+        specifier: workspace:*
+        version: link:../../packages/agent
+      viem:
+        specifier: 2.58.12
+        version: 2.58.12(typescript@6.0.3)(zod@4.6.7)
+    devDependencies:
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
+  examples/claude-research-agent:
+    dependencies:
+      '@aetherpay/agent':
+        specifier: workspace:*
+        version: link:../../packages/agent
+      '@anthropic-ai/sdk':
+        specifier: 1.20.0
+        version: 1.20.0(zod@4.6.7)
+      viem:
+        specifier: 2.58.12
+        version: 2.58.12(typescript@6.0.3)(zod@4.6.7)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
+  examples/express-seller:
+    dependencies:
+      '@aetherpay/server':
+        specifier: workspace:*
+        version: link:../../packages/server
+      express:
+        specifier: 5.3.0
+        version: 5.3.0
+    devDependencies:
+      '@types/express':
+        specifier: 5.0.6
+        version: 5.0.6
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
+  examples/hono-seller:
+    dependencies:
+      '@aetherpay/server':
+        specifier: workspace:*
+        version: link:../../packages/server
+      '@hono/node-server':
+        specifier: 2.1.11
+        version: 2.1.11(hono@4.13.24)
+      hono:
+        specifier: 4.13.24
+        version: 4.13.24
+    devDependencies:
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
+  examples/next-seller:
+    dependencies:
+      '@aetherpay/server':
+        specifier: workspace:*
+        version: link:../../packages/server
+      next:
+        specifier: 15.5.29
+        version: 15.5.29(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@types/react':
+        specifier: 19.3.3
+        version: 19.3.3
 
   packages/agent:
     dependencies:
@@ -3121,6 +3207,10 @@ packages:
 
   undici-types@8.14.1:
     resolution: {integrity: sha512-yzyRonQ9qjBl2nyeY0t5/7K6j54Liqfi7zPRCn+GH1a+sIAUG+PMatjpIeKyZKgphmKmvtl5nX7xa3J6RJMqgQ==}
+
+  undici@6.29.2:
+    resolution: {integrity: sha512-C+UmjyhIX6k9Mtr3VtxoPU6FmxV44MSEX/y/TSJG67OkAAYdrCUyBf9V9WGGejinKm/x3vj9CYCTmF5NV0cq2w==}
+    engines: {node: '>=18.17'}
 
   unpipe@1.0.0:
     resolution: {integrity: sha512-pjy2bYhSsufwWlKwPc+l3cN7+wuJlK6uz0YdJEOlQDbl6jo/YlPi4mb8agUkVC8BF7V8NuzeyPNqRksA3hztKQ==}
@@ -6143,6 +6233,8 @@ snapshots:
   undici-types@6.21.0: {}
 
   undici-types@8.14.1: {}
+
+  undici@6.29.2: {}
 
   unpipe@1.0.0: {}
 
