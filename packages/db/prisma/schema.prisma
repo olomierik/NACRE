@@ -394,6 +394,16 @@ model Vault {
   /// Trade vaults: when buying was halted for the rest of the session, and why.
   haltedAt           DateTime?
   haltReason         String?
+  /// Trade vaults: PAPER or LIVE. The account replays only the current mode's fills.
+  mode               TradeMode         @default(PAPER)
+  /// LIVE: the agent's wallet on Arbitrum that signs swaps (checksummed).
+  liveWallet         String?
+  /// LIVE: the USDC budget the rules apply to, in micro-USD, set when LIVE was turned on.
+  liveStartingCashMicros BigInt        @default(0)
+  /// LIVE: when the current LIVE book started (fills before this belong to an older one).
+  liveSince          DateTime?
+  /// Trading bot: { strategy, params, symbol, orderUsd, enabled } (validated in core).
+  bot                Json?
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
   project            Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -444,9 +454,21 @@ enum OrderResult {
   FILLED
   REFUSED
   HALTED
+  /// LIVE: rules passed, swap built, waiting for the agent's signed transaction.
+  PENDING
+  /// LIVE: never confirmed on chain (or the transaction failed).
+  EXPIRED
 }
 
-/// Every order attempt, filled or not, with the checks it went through. Append-only.
+/// PAPER trades fill at the Chainlink price on a virtual balance; LIVE trades are real
+/// Uniswap swaps on Arbitrum signed by the agent's own wallet.
+enum TradeMode {
+  PAPER
+  LIVE
+}
+
+/// Every order attempt, filled or not, with the checks it went through. Append-only,
+/// except a LIVE order's one transition from PENDING to FILLED or EXPIRED.
 model TradeOrder {
   id             String      @id @default(cuid())
   vaultId        String
@@ -472,10 +494,18 @@ model TradeOrder {
   countsAsOrder  Boolean     @default(false)
   checks         Json
   idempotencyKey String?
+  mode           TradeMode   @default(PAPER)
+  /// LIVE: the swap plan (tokens, amounts, deadline, calldata, transactions to sign).
+  live           Json?
+  /// LIVE: the confirmed swap transaction.
+  txHash         String?     @unique
+  /// LIVE: the swap's deadline.
+  expiresAt      DateTime?
   createdAt      DateTime    @default(now())
   vault          Vault       @relation(fields: [vaultId], references: [id], onDelete: Cascade)
 
   @@unique([vaultId, idempotencyKey])
+  @@index([vaultId, result])
   @@index([vaultId, createdAt])
 }
 

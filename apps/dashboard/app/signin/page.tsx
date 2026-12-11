@@ -4,12 +4,18 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { auth, devLoginEnabled, signIn } from '@/auth';
 import { ConnectWallet } from '@/components/connect-wallet';
+import { safeNext } from '@/lib/next-path';
 
 export const metadata: Metadata = { title: 'Connect wallet' };
 
-export default async function SignIn() {
+export default async function SignIn({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string }>;
+}) {
+  const next = safeNext((await searchParams).next) ?? undefined;
   const session = await auth();
-  if (session?.user.id) redirect('/projects');
+  if (session?.user.id) redirect(next ?? '/projects');
 
   return (
     <div className="landing relative flex min-h-screen items-center justify-center overflow-hidden px-6">
@@ -28,7 +34,10 @@ export default async function SignIn() {
         <p className="mt-2 text-sm text-[var(--l-dim)]">
           Your wallet is your account. No email, no password, no sign-up form.
         </p>
-        <ConnectWallet className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--l-cyan)] px-5 py-3 text-sm font-medium text-[#04060c] shadow-[0_0_30px_-6px_var(--l-cyan)] hover:bg-white" />
+        <ConnectWallet
+          next={next}
+          className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--l-cyan)] px-5 py-3 text-sm font-medium text-[#04060c] shadow-[0_0_30px_-6px_var(--l-cyan)] hover:bg-white"
+        />
         {devLoginEnabled ? (
           <form
             className="mt-6 space-y-2 text-left"

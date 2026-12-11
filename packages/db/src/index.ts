@@ -5,8 +5,16 @@ export { getUsage } from './usage.js';
 export type { UsageScope } from './usage.js';
 export * from './generated/prisma/client.js';
 export { enqueueEvent } from './events.js';
-export { placeOrder, PriceSource, tradeVaultStatus, VaultError } from './vaults.js';
+export {
+  confirmLiveOrder,
+  placeOrder,
+  PriceSource,
+  setTradeMode,
+  tradeVaultStatus,
+  VaultError,
+} from './vaults.js';
 export type {
+  LiveOrderView,
   OrderResultView,
   PlaceOrderInput,
   PositionView,
@@ -14,3 +22,4 @@ export type {
   PriceSourceOptions,
   TradeStatusView,
 } from './vaults.js';
+export * from './live.js';

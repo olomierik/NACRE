@@ -1,0 +1,243 @@
+'use client';
+
+import {
+  Activity,
+  BadgeCheck,
+  Bot,
+  CandlestickChart,
+  FlaskConical,
+  FolderKanban,
+  Home,
+  KeyRound,
+  LayoutDashboard,
+  Lock,
+  Menu,
+  Route,
+  Settings,
+  ShieldCheck,
+  Vault,
+  Webhook,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { ConnectWallet } from '@/components/connect-wallet';
+import { cn } from '@/lib/utils';
+
+interface Item {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+}
+
+const EXPLORE: Item[] = [
+  { href: '/', label: 'Home', icon: Home },
+  { href: '/markets', label: 'Live markets', icon: CandlestickChart },
+  { href: '/backtest', label: 'Backtest strategies', icon: FlaskConical },
+];
+
+/** Project sections; `key` is the path after /projects/<id>. */
+export const DESK: (Item & { key: string })[] = [
+  { key: '', href: '', label: 'Overview', icon: LayoutDashboard },
+  { key: 'vaults', href: '/vaults', label: 'Vaults', icon: Vault },
+  { key: 'agents', href: '/agents', label: 'Agents', icon: Bot },
+  { key: 'transactions', href: '/transactions', label: 'Transactions', icon: Activity },
+  { key: 'approvals', href: '/approvals', label: 'Approvals', icon: BadgeCheck },
+  { key: 'policies', href: '/policies', label: 'Policies', icon: ShieldCheck },
+  { key: 'keys', href: '/keys', label: 'API keys', icon: KeyRound },
+  { key: 'webhooks', href: '/webhooks', label: 'Webhooks', icon: Webhook },
+  { key: 'facilitators', href: '/facilitators', label: 'Facilitators', icon: Route },
+  { key: 'settings', href: '/settings', label: 'Settings', icon: Settings },
+];
+
+export interface SidebarProps {
+  /** Checksummed wallet address (or dev email) when connected. */
+  account: string | null;
+  projectId?: string | undefined;
+  projectName?: string | undefined;
+  signOut: () => Promise<void>;
+}
+
+const WALLET = /^0x[0-9a-fA-F]{40}$/;
+
+function NavLink({
+  item,
+  href,
+  active,
+  locked,
+}: {
+  item: Item;
+  href: string;
+  active: boolean;
+  locked?: boolean;
+}) {
+  return (
+    <Link
+      href={href}
+      aria-current={active ? 'page' : undefined}
+      className={cn(
+        'flex items-center gap-2.5 rounded-md px-3 py-2 text-sm text-[#a3abc8] transition-colors hover:bg-white/[0.05] hover:text-white',
+        active && 'bg-[#22d3ee]/10 font-medium text-white shadow-[inset_2px_0_0_#22d3ee]',
+      )}
+    >
+      <item.icon className="size-4 shrink-0" aria-hidden />
+      <span className="flex-1 truncate">{item.label}</span>
+      {locked ? <Lock className="size-3 text-[#5b6487]" aria-label="Connect a wallet" /> : null}
+    </Link>
+  );
+}
+
+function Panel({ account, projectId, projectName, signOut }: SidebarProps) {
+  const pathname = usePathname();
+  const signedIn = account !== null;
+  const deskHref = (key: string) => {
+    const target = projectId
+      ? `/projects/${projectId}${key ? `/${key}` : ''}`
+      : `/go/${key || 'overview'}`;
+    return signedIn ? target : `/signin?next=${encodeURIComponent(target)}`;
+  };
+  const deskActive = (key: string) => {
+    if (!projectId) return false;
+    const base = `/projects/${projectId}`;
+    return key === '' ? pathname === base : pathname.startsWith(`${base}/${key}`);
+  };
+
+  return (
+    <div className="flex h-full flex-col gap-6 overflow-y-auto px-3 py-5">
+      <Link
+        href="/"
+        className="flex items-center gap-2 px-2 font-mono text-sm font-semibold tracking-wider text-white"
+      >
+        <span className="flex size-7 items-center justify-center rounded-md border border-[#22d3ee]/40 bg-black/40">
+          <Lock className="size-3.5 text-[#22d3ee]" aria-hidden />
+        </span>
+        AETHERPAY
+      </Link>
+
+      <div className="px-1">
+        {signedIn ? (
+          <form action={signOut} className="rounded-lg border border-white/10 bg-white/[0.03] p-3">
+            <p className="text-[11px] tracking-wider text-[#8a93b2] uppercase">Connected</p>
+            <p className="mt-1 truncate font-mono text-sm text-white" title={account}>
+              {WALLET.test(account) ? `${account.slice(0, 6)}…${account.slice(-4)}` : account}
+            </p>
+            <button className="mt-2 text-xs text-[#8a93b2] underline-offset-2 hover:text-white hover:underline">
+              Disconnect
+            </button>
+          </form>
+        ) : (
+          <div className="space-y-2">
+            <ConnectWallet
+              next={pathname.startsWith('/signin') ? undefined : pathname}
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#22d3ee] px-4 py-2.5 text-sm font-semibold text-[#04060c] shadow-[0_0_24px_-6px_#22d3ee] transition-colors hover:bg-white"
+            />
+            <ConnectWallet
+              start="create"
+              label="Create a wallet"
+              next={pathname.startsWith('/signin') ? undefined : pathname}
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/20 px-4 py-2 text-sm font-medium text-white transition-colors hover:border-[#22d3ee]"
+            />
+          </div>
+        )}
+      </div>
+
+      <nav aria-label="Explore" className="space-y-0.5">
+        <p className="px-3 pb-1 text-[11px] tracking-wider text-[#5b6487] uppercase">Explore</p>
+        {EXPLORE.map((item) => (
+          <NavLink
+            key={item.href}
+            item={item}
+            href={item.href}
+            active={item.href === '/' ? pathname === '/' : pathname.startsWith(item.href)}
+          />
+        ))}
+      </nav>
+
+      <nav aria-label="Your desk" className="space-y-0.5">
+        <p className="flex items-center justify-between px-3 pb-1 text-[11px] tracking-wider text-[#5b6487] uppercase">
+          <span className="truncate">{projectName ?? 'Your desk'}</span>
+          {signedIn ? null : <span className="normal-case tracking-normal">wallet needed</span>}
+        </p>
+        {signedIn ? (
+          <NavLink
+            item={{ href: '/projects', label: 'Projects', icon: FolderKanban }}
+            href="/projects"
+            active={pathname === '/projects'}
+          />
+        ) : null}
+        {DESK.map((item) => (
+          <NavLink
+            key={item.key || 'overview'}
+            item={item}
+            href={deskHref(item.key)}
+            active={deskActive(item.key)}
+            locked={!signedIn}
+          />
+        ))}
+      </nav>
+
+      <p className="mt-auto px-3 text-[11px] leading-relaxed text-[#5b6487]">
+        Non-custodial: your keys stay in your wallet. Prices are Chainlink oracle reads.
+      </p>
+    </div>
+  );
+}
+
+/** The site-wide left sidebar (drawer on small screens). Visible before connecting. */
+export function AppSidebar(props: SidebarProps) {
+  const [open, setOpen] = useState(false);
+  const pathname = usePathname();
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
+  return (
+    <>
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 border-r border-white/[0.08] bg-[#060913]/95 backdrop-blur md:block">
+        <Panel {...props} />
+      </aside>
+      <div className="sticky top-0 z-40 flex items-center justify-between border-b border-white/[0.08] bg-[#060913]/95 px-4 py-3 backdrop-blur md:hidden">
+        <Link href="/" className="font-mono text-sm font-semibold tracking-wider text-white">
+          AETHERPAY
+        </Link>
+        <button
+          type="button"
+          aria-label="Open menu"
+          aria-expanded={open}
+          onClick={() => {
+            setOpen(true);
+          }}
+          className="rounded-md border border-white/15 p-1.5 text-white"
+        >
+          <Menu className="size-5" />
+        </button>
+      </div>
+      {open ? (
+        <div className="fixed inset-0 z-50 md:hidden">
+          <button
+            type="button"
+            aria-label="Close menu"
+            className="absolute inset-0 bg-black/70"
+            onClick={() => {
+              setOpen(false);
+            }}
+          />
+          <aside className="absolute inset-y-0 left-0 w-72 border-r border-white/10 bg-[#060913]">
+            <button
+              type="button"
+              aria-label="Close menu"
+              onClick={() => {
+                setOpen(false);
+              }}
+              className="absolute top-4 right-3 rounded-md p-1 text-[#8a93b2] hover:text-white"
+            >
+              <X className="size-5" />
+            </button>
+            <Panel {...props} />
+          </aside>
+        </div>
+      ) : null}
+    </>
+  );
+}

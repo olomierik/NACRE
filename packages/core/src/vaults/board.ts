@@ -6,7 +6,13 @@
  * background, and a feed that comes back short keeps its previous history until a full
  * read succeeds. Prices stay as 8-decimal integer strings.
  */
-import { MARKET_SEEDS, readFeedHistory, type MarketSeed } from './markets.js';
+import {
+  MARKET_SEEDS,
+  readFeedHistory,
+  readFeedSeries,
+  rpcFallbackFetch,
+  type MarketSeed,
+} from './markets.js';
 
 /** Markets shown on the landing page, in order. */
 export const FEATURED_SYMBOLS = [
@@ -50,7 +56,8 @@ export interface BoardSnapshot {
 }
 
 export interface MarketBoardOptions {
-  rpcFor: (chainId: number) => string | undefined;
+  /** Endpoints per chain, tried in order. */
+  rpcUrls: (chainId: number) => readonly string[];
   symbols?: readonly string[];
   points?: number;
   /** Pause between feeds. Default 300 ms. */
@@ -98,7 +105,8 @@ export class MarketBoard {
       .filter((m): m is MarketSeed => m !== undefined);
     for (const [i, m] of seeds.entries()) {
       if (i > 0) await new Promise((r) => setTimeout(r, this.opts.paceMs ?? 300));
-      const rpcUrl = this.opts.rpcFor(m.priceChainId);
+      const urls = this.opts.rpcUrls(m.priceChainId);
+      const rpcUrl = urls[0];
       if (!rpcUrl) continue;
       try {
         const h = await readFeedHistory(m.feed, {
@@ -106,7 +114,7 @@ export class MarketBoard {
           points: this.opts.points ?? 24,
           timeoutMs: 6_000,
           retries: 2,
-          ...(this.opts.fetchImpl ? { fetchImpl: this.opts.fetchImpl } : {}),
+          fetchImpl: rpcFallbackFetch(urls, this.opts.fetchImpl ?? fetch),
         });
         const last = h.at(-1);
         if (!last) continue;
@@ -135,5 +143,85 @@ export class MarketBoard {
       }
     }
     this.refreshedAt = Date.now();
+  }
+}
+
+export interface SeriesSnapshot {
+  symbol: string;
+  name: string;
+  kind: 'stock' | 'crypto';
+  priceChainId: number;
+  feed: string;
+  refreshedAt: string;
+  /** Oldest first; p is an 8-decimal integer string, t is epoch milliseconds. */
+  points: { t: number; p: string }[];
+}
+
+export interface SeriesCacheOptions {
+  rpcUrls: (chainId: number) => readonly string[];
+  days?: number;
+  points?: number;
+  /** Re-read a series older than this. Default 1 h. */
+  ttlMs?: number;
+  fetchImpl?: typeof fetch;
+}
+
+/**
+ * Longer oracle histories for backtests, one market at a time (public RPCs rate-limit
+ * bursts), cached in memory. A failed refresh keeps serving the last good series.
+ */
+export class SeriesCache {
+  private cache = new Map<string, SeriesSnapshot>();
+  private queue: Promise<unknown> = Promise.resolve();
+  private inflight = new Map<string, Promise<SeriesSnapshot | null>>();
+
+  constructor(private readonly opts: SeriesCacheOptions) {}
+
+  async get(symbol: string): Promise<SeriesSnapshot | null> {
+    const m = MARKET_SEEDS.find((x) => x.symbol === symbol.toUpperCase());
+    if (!m) return null;
+    const have = this.cache.get(m.symbol);
+    if (have && Date.now() - Date.parse(have.refreshedAt) < (this.opts.ttlMs ?? 3_600_000)) {
+      return have;
+    }
+    let p = this.inflight.get(m.symbol);
+    if (!p) {
+      // Serialize reads across markets.
+      p = this.queue.then(() => this.read(m)).finally(() => this.inflight.delete(m.symbol));
+      this.queue = p.catch(() => null);
+      this.inflight.set(m.symbol, p);
+    }
+    const fresh = await p;
+    return fresh ?? have ?? null;
+  }
+
+  private async read(m: MarketSeed): Promise<SeriesSnapshot | null> {
+    const urls = this.opts.rpcUrls(m.priceChainId);
+    const rpcUrl = urls[0];
+    if (!rpcUrl) return null;
+    try {
+      const pts = await readFeedSeries(m.feed, {
+        rpcUrl,
+        days: this.opts.days ?? 180,
+        points: this.opts.points ?? 360,
+        timeoutMs: 10_000,
+        retries: 2,
+        fetchImpl: rpcFallbackFetch(urls, this.opts.fetchImpl ?? fetch),
+      });
+      if (pts.length < 2) return null;
+      const snap: SeriesSnapshot = {
+        symbol: m.symbol,
+        name: m.name,
+        kind: m.kind,
+        priceChainId: m.priceChainId,
+        feed: m.feed,
+        refreshedAt: new Date().toISOString(),
+        points: pts.map((x) => ({ t: x.updatedAt.getTime(), p: x.priceE8.toString() })),
+      };
+      this.cache.set(m.symbol, snap);
+      return snap;
+    } catch {
+      return null;
+    }
   }
 }
