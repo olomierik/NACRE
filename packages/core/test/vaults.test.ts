@@ -768,6 +768,6 @@ describe('backtests', () => {
       series(Array.from({ length: 200 }, (_, i) => 100 + Math.sin(i / 7) * 10)),
     );
     expect(all).toHaveLength(STRATEGIES.length);
-    expect(all[0]!.returnBps).toBeGreaterThanOrEqual(all.at(-1)!.returnBps);
+    expect(all[0]?.returnBps).toBeGreaterThanOrEqual(all.at(-1)?.returnBps ?? Infinity);
   });
 });

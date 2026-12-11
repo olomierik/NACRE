@@ -307,7 +307,7 @@ export function rpcFallbackFetch(
   urls: readonly string[],
   base: typeof fetch = fetch,
 ): typeof fetch {
-  return (async (input: string | URL | Request, init?: RequestInit) => {
+  return async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const start = urls.indexOf(url);
     if (start < 0) return base(input, init);
@@ -323,7 +323,7 @@ export function rpcFallbackFetch(
       }
     }
     throw last instanceof Error ? last : new Error('All RPC endpoints failed');
-  }) as typeof fetch;
+  };
 }
 
 // AggregatorV3Interface selectors (keccak-256 of the signatures).
