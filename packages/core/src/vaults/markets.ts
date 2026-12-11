@@ -419,6 +419,25 @@ export async function readFeedHistory(
 
   const f = opts.fetchImpl ?? fetch;
   let past: FeedPoint[] = [];
+  // Public RPCs rate-limit bursts (HTTP 429 or per-call errors), so retry with backoff
+  // until most rounds came back. Reads are safe to retry.
+  const attempts = (opts.retries ?? 2) + 1;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 400 * 2 ** (attempt - 1)));
+    past = await readRounds(f, opts, feed, ids, decimals);
+    if (past.length * 2 >= ids.length) break;
+  }
+  return [...past.sort((a, b) => (a.roundId < b.roundId ? -1 : 1)), latest];
+}
+
+async function readRounds(
+  f: typeof fetch,
+  opts: ReadFeedOptions,
+  feed: string,
+  ids: bigint[],
+  decimals: number,
+): Promise<FeedPoint[]> {
+  let past: FeedPoint[] = [];
   try {
     const res = await f(opts.rpcUrl, {
       method: 'POST',
@@ -457,5 +476,5 @@ export async function readFeedHistory(
   } catch {
     // History is best effort; the latest answer is still real.
   }
-  return [...past.sort((a, b) => (a.roundId < b.roundId ? -1 : 1)), latest];
+  return past;
 }

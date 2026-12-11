@@ -123,7 +123,8 @@ function MarketCard({ m, i }: { m: BoardMarket; i: number }) {
       <Spark points={m.history} up={up} id={m.symbol} />
       <div className="mt-1 flex justify-between font-mono text-[10px] text-[var(--l-dim)]">
         <span>
-          {m.history.length} oracle updates · {span(m.history)}
+          {m.history.length} oracle {m.history.length === 1 ? 'update' : 'updates'}
+          {m.history.length > 1 ? ` · ${span(m.history)}` : ''}
         </span>
         <span className="flex items-center gap-1">
           <span className="tick-flash inline-block size-1.5 rounded-full bg-[var(--l-green)]" />

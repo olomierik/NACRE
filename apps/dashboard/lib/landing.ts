@@ -102,10 +102,14 @@ export const landingBoard = unstable_cache(
     const seeds = FEATURED.map((s) => MARKET_SEEDS.find((m) => m.symbol === s)).filter(
       (m): m is MarketSeed => m !== undefined,
     );
-    const rows = await Promise.all(seeds.map(readBoard));
+    // Four feeds at a time: public RPCs rate-limit larger bursts of batch calls.
+    const rows: (BoardMarket | null)[] = [];
+    for (let i = 0; i < seeds.length; i += 4) {
+      rows.push(...(await Promise.all(seeds.slice(i, i + 4).map(readBoard))));
+    }
     return rows.filter((r): r is BoardMarket => r !== null);
   },
-  ['landing-board-v1'],
+  ['landing-board-v2'],
   { revalidate: 60 },
 );
 
