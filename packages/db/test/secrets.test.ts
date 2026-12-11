@@ -1,9 +1,13 @@
 import { randomBytes } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decryptSecret, encryptSecret, loadEncryptionKey } from '../src/secrets.js';
 
 describe('field encryption', () => {
   const key = randomBytes(32);
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
 
   it('round-trips and uses a fresh IV each time', () => {
     const a = encryptSecret('whsec_abc', key);
@@ -25,6 +29,8 @@ describe('field encryption', () => {
     expect(loadEncryptionKey(key.toString('base64'))).toEqual(key);
     expect(loadEncryptionKey(key.toString('hex'))).toEqual(key);
     expect(() => loadEncryptionKey('short')).toThrow('32 bytes');
+    // With no argument it reads the environment; make sure it is unset here (CI sets it).
+    vi.stubEnv('AETHERPAY_ENCRYPTION_KEY', undefined);
     expect(() => loadEncryptionKey(undefined)).toThrow('not set');
   });
 });
