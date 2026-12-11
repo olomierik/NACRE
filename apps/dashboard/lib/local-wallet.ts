@@ -91,7 +91,7 @@ export async function unlockWallet(password: string): Promise<HDAccount> {
     const pt = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: unb64(s.iv) as BufferSource },
       key,
-      unb64(s.ct) as BufferSource,
+      unb64(s.ct),
     );
     phrase = new TextDecoder().decode(pt);
   } catch {

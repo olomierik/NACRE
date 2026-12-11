@@ -74,6 +74,11 @@ function useWallets(): Detected[] {
   return wallets;
 }
 
+/** A text form field's value (FormData also holds files). */
+function field(v: FormDataEntryValue | null): string {
+  return typeof v === 'string' ? v : '';
+}
+
 function errorText(e: unknown): string {
   const code = (e as { code?: number }).code;
   if (code === 4001) return 'You cancelled the request in your wallet.';
@@ -359,8 +364,8 @@ export function ConnectWallet({
                 onSubmit={(e) => {
                   e.preventDefault();
                   const f = new FormData(e.currentTarget);
-                  const pw = String(f.get('password') ?? '');
-                  if (pw !== String(f.get('password2') ?? '')) {
+                  const pw = field(f.get('password'));
+                  if (pw !== field(f.get('password2'))) {
                     setError('The passwords do not match');
                     return;
                   }
@@ -424,7 +429,7 @@ export function ConnectWallet({
                 className="mt-3 space-y-4"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const pw = String(new FormData(e.currentTarget).get('password') ?? '');
+                  const pw = field(new FormData(e.currentTarget).get('password'));
                   void withLocal('unlock', () => unlockWallet(pw));
                 }}
               >
@@ -467,12 +472,12 @@ export function ConnectWallet({
                 onSubmit={(e) => {
                   e.preventDefault();
                   const f = new FormData(e.currentTarget);
-                  const p = normalizePhrase(String(f.get('phrase') ?? ''));
+                  const p = normalizePhrase(field(f.get('phrase')));
                   if (!p) {
                     setError('Enter the 12 or 24 recovery words, separated by spaces');
                     return;
                   }
-                  const pw = String(f.get('password') ?? '');
+                  const pw = field(f.get('password'));
                   void withLocal('restore', async () => {
                     await saveWallet(p, pw);
                     return accountFor(p);

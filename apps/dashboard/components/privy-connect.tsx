@@ -31,7 +31,7 @@ function Inner({
     if (!w) return;
     handed.current = true;
     void w.getEthereumProvider().then((p) => {
-      onWallet(p as Eip1193Like, w.address);
+      onWallet(p, w.address);
     });
   }, [authenticated, wallets, onWallet]);
 
