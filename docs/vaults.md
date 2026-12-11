@@ -118,7 +118,7 @@ results do not predict future ones.
 
 `packages/mcp` (`aetherpay-mcp`) exposes the same calls as MCP tools for Claude Code,
 Cursor and Codex: `budget`, `vaults_list`, `vault_status`, `markets_list`, `market_quote`,
-`order_preview`, `order_place`.
+`order_preview`, `order_place`, and for LIVE vaults `order_confirm` and `orders_pending`.
 
 ```
 claude mcp add aetherpay --env AETHERPAY_AGENT_KEY=ap_ak_… -- npx aetherpay-mcp

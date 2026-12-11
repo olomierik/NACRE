@@ -91,4 +91,39 @@ describe('mcp tools', () => {
     expect(f.calls[0]?.url).toBe('https://api.test/v1/agent/vaults/v1/orders/preview');
     expect(f.calls[0]?.body).toEqual({ side: 'sell', symbol: 'ETH', all: true });
   });
+
+  it('hands a LIVE swap to the agent and confirms it without an idempotency key', async () => {
+    const f = fake([
+      {
+        status: 200,
+        body: {
+          status: 'awaiting_signature',
+          mode: 'live',
+          orderId: 'o1',
+          live: { wallet: '0xabc', transactions: [{}, {}], expiresAt: '2026-12-12T00:05:00Z' },
+        },
+      },
+      {
+        status: 200,
+        body: {
+          status: 'filled',
+          mode: 'live',
+          fill: { usd: '25', shares: '0.01', priceUsd: '2500' },
+        },
+      },
+    ]);
+    const placed = await f
+      .tool('order_place')
+      .run({ vaultId: 'v1', side: 'buy', symbol: 'ETH', amountUsd: '25' });
+    expect(placed.content[0]?.text).toMatch(/^LIVE swap ready: sign and send the 2 transaction/);
+    const hash = `0x${'a'.repeat(64)}`;
+    const done = await f.tool('order_confirm').run({ vaultId: 'v1', orderId: 'o1', txHash: hash });
+    expect(done.content[0]?.text).toMatch(/Real swap, verified on chain/);
+    expect(f.calls[1]).toMatchObject({
+      url: 'https://api.test/v1/agent/vaults/v1/orders/o1/confirm',
+      method: 'POST',
+      body: { txHash: hash },
+    });
+    expect(f.calls[1]?.body?.idempotencyKey).toBeUndefined();
+  });
 });
