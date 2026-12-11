@@ -1,24 +1,45 @@
 /**
  * Auth.js v5. Sign-in providers:
- * - GitHub OAuth when AUTH_GITHUB_ID / AUTH_GITHUB_SECRET are set
+ * - Wallet: Sign-In with Ethereum (EIP-4361), see lib/siwe.ts. No email, no password.
  * - "Dev login" (email only, no password) when AUTH_DEV_LOGIN=true, and never in production
  *
- * Sessions are JWTs (required by the credentials provider); users and OAuth accounts are
+ * Sessions are JWTs (required by the credentials provider); users and wallet accounts are
  * stored through the Prisma adapter.
  */
 import { PrismaAdapter } from '@auth/prisma-adapter';
 import NextAuth, { type NextAuthConfig } from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
-import GitHub from 'next-auth/providers/github';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
+import { userForWallet, verifyWalletSignIn } from '@/lib/siwe';
 
 export const devLoginEnabled =
   process.env.AUTH_DEV_LOGIN === 'true' && process.env.NODE_ENV !== 'production';
-export const githubEnabled = Boolean(process.env.AUTH_GITHUB_ID && process.env.AUTH_GITHUB_SECRET);
 
-const providers: NextAuthConfig['providers'] = [];
-if (githubEnabled) providers.push(GitHub);
+/** The host a SIWE message must name: AUTH_URL's host in production, else the request's. */
+function expectedHost(request: Request): string {
+  const configured = process.env.AUTH_URL;
+  if (configured) return new URL(configured).host;
+  return new URL(request.url).host;
+}
+
+const providers: NextAuthConfig['providers'] = [
+  Credentials({
+    id: 'wallet',
+    name: 'Wallet',
+    credentials: { message: {}, signature: {} },
+    async authorize(raw, request) {
+      const parsed = z
+        .object({ message: z.string().max(2_000), signature: z.string().max(4_000) })
+        .safeParse(raw);
+      if (!parsed.success) return null;
+      const address = await verifyWalletSignIn({ ...parsed.data, host: expectedHost(request) });
+      if (!address) return null;
+      const user = await userForWallet(address);
+      return { id: user.id, name: address, email: null };
+    },
+  }),
+];
 if (devLoginEnabled) {
   providers.push(
     Credentials({

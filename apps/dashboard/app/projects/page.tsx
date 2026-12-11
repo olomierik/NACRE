@@ -21,7 +21,7 @@ export default async function Projects() {
     <main className="mx-auto max-w-4xl px-6 py-10">
       <div className="mb-8 flex items-center justify-between">
         <h1 className="text-xl font-semibold">Projects</h1>
-        <UserMenu email={user.email} />
+        <UserMenu email={user.email} name={user.name} />
       </div>
       {memberships.length === 0 ? (
         <EmptyState title="No projects yet">

@@ -3,6 +3,7 @@
 import type { SpendVaultRules, TradeVaultRules } from '@aetherpay/core';
 import { useActionState, useState } from 'react';
 import type { ActionState } from '@/actions/state';
+import { AssetIcon } from '@/components/asset-icon';
 import { Button, FormMessage, Input, Label, Select } from '@/components/ui';
 
 type Action = (prev: ActionState, form: FormData) => Promise<ActionState>;
@@ -10,6 +11,7 @@ type Action = (prev: ActionState, form: FormData) => Promise<ActionState>;
 export interface MarketOption {
   symbol: string;
   name: string;
+  logo?: string | null;
   kind: 'STOCK' | 'CRYPTO';
 }
 
@@ -251,6 +253,7 @@ export function TradeFields({
                         value={m.symbol}
                         defaultChecked={chosen.has(m.symbol)}
                       />
+                      <AssetIcon src={m.logo ?? null} symbol={m.symbol} size={16} />
                       {m.symbol}
                     </label>
                   ))}

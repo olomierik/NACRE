@@ -22,7 +22,7 @@ export default async function ProjectLayout({
           <span className="text-muted-foreground">/</span>
           <span className="font-medium">{project.name}</span>
         </div>
-        <UserMenu email={user.email} />
+        <UserMenu email={user.email} name={user.name} />
       </header>
       <div className="mx-auto flex max-w-7xl flex-col gap-6 px-6 py-6 md:flex-row">
         <aside className="md:w-48 md:shrink-0">

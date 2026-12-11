@@ -368,3 +368,94 @@ export async function readFeed(feed: string, opts: ReadFeedOptions): Promise<Fee
         : answer * 10n ** BigInt(8 - decimals);
   return { priceE8, updatedAt: new Date(updatedAt * 1000) };
 }
+
+// getRoundData(uint80): keccak-256 selector, checked with viem's toFunctionSelector.
+const GET_ROUND_DATA = '0x9a6fc8f5';
+
+export interface FeedPoint {
+  roundId: bigint;
+  /** Answer scaled to 8 decimals. */
+  priceE8: bigint;
+  updatedAt: Date;
+}
+
+function scaleTo8(answer: bigint, decimals: number): bigint {
+  if (decimals === 8) return answer;
+  return decimals > 8 ? answer / 10n ** BigInt(decimals - 8) : answer * 10n ** BigInt(8 - decimals);
+}
+
+/**
+ * The feed's last `points` answers, oldest first: real oracle updates, not samples.
+ *
+ * A proxy round id is (phaseId << 64) | aggregatorRoundId, and earlier rounds of the same
+ * phase are aggregatorRoundId - 1, - 2, … (Chainlink, "Getting Historical Data":
+ * https://docs.chain.link/data-feeds/historical-data). History stops at the phase start.
+ * All past rounds are read in one JSON-RPC batch request; rounds the node cannot return
+ * are skipped.
+ */
+export async function readFeedHistory(
+  feed: string,
+  opts: ReadFeedOptions & { points?: number },
+): Promise<FeedPoint[]> {
+  const [round, dec] = await Promise.all([
+    ethCall(opts, feed, LATEST_ROUND_DATA),
+    ethCall(opts, feed, DECIMALS),
+  ]);
+  const decimals = Number(word(dec, 0));
+  const latestId = word(round, 0);
+  const latest: FeedPoint = {
+    roundId: latestId,
+    priceE8: scaleTo8(signed(word(round, 1)), decimals),
+    updatedAt: new Date(Number(word(round, 3)) * 1000),
+  };
+  const phase = latestId >> 64n;
+  const aggRound = latestId & ((1n << 64n) - 1n);
+  const want = BigInt(Math.max(0, Math.min((opts.points ?? 24) - 1, 200)));
+  const ids: bigint[] = [];
+  for (let r = aggRound - 1n; r >= 1n && BigInt(ids.length) < want; r--) {
+    ids.push((phase << 64n) | r);
+  }
+  if (ids.length === 0) return [latest];
+
+  const f = opts.fetchImpl ?? fetch;
+  let past: FeedPoint[] = [];
+  try {
+    const res = await f(opts.rpcUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(
+        ids.map((id, i) => ({
+          jsonrpc: '2.0',
+          id: i,
+          method: 'eth_call',
+          params: [
+            { to: feed, data: GET_ROUND_DATA + id.toString(16).padStart(64, '0') },
+            'latest',
+          ],
+        })),
+      ),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 8_000),
+    });
+    if (res.ok) {
+      const body = await res.json();
+      if (Array.isArray(body)) {
+        past = (body as { result?: unknown }[]).flatMap((b) => {
+          if (typeof b.result !== 'string' || !/^0x[0-9a-fA-F]{320,}$/.test(b.result)) return [];
+          const answer = signed(word(b.result, 1));
+          const updatedAt = Number(word(b.result, 3));
+          if (answer <= 0n || updatedAt === 0) return [];
+          return [
+            {
+              roundId: word(b.result, 0),
+              priceE8: scaleTo8(answer, decimals),
+              updatedAt: new Date(updatedAt * 1000),
+            },
+          ];
+        });
+      }
+    }
+  } catch {
+    // History is best effort; the latest answer is still real.
+  }
+  return [...past.sort((a, b) => (a.roundId < b.roundId ? -1 : 1)), latest];
+}

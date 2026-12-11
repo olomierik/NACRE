@@ -10,6 +10,14 @@ const securityHeaders = [
 
 const config: NextConfig = {
   poweredByHeader: false,
+  // Asset logos (see packages/core/src/vaults/assets.ts) go through the image proxy, so
+  // visitors' browsers only talk to our domain.
+  images: {
+    remotePatterns: [
+      { protocol: 'https', hostname: 'coin-images.coingecko.com', pathname: '/coins/images/**' },
+      { protocol: 'https', hostname: 'financialmodelingprep.com', pathname: '/image-stock/**' },
+    ],
+  },
   // Prisma's driver adapter and pg are loaded at runtime on the server, not bundled.
   serverExternalPackages: ['@aetherpay/db', '@prisma/client', '@prisma/adapter-pg', 'pg'],
   headers() {

@@ -1,4 +1,4 @@
-import { vaultPhase } from '@aetherpay/core';
+import { vaultPhase, marketLogo } from '@aetherpay/core';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { createVault } from '@/actions/vaults';
@@ -115,7 +115,7 @@ export default async function Vaults({ params }: { params: Promise<{ projectId: 
             <NewVaultForm
               action={createVault.bind(null, projectId)}
               agents={agents}
-              markets={markets}
+              markets={markets.map((m) => ({ ...m, logo: marketLogo(m.symbol) }))}
             />
           </div>
         </Card>

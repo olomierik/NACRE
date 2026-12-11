@@ -71,9 +71,10 @@ Environment variables are documented in `apps/api/.env.example`. In production:
    installs from the monorepo root and builds the workspace packages the dashboard
    depends on.
 2. Set the environment variables from `apps/dashboard/.env.example`: `DATABASE_URL`,
-   `AETHERPAY_ENCRYPTION_KEY`, `AUTH_SECRET`, `AUTH_URL`, `AUTH_GITHUB_ID`,
-   `AUTH_GITHUB_SECRET`, and a policy compiler provider if you want one.
-3. Create a GitHub OAuth app with the callback URL `<AUTH_URL>/api/auth/callback/github`.
+   `AETHERPAY_ENCRYPTION_KEY`, `AUTH_SECRET`, `AUTH_URL` and a policy compiler provider
+   if you want one.
+3. Sign-in is "Connect wallet" (Sign-In with Ethereum, `apps/dashboard/lib/siwe.ts`). No
+   OAuth app is needed; `AUTH_URL` must be the public URL because SIWE messages name its host.
 4. Don't set `AUTH_DEV_LOGIN` in production. It is ignored there anyway.
 
 The live transaction feed uses Server-Sent Events from a route handler. Each connection

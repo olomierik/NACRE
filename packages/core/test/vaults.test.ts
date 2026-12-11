@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PRICE_CHAINS,
   CRYPTO_MARKETS,
   MARKET_SEEDS,
   applyFill,
@@ -15,6 +16,8 @@ import {
   parseTradeVaultRules,
   qtyForMicros,
   readFeed,
+  readFeedHistory,
+  marketLogo,
   spendLoosenings,
   tradeLoosenings,
   validateSealSeconds,
@@ -537,5 +540,75 @@ describe('replaySpend', () => {
     expect(r).toMatchObject({ total: 5, allowed: 2, needingApproval: 1, denied: 2 });
     expect(r.byCode).toEqual({ DAILY_LIMIT: 1, DOMAIN_NOT_ALLOWED: 1 });
     expect(r.allowedMicros).toBe(1_200_000n);
+  });
+});
+
+describe('feed history', () => {
+  const pad = (v: bigint) => v.toString(16).padStart(64, '0');
+  const roundWord = (id: bigint, answer: bigint, t: number) =>
+    `0x${pad(id)}${pad(answer)}${pad(BigInt(t))}${pad(BigInt(t))}${pad(id)}`;
+  const phase = 3n << 64n;
+
+  it('walks back through earlier rounds of the same phase, oldest first', async () => {
+    const calls: unknown[] = [];
+    const fetchImpl = ((_url: string, init?: RequestInit) => {
+      const body = JSON.parse(init?.body as string) as unknown;
+      calls.push(body);
+      const answer = (data: string) => {
+        if (data === '0x313ce567') return `0x${pad(8n)}`;
+        if (data === '0xfeaf968c') return roundWord(phase | 10n, 105n * 10n ** 8n, 2_000);
+        const id = BigInt(`0x${data.slice(10)}`);
+        const r = id & ((1n << 64n) - 1n);
+        // Round 8 is missing on this node and must be skipped.
+        if (r === 8n) return '0x';
+        return roundWord(id, (100n + r - 5n) * 10n ** 8n, 1_000 + Number(r));
+      };
+      const reply = Array.isArray(body)
+        ? (body as { id: number; params: [{ data: string }] }[]).map((b) => ({
+            jsonrpc: '2.0',
+            id: b.id,
+            result: answer(b.params[0].data),
+          }))
+        : {
+            jsonrpc: '2.0',
+            id: 1,
+            result: answer((body as { params: [{ data: string }] }).params[0].data),
+          };
+      return Promise.resolve(new Response(JSON.stringify(reply)));
+    }) as typeof fetch;
+
+    const h = await readFeedHistory('0xfeed', { rpcUrl: 'https://rpc', points: 4, fetchImpl });
+    expect(h.map((p) => p.roundId & ((1n << 64n) - 1n))).toEqual([7n, 9n, 10n]);
+    expect(h.map((p) => p.priceE8 / 10n ** 8n)).toEqual([102n, 104n, 105n]);
+    const batch = calls.find(Array.isArray) as { params: [{ data: string }] }[];
+    expect(batch.map((b) => b.params[0].data.slice(0, 10))).toEqual([
+      '0x9a6fc8f5',
+      '0x9a6fc8f5',
+      '0x9a6fc8f5',
+    ]);
+  });
+
+  it('returns just the latest answer when the history batch fails', async () => {
+    const fetchImpl = ((_url: string, init?: RequestInit) => {
+      const body = JSON.parse(init?.body as string) as unknown;
+      if (Array.isArray(body)) return Promise.resolve(new Response('nope', { status: 500 }));
+      const data = (body as { params: [{ data: string }] }).params[0].data;
+      const result =
+        data === '0x313ce567' ? `0x${pad(8n)}` : roundWord(phase | 5n, 7n * 10n ** 8n, 99);
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result })));
+    }) as typeof fetch;
+    const h = await readFeedHistory('0xfeed', { rpcUrl: 'https://rpc', fetchImpl });
+    expect(h).toHaveLength(1);
+    expect(h[0]?.priceE8).toBe(7n * 10n ** 8n);
+  });
+});
+
+describe('asset logos', () => {
+  it('has a logo for every market and every price chain', () => {
+    for (const m of MARKET_SEEDS) {
+      expect(marketLogo(m.symbol), m.symbol).toMatch(/^https:\/\//);
+      expect(PRICE_CHAINS[m.priceChainId], m.symbol).toBeDefined();
+    }
+    expect(marketLogo('DOGE')).toBeNull();
   });
 });

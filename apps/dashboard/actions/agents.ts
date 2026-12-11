@@ -76,7 +76,7 @@ export async function setAgentPaused(
       agentId,
       agentName: agent.name,
       reason: reason || null,
-      by: user.email ?? user.id,
+      by: user.email ?? user.name ?? user.id,
     });
   });
   await audit(projectId, user.id, paused ? 'agent.paused' : 'agent.resumed', agentId, { reason });

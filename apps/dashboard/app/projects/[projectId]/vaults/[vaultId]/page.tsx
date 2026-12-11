@@ -4,10 +4,12 @@ import {
   replaySpend,
   vaultPhase,
   type Check,
+  marketLogo,
 } from '@aetherpay/core';
 import { getUsage, tradeVaultStatus } from '@aetherpay/db';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { AssetIcon } from '@/components/asset-icon';
 import { notFound } from 'next/navigation';
 import { deleteDraftVault, ownerSell, sealVault, updateVaultRules } from '@/actions/vaults';
 import {
@@ -168,7 +170,7 @@ export default async function VaultPage({
               kind={vault.kind}
               {...(spendRules ? { spend: spendRules } : {})}
               {...(tradeRules ? { trade: tradeRules } : {})}
-              markets={markets}
+              markets={markets.map((m) => ({ ...m, logo: marketLogo(m.symbol) }))}
               sealed={phase === 'sealed'}
             />
           </div>
@@ -298,7 +300,12 @@ async function TradeSection({
             <tbody>
               {status.positions.map((p) => (
                 <tr key={p.symbol}>
-                  <Td className="font-medium">{p.symbol}</Td>
+                  <Td className="font-medium">
+                    <span className="flex items-center gap-2">
+                      <AssetIcon src={marketLogo(p.symbol)} symbol={p.symbol} size={20} />
+                      {p.symbol}
+                    </span>
+                  </Td>
                   <Td className="text-right tabular-nums">{p.shares}</Td>
                   <Td className="text-right tabular-nums">{money(p.costUsd)}</Td>
                   <Td className="text-right tabular-nums">
@@ -348,7 +355,10 @@ async function TradeSection({
                   <Td className="text-muted-foreground">{timeAgo(o.createdAt)}</Td>
                   <Td>{o.actor}</Td>
                   <Td>
-                    {o.side} {o.symbol}
+                    <span className="inline-flex items-center gap-1.5 align-middle">
+                      <AssetIcon src={marketLogo(o.symbol)} symbol={o.symbol} size={16} />
+                      {o.side} {o.symbol}
+                    </span>
                     {o.micros !== null ? ` · ${usd(o.micros)}` : ''}
                   </Td>
                   <Td>

@@ -1,15 +1,29 @@
 import 'server-only';
-import { MARKET_SEEDS } from '@aetherpay/core';
-import { prices } from '@/lib/vaults';
+/**
+ * Landing-page data. Everything here is real: Chainlink answers read on chain, and
+ * aggregate counts from our own database. Nothing is simulated. Values are converted to
+ * plain numbers for display only (money logic elsewhere stays in integers).
+ */
+import {
+  PRICE_CHAINS,
+  MARKET_SEEDS,
+  PUBLIC_RPC_BY_CHAIN,
+  marketLogo,
+  readFeedHistory,
+  type MarketSeed,
+} from '@aetherpay/core';
+import { unstable_cache } from 'next/cache';
+import { prisma } from '@/lib/db';
 
-/** Symbols shown on the landing page (ticker and arena). */
-export const LANDING_SYMBOLS = [
+/** Markets shown with live charts on the landing page. */
+export const FEATURED = [
   'BTC',
   'ETH',
   'SOL',
   'XRP',
   'LINK',
   'ENA',
+  'BNB',
   'AVAX',
   'NVDA',
   'TSLA',
@@ -18,82 +32,138 @@ export const LANDING_SYMBOLS = [
   'GOOGL',
   'AMZN',
   'META',
-  'AMD',
   'PLTR',
   'COIN',
-  'QQQ',
+  'ANT',
 ] as const;
 
-/**
- * Rough fallback prices for the simulation when a feed cannot be read in time. They are
- * only used inside the arena, which is labelled "demo prices" in that case.
- */
-const FALLBACK: Record<string, number> = {
-  BTC: 47_000,
-  ETH: 1_450,
-  SOL: 57,
-  XRP: 0.78,
-  LINK: 7,
-  ENA: 0.1,
-  AVAX: 5.6,
-  NVDA: 127,
-  TSLA: 240,
-  AAPL: 210,
-  MSFT: 420,
-  GOOGL: 170,
-  AMZN: 190,
-  META: 520,
-  AMD: 150,
-  PLTR: 30,
-  COIN: 210,
-  QQQ: 470,
-};
+export interface BoardPoint {
+  t: number;
+  p: number;
+}
 
-export interface LandingQuote {
+export interface BoardMarket {
   symbol: string;
   name: string;
   kind: 'stock' | 'crypto';
-  /** Live Chainlink price in USD, or null when the feed did not answer in time. */
-  price: number | null;
-  updatedAt: string | null;
+  logo: string | null;
+  chain: { id: number; name: string; logo: string };
+  feed: string;
+  /** Latest Chainlink answer in USD, display only. */
+  price: number;
+  updatedAt: number;
+  roundId: string;
+  /** Last oracle updates, oldest first. */
+  history: BoardPoint[];
 }
 
-/** Live Chainlink prices for the landing page, never waiting more than `capMs`. */
-export async function landingQuotes(capMs = 2_500): Promise<LandingQuote[]> {
-  const seeds = LANDING_SYMBOLS.map((s) => MARKET_SEEDS.find((m) => m.symbol === s)).filter(
-    (m) => m !== undefined,
-  );
-  const timeout = new Promise<null>((resolve) => {
-    setTimeout(() => {
-      resolve(null);
-    }, capMs);
-  });
-  const read = await Promise.all(
-    seeds.map((m) =>
-      Promise.race([
-        prices()
-          .quote(m)
-          .catch(() => null),
-        timeout,
-      ]),
-    ),
-  );
-  return seeds.map((m, i) => {
-    const q = read[i];
+function rpcFor(chainId: number): string {
+  const env =
+    chainId === 4663
+      ? process.env.ROBINHOOD_RPC_URL
+      : chainId === 42161
+        ? process.env.ARBITRUM_RPC_URL
+        : undefined;
+  return env ?? PUBLIC_RPC_BY_CHAIN[chainId] ?? '';
+}
+
+async function readBoard(m: MarketSeed): Promise<BoardMarket | null> {
+  const chain = PRICE_CHAINS[m.priceChainId];
+  if (!chain) return null;
+  try {
+    const h = await readFeedHistory(m.feed, {
+      rpcUrl: rpcFor(m.priceChainId),
+      points: 24,
+      timeoutMs: 5_000,
+      retries: 1,
+    });
+    const last = h.at(-1);
+    if (!last) return null;
     return {
       symbol: m.symbol,
       name: m.name,
       kind: m.kind,
-      // Display only: an 8-decimal integer turned into a float for the ticker.
-      price: q ? Number(q.priceE8) / 1e8 : null,
-      updatedAt: q ? q.updatedAt.toISOString() : null,
+      logo: marketLogo(m.symbol),
+      chain: { id: chain.id, name: chain.name, logo: chain.logo },
+      feed: m.feed,
+      price: Number(last.priceE8) / 1e8,
+      updatedAt: last.updatedAt.getTime(),
+      roundId: last.roundId.toString(),
+      history: h.map((x) => ({ t: x.updatedAt.getTime(), p: Number(x.priceE8) / 1e8 })),
     };
-  });
+  } catch {
+    return null;
+  }
 }
 
-export function fallbackPrice(symbol: string): number {
-  return FALLBACK[symbol] ?? 100;
+/** Live board for the featured markets; cached for 60 s across visitors. */
+export const landingBoard = unstable_cache(
+  async (): Promise<BoardMarket[]> => {
+    const seeds = FEATURED.map((s) => MARKET_SEEDS.find((m) => m.symbol === s)).filter(
+      (m): m is MarketSeed => m !== undefined,
+    );
+    const rows = await Promise.all(seeds.map(readBoard));
+    return rows.filter((r): r is BoardMarket => r !== null);
+  },
+  ['landing-board-v1'],
+  { revalidate: 60 },
+);
+
+export interface PlatformStats {
+  sealedVaults: number;
+  agents: number;
+  ordersChecked: number;
+  ordersRefused: number;
+  halts: number;
+  paymentsChecked: number;
+  paymentsDenied: number;
 }
+
+/** Aggregate counts only (no project, agent or wallet details). Null if the DB is down. */
+export const platformStats = unstable_cache(
+  async (): Promise<PlatformStats | null> => {
+    const now = new Date();
+    const work = Promise.all([
+      prisma.vault.count({ where: { sealedAt: { not: null }, sealedUntil: { gt: now } } }),
+      prisma.agent.count(),
+      prisma.tradeOrder.count(),
+      prisma.tradeOrder.count({ where: { result: 'REFUSED' } }),
+      prisma.tradeOrder.count({ where: { result: 'HALTED' } }),
+      prisma.payment.count({ where: { direction: 'OUTBOUND' } }),
+      prisma.payment.count({ where: { direction: 'OUTBOUND', status: 'DENIED' } }),
+    ]).then(
+      ([
+        sealedVaults,
+        agents,
+        ordersChecked,
+        ordersRefused,
+        halts,
+        paymentsChecked,
+        paymentsDenied,
+      ]) => ({
+        sealedVaults,
+        agents,
+        ordersChecked,
+        ordersRefused,
+        halts,
+        paymentsChecked,
+        paymentsDenied,
+      }),
+    );
+    const cap = new Promise<null>((resolve) => {
+      setTimeout(() => {
+        resolve(null);
+      }, 4_000);
+    });
+    try {
+      return await Promise.race([work, cap]);
+    } catch {
+      return null;
+    }
+  },
+  ['landing-stats-v1'],
+  { revalidate: 60 },
+);
 
 export function formatPrice(p: number): string {
   const digits = p >= 1000 ? 0 : p >= 1 ? 2 : 4;

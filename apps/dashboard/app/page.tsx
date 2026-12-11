@@ -1,4 +1,4 @@
-import { MARKET_SEEDS } from '@aetherpay/core';
+import { PRICE_CHAINS, MARKET_SEEDS, marketLogo } from '@aetherpay/core';
 import {
   BadgeCheck,
   CandlestickChart,
@@ -9,12 +9,12 @@ import {
   ShieldAlert,
   Timer,
 } from 'lucide-react';
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { auth } from '@/auth';
-import { LiveArena, LiveTicker } from '@/components/landing/live';
-import { TerminalDemo } from '@/components/landing/terminal';
+import { AssetIcon } from '@/components/asset-icon';
+import { ConnectWallet } from '@/components/connect-wallet';
+import { LiveTicker, MarketBoard, OracleReadout, StatsStrip } from '@/components/landing/live';
 
 const STEPS = [
   {
@@ -40,15 +40,12 @@ const STEPS = [
 const btn =
   'inline-flex items-center justify-center rounded-lg px-5 py-2.5 text-sm font-medium transition-colors';
 
-function ArenaSkeleton() {
+function BoardSkeleton() {
   return (
-    <div className="space-y-4">
-      <div className="panel h-[340px] animate-pulse" />
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="panel h-44 animate-pulse" />
-        ))}
-      </div>
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className="panel h-44 animate-pulse" />
+      ))}
     </div>
   );
 }
@@ -56,8 +53,9 @@ function ArenaSkeleton() {
 export default async function Home() {
   const session = await auth();
   if (session?.user.id) redirect('/projects');
-  const stocks = MARKET_SEEDS.filter((m) => m.kind === 'stock').map((m) => m.symbol);
-  const coins = MARKET_SEEDS.filter((m) => m.kind === 'crypto').map((m) => m.symbol);
+  const stocks = MARKET_SEEDS.filter((m) => m.kind === 'stock');
+  const coins = MARKET_SEEDS.filter((m) => m.kind === 'crypto');
+  const chains = Object.values(PRICE_CHAINS);
 
   return (
     <div className="landing relative min-h-screen overflow-x-hidden">
@@ -76,18 +74,15 @@ export default async function Home() {
           AETHERPAY
         </span>
         <nav className="flex items-center gap-6 text-sm text-[var(--l-dim)]">
-          <a href="#arena" className="hidden hover:text-[var(--l-text)] sm:inline">
-            Arena
+          <a href="#live" className="hidden hover:text-[var(--l-text)] sm:inline">
+            Live markets
           </a>
           <a href="#how" className="hidden hover:text-[var(--l-text)] sm:inline">
             How it works
           </a>
-          <Link
-            href="/signin"
-            className={`${btn} border border-[var(--l-line)] py-1.5 text-[var(--l-text)] hover:border-[var(--l-cyan)]`}
-          >
-            Sign in
-          </Link>
+          <ConnectWallet
+            className={`${btn} gap-2 border border-[var(--l-line)] py-1.5 text-[var(--l-text)] hover:border-[var(--l-cyan)]`}
+          />
         </nav>
       </header>
 
@@ -109,23 +104,21 @@ export default async function Home() {
               bad day.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <Link
-                href="/signin"
-                className={`${btn} bg-[var(--l-cyan)] text-[#04060c] shadow-[0_0_30px_-6px_var(--l-cyan)] hover:bg-white`}
-              >
-                Start free with GitHub
-              </Link>
+              <ConnectWallet
+                label="Connect wallet to start"
+                className={`${btn} gap-2 bg-[var(--l-cyan)] text-[#04060c] shadow-[0_0_30px_-6px_var(--l-cyan)] hover:bg-white`}
+              />
               <a
-                href="#arena"
+                href="#live"
                 className={`${btn} border border-[var(--l-line)] text-[var(--l-text)] hover:border-[var(--l-violet)]`}
               >
-                Watch the arena
+                See live markets
               </a>
             </div>
             <dl className="mt-10 grid max-w-lg grid-cols-3 gap-6">
               {[
-                ['47', 'markets'],
-                ['9', 'rules per trade'],
+                [String(MARKET_SEEDS.length), 'markets'],
+                [String(chains.length), 'price chains'],
                 ['0', 'ways to unlock early'],
               ].map(([v, k]) => (
                 <div key={k}>
@@ -135,25 +128,31 @@ export default async function Home() {
               ))}
             </dl>
           </div>
-          <TerminalDemo />
+          <Suspense fallback={<div className="panel h-[365px] animate-pulse" />}>
+            <OracleReadout />
+          </Suspense>
         </section>
 
         <Suspense fallback={<div className="h-9 border-y border-[var(--l-line)]" />}>
           <LiveTicker />
         </Suspense>
 
-        <section id="arena" className="mx-auto max-w-7xl scroll-mt-6 px-6 py-16">
+        <section id="live" className="mx-auto max-w-7xl scroll-mt-6 px-6 py-16">
           <div className="mb-6 max-w-2xl">
-            <p className="hud-label">Arena</p>
-            <h2 className="mt-2 text-3xl font-semibold">Five agents. Five sealed vaults.</h2>
+            <p className="hud-label">Live markets</p>
+            <h2 className="mt-2 text-3xl font-semibold">The prices your agents trade at</h2>
             <p className="mt-2 text-[var(--l-dim)]">
-              Each simulated agent trades its own way. Every order flies into the sealed core; green
-              ones reach the market, red ones are stopped by a rule, and an agent that hits its loss
-              limit halts itself until its session ends.
+              Every line is a feed’s real last oracle updates, read from Robinhood Chain and
+              Arbitrum. Click a card to see the feed on Chainlink.
             </p>
           </div>
-          <Suspense fallback={<ArenaSkeleton />}>
-            <LiveArena />
+          <Suspense fallback={null}>
+            <div className="mb-6">
+              <StatsStrip />
+            </div>
+          </Suspense>
+          <Suspense fallback={<BoardSkeleton />}>
+            <MarketBoard />
           </Suspense>
         </section>
 
@@ -271,22 +270,42 @@ export default async function Home() {
               Robinhood Chain stock tokens and major coins, each priced by a Chainlink feed we
               checked on chain. No meme coins.
             </p>
-            <div className="mt-6 flex flex-wrap gap-2">
-              {stocks.map((s) => (
-                <span
-                  key={s}
-                  className="rounded-md border border-[var(--l-line)] px-2 py-1 font-mono text-xs text-[var(--l-cyan)]"
+            {[
+              ['Stock tokens', stocks],
+              ['Coins', coins],
+            ].map(([title, list]) => (
+              <div key={title as string} className="mt-6">
+                <p className="hud-label">{title as string}</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {(list as typeof stocks).map((m) => {
+                    const chain = PRICE_CHAINS[m.priceChainId];
+                    return (
+                      <span
+                        key={m.symbol}
+                        title={`${m.name} · priced on ${chain?.name ?? ''}`}
+                        className="flex items-center gap-2 rounded-lg border border-[var(--l-line)] bg-black/20 py-1 pr-2.5 pl-1 font-mono text-xs"
+                      >
+                        <AssetIcon src={marketLogo(m.symbol)} symbol={m.symbol} size={20} />
+                        {m.symbol}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+            <div className="mt-8 flex flex-wrap items-center gap-4">
+              <span className="hud-label">Priced on</span>
+              {chains.map((c) => (
+                <a
+                  key={c.id}
+                  href={c.explorer}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center gap-2 rounded-lg border border-[var(--l-line)] px-3 py-1.5 text-sm hover:border-[var(--l-cyan)]"
                 >
-                  {s}
-                </span>
-              ))}
-              {coins.map((s) => (
-                <span
-                  key={s}
-                  className="rounded-md border border-[var(--l-line)] px-2 py-1 font-mono text-xs text-[var(--l-amber)]"
-                >
-                  {s}
-                </span>
+                  <AssetIcon src={c.logo} symbol={c.name} size={20} />
+                  {c.name}
+                </a>
               ))}
             </div>
           </div>
@@ -296,10 +315,10 @@ export default async function Home() {
       <footer className="relative z-10 border-t border-[var(--l-line)]">
         <div className="mx-auto max-w-7xl px-6 py-8 text-xs text-[var(--l-dim)]">
           <p>
-            The arena is a simulation and the terminal is an illustration. Trading vaults use
-            simulated balances today; real-money vaults with on-chain custody will come only after
-            an independent security audit. AetherPay does not give investment advice and does not
-            recommend any asset.
+            Prices are live Chainlink answers read on chain. Trading vaults run on paper balances at
+            those prices today; real-money vaults with on-chain custody will come only after an
+            independent security audit. Logos belong to their owners and identify the assets only.
+            AetherPay does not give investment advice and does not recommend any asset.
           </p>
           <p className="mt-2 font-mono">© {new Date().getFullYear()} AETHERPAY</p>
         </div>
