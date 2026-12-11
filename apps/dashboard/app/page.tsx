@@ -15,7 +15,13 @@ import { auth } from '@/auth';
 import { AppShell } from '@/components/app-shell';
 import { AssetIcon } from '@/components/asset-icon';
 import { ConnectWallet } from '@/components/connect-wallet';
-import { LiveTicker, MarketBoard, OracleReadout, StatsStrip } from '@/components/landing/live';
+import {
+  LiveTicker,
+  MarketBoard,
+  OracleReadout,
+  ScoreboardTeaser,
+  StatsStrip,
+} from '@/components/landing/live';
 
 const STEPS = [
   {
@@ -200,6 +206,7 @@ export default async function Home() {
                     'Order size, total holdings and buys-per-session caps',
                     'Losing-streak stop and a cooldown after each losing sale',
                     'Stale prices refused; selling to get out is always allowed',
+                    'Optional trading bot: a backtested strategy places the orders',
                   ].map((t) => (
                     <li key={t} className="flex gap-2">
                       <span className="text-[var(--l-violet)]">▸</span>
@@ -208,11 +215,15 @@ export default async function Home() {
                   ))}
                 </ul>
                 <p className="mt-5 font-mono text-[11px] text-[var(--l-amber)]">
-                  PAPER MONEY FOR NOW · REAL PRICES, SIMULATED BALANCE
+                  PAPER TO START · LIVE = REAL UNISWAP SWAPS SIGNED BY THE AGENT’S OWN WALLET
                 </p>
               </div>
             </div>
           </section>
+
+          <Suspense fallback={null}>
+            <ScoreboardTeaser />
+          </Suspense>
 
           <section id="how" className="mx-auto max-w-7xl scroll-mt-6 px-6 py-20">
             <p className="hud-label">How it works</p>

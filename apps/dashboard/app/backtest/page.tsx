@@ -267,7 +267,7 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
 
                 {result && hold ? (
                   <>
-                    <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                    <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
                       {[
                         ['Return', pct(result.returnBps), tone(result.returnBps)],
                         ['Buy and hold', pct(hold.returnBps), tone(hold.returnBps)],
@@ -277,7 +277,7 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
                           'text-[var(--l-amber)]',
                         ],
                         ['Sharpe', (result.sharpeX100 / 100).toFixed(2), ''],
-                        ['Round trips', `${result.roundTrips} (${result.wins} won)`, ''],
+                        ['Trades won', `${result.wins} of ${result.roundTrips}`, ''],
                         ['Time in market', `${(result.exposureBps / 100).toFixed(0)}%`, ''],
                       ].map(([k, v, c]) => (
                         <div
@@ -285,7 +285,9 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
                           className="rounded-lg border border-[var(--l-line)] bg-black/20 p-3"
                         >
                           <dt className="hud-label">{k}</dt>
-                          <dd className={`mt-1 font-mono text-lg ${c ?? ''}`}>{v}</dd>
+                          <dd className={`mt-1 font-mono text-lg whitespace-nowrap ${c ?? ''}`}>
+                            {v}
+                          </dd>
                         </div>
                       ))}
                     </dl>
