@@ -25,7 +25,7 @@ const ROUTER_ABI = parseAbi([
   'function exactInputSingle((address tokenIn, address tokenOut, uint24 fee, address recipient, uint256 amountIn, uint256 amountOutMinimum, uint160 sqrtPriceLimitX96) params) payable returns (uint256 amountOut)',
 ]);
 const TRANSFER = keccak256(toHex('Transfer(address,address,uint256)'));
-const topicAddr = (a: string) => `0x${a.slice(2).toLowerCase().padStart(64, '0')}`;
+const topicAddr = (a: string): Hex => `0x${a.slice(2).toLowerCase().padStart(64, '0')}`;
 
 function chain(over: Partial<LiveChain> = {}): LiveChain {
   return {
@@ -124,11 +124,12 @@ describe('live swaps', () => {
     if (!r.ok) throw new Error(r.reason);
     const plan = r.plan;
     const weth = LIVE_TOKENS.ETH?.address as `0x${string}`;
-    const mined = {
+    type Mined = NonNullable<Awaited<ReturnType<LiveChain['transaction']>>>;
+    const mined: Mined = {
       from: WALLET,
       to: UNISWAP.swapRouter02,
       input: plan.swapData,
-      status: 'success' as const,
+      status: 'success',
       logs: [
         {
           address: LIVE_USDC.address,
@@ -173,7 +174,7 @@ describe('live swaps', () => {
     );
     expect(tampered.ok ? '' : tampered.reason).toMatch(/not the swap this order built/);
     const reverted = await verifyLiveSwap(
-      chain({ transaction: () => Promise.resolve({ ...mined, status: 'reverted' as const }) }),
+      chain({ transaction: () => Promise.resolve<Mined>({ ...mined, status: 'reverted' }) }),
       plan,
       '0xab',
     );
