@@ -1,0 +1,38 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "ui": "stream",
+  "globalEnv": ["NEXT_PUBLIC_*"],
+  "globalPassThroughEnv": [
+    "NODE_ENV",
+    "LOG_LEVEL",
+    "DATABASE_URL",
+    "DIRECT_URL",
+    "TEST_DATABASE_URL",
+    "AETHERPAY_ENCRYPTION_KEY",
+    "API_HOST",
+    "API_PORT",
+    "AUTH_SECRET",
+    "AUTH_URL",
+    "AUTH_GITHUB_ID",
+    "AUTH_GITHUB_SECRET",
+    "AUTH_DEV_LOGIN",
+    "POLICY_LLM_PROVIDER",
+    "POLICY_LLM_MODEL",
+    "POLICY_LLM_BASE_URL",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "XAI_API_KEY",
+    "DEFAULT_FACILITATORS",
+    "WEBHOOK_ALLOW_PRIVATE_URLS"
+  ],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
+    },
+    "typecheck": { "dependsOn": ["^build"] },
+    "lint": { "dependsOn": ["^build"] },
+    "test": { "dependsOn": ["^build"], "outputs": [] },
+    "dev": { "dependsOn": ["^build"], "cache": false, "persistent": true }
+  }
+}

@@ -1,0 +1,26 @@
+node_modules/
+dist/
+.next/
+out/
+coverage/
+.turbo/
+*.tsbuildinfo
+next-env.d.ts
+
+# env: never commit real secrets
+.env
+.env.*
+!.env.example
+
+.DS_Store
+*.log
+
+# generated Prisma client
+packages/db/src/generated/
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/

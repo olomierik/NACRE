@@ -1,0 +1,8 @@
+pnpm-lock.yaml
+dist
+.next
+coverage
+.turbo
+next-env.d.ts
+packages/db/src/generated
+python
