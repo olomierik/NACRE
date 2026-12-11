@@ -10,6 +10,7 @@ import {
   microsForQty,
   microsToDecimal,
   needsApproval,
+  orderRequestSchema,
   parseSpendVaultRules,
   parseTradeVaultRules,
   qtyForMicros,
@@ -25,6 +26,31 @@ import {
 
 const USD = 1_000_000n;
 const now = new Date('2026-12-11T15:00:00Z');
+
+describe('order request', () => {
+  it('accepts USD amounts with up to 6 decimals', () => {
+    for (const amountUsd of ['50', '0.5', '12.345678', '999999999']) {
+      expect(orderRequestSchema.safeParse({ side: 'buy', symbol: 'nvda', amountUsd }).success).toBe(
+        true,
+      );
+    }
+    expect(orderRequestSchema.parse({ side: 'buy', symbol: ' btc ', amountUsd: '5' }).symbol).toBe(
+      'BTC',
+    );
+  });
+
+  it('rejects malformed amounts and a missing amount', () => {
+    for (const amountUsd of ['', 'd', '1e3', '-5', '1.1234567', '1,000', '5.', 'dd.d']) {
+      expect(orderRequestSchema.safeParse({ side: 'buy', symbol: 'BTC', amountUsd }).success).toBe(
+        false,
+      );
+    }
+    expect(orderRequestSchema.safeParse({ side: 'buy', symbol: 'BTC' }).success).toBe(false);
+    expect(orderRequestSchema.safeParse({ side: 'sell', symbol: 'BTC', all: true }).success).toBe(
+      true,
+    );
+  });
+});
 
 describe('seal', () => {
   it('bounds the seal length', () => {

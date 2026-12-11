@@ -132,7 +132,7 @@ export const orderRequestSchema = z
     /** USD to spend (buy) or to sell at the current price (sell). */
     amountUsd: z
       .string()
-      .regex(/^d{1,9}(.d{1,6})?$/)
+      .regex(/^\d{1,9}(\.\d{1,6})?$/)
       .optional(),
     /** Sell the whole position. */
     all: z.boolean().optional(),
