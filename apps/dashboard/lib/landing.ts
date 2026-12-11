@@ -122,33 +122,37 @@ export interface PlatformStats {
 /** Aggregate counts only (no project, agent or wallet details). Null if the DB is down. */
 export const platformStats = unstable_cache(
   async (): Promise<PlatformStats | null> => {
+    if (!process.env.DATABASE_URL) return null;
     const now = new Date();
-    const work = Promise.all([
-      prisma.vault.count({ where: { sealedAt: { not: null }, sealedUntil: { gt: now } } }),
-      prisma.agent.count(),
-      prisma.tradeOrder.count(),
-      prisma.tradeOrder.count({ where: { result: 'REFUSED' } }),
-      prisma.tradeOrder.count({ where: { result: 'HALTED' } }),
-      prisma.payment.count({ where: { direction: 'OUTBOUND' } }),
-      prisma.payment.count({ where: { direction: 'OUTBOUND', status: 'DENIED' } }),
-    ]).then(
-      ([
-        sealedVaults,
-        agents,
-        ordersChecked,
-        ordersRefused,
-        halts,
-        paymentsChecked,
-        paymentsDenied,
-      ]) => ({
-        sealedVaults,
-        agents,
-        ordersChecked,
-        ordersRefused,
-        halts,
-        paymentsChecked,
-        paymentsDenied,
-      }),
+    // Wrapped so a synchronous throw (e.g. client creation) also becomes "no stats".
+    const work = Promise.resolve().then(() =>
+      Promise.all([
+        prisma.vault.count({ where: { sealedAt: { not: null }, sealedUntil: { gt: now } } }),
+        prisma.agent.count(),
+        prisma.tradeOrder.count(),
+        prisma.tradeOrder.count({ where: { result: 'REFUSED' } }),
+        prisma.tradeOrder.count({ where: { result: 'HALTED' } }),
+        prisma.payment.count({ where: { direction: 'OUTBOUND' } }),
+        prisma.payment.count({ where: { direction: 'OUTBOUND', status: 'DENIED' } }),
+      ]).then(
+        ([
+          sealedVaults,
+          agents,
+          ordersChecked,
+          ordersRefused,
+          halts,
+          paymentsChecked,
+          paymentsDenied,
+        ]) => ({
+          sealedVaults,
+          agents,
+          ordersChecked,
+          ordersRefused,
+          halts,
+          paymentsChecked,
+          paymentsDenied,
+        }),
+      ),
     );
     const cap = new Promise<null>((resolve) => {
       setTimeout(() => {
