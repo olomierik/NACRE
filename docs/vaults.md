@@ -112,7 +112,10 @@ orders pass the same sealed rules; in LIVE mode they wait for the agent's signat
 `/backtest` (public) and `GET /v1/public/backtest?symbol=BTC&strategy=sma_cross&feeBps=10`
 test any strategy on about six months of the market's actual Chainlink rounds: signal at a
 close, trade at the next price, fees on both sides, results against buy-and-hold. Past
-results do not predict future ones.
+results do not predict future ones. The page leads with a **walk-forward scoreboard**: for each
+market, the active strategy with the best return on the first half of its history (by time) is
+picked, then scored only on the second half, which it never saw. Each market opens on that pick.
+Markets with under two weeks of unseen data are left out.
 
 ### MCP server
 

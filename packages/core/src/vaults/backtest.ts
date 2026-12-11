@@ -390,6 +390,64 @@ export function compareStrategies(series: readonly PricePoint[], feeBps = 10): B
   );
 }
 
+/** Out-of-sample check of picking the best strategy: see {@link walkForward}. */
+export interface WalkForwardResult {
+  /** The active strategy that returned most on the first part of the history (default settings). */
+  pick: StrategyId;
+  /** Where the history was split (epoch ms): the pick saw only data before this. */
+  splitAt: number;
+  /** The pick's return on the part it was chosen on, basis points. */
+  inSampleBps: number;
+  /** The pick's return after the split, on data it never saw, basis points. */
+  outSampleBps: number;
+  /** Buying and holding over the same unseen part, basis points. */
+  outBuyHoldBps: number;
+  /** Days covered by the unseen part. */
+  outDays: number;
+}
+
+/**
+ * Walk-forward test: choose the active strategy (not buy-and-hold, which is the benchmark)
+ * with the best return on the first `trainShare` of the history's time span, then measure
+ * that choice only on the rest. The indicators warm up on the
+ * earlier data but every signal uses past prices only, so the unseen part is a fair test of
+ * "pick the best backtest and run it". Returns null when the history is too short.
+ */
+export function walkForward(
+  series: readonly PricePoint[],
+  feeBps = 10,
+  trainShare = 0.5,
+): WalkForwardResult | null {
+  const pts = cleanSeries(series);
+  if (pts.length < 80) return null;
+  const first = pts[0];
+  const last = pts.at(-1);
+  if (!first || !last) return null;
+  const splitT = first.t + (last.t - first.t) * trainShare;
+  const cut = pts.findIndex((x) => x.t >= splitT);
+  const split = pts[cut];
+  // Too little unseen data says nothing: at least 40 rounds to choose on, 20 to test on,
+  // and two weeks of unseen time.
+  if (!split || cut < 40 || pts.length - cut < 20 || last.t - split.t < 14 * 86_400_000)
+    return null;
+  const best = compareStrategies(pts.slice(0, cut + 1), feeBps).find(
+    (r) => r.strategy !== 'buy_hold',
+  );
+  if (!best) return null;
+  const full = runBacktest(pts, best.strategy, {}, feeBps);
+  const at = (eq: readonly { t: number; v: number }[]) =>
+    eq.find((e) => e.t >= split.t)?.v ?? 10_000;
+  const endV = full.equity.at(-1)?.v ?? 10_000;
+  return {
+    pick: best.strategy,
+    splitAt: split.t,
+    inSampleBps: best.returnBps,
+    outSampleBps: Math.round((endV / at(full.equity) - 1) * 10_000),
+    outBuyHoldBps: Math.round((last.p / split.p - 1) * 10_000),
+    outDays: Math.round((last.t - split.t) / 86_400_000),
+  };
+}
+
 /** A trade vault's trading bot: which strategy, on which market, with what order size. */
 export const botConfigSchema = z
   .object({

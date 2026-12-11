@@ -7,6 +7,7 @@ import {
   marketLogo,
   resolveParams,
   runBacktest,
+  walkForward,
   type StrategyId,
 } from '@aetherpay/core';
 import type { Metadata } from 'next';
@@ -27,10 +28,22 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const symbol =
     MARKET_SEEDS.find((m) => m.symbol === (sp.symbol ?? 'BTC').toUpperCase())?.symbol ?? 'BTC';
+  const feeBps = Math.min(500, Math.max(0, Number(sp.feeBps ?? 10) || 0));
+  // Every featured market's history (cached by the API), for the scoreboard.
+  const board = await Promise.all(
+    FEATURED_SYMBOLS.map(async (s) => {
+      const snap = await marketSeries(s);
+      const pts = snap ? toPricePoints(snap) : [];
+      return { symbol: s, pts, wf: walkForward(pts, feeBps) };
+    }),
+  );
+  const scored = board.flatMap((b) => (b.wf ? [{ symbol: b.symbol, wf: b.wf }] : []));
+  const beat = scored.filter((b) => b.wf.outSampleBps > b.wf.outBuyHoldBps).length;
+  const positive = scored.filter((b) => b.wf.outSampleBps > 0).length;
+  const mine = board.find((b) => b.symbol === symbol);
   const strategy: StrategyId = STRATEGY_IDS.includes(sp.strategy as StrategyId)
     ? (sp.strategy as StrategyId)
-    : 'sma_cross';
-  const feeBps = Math.min(500, Math.max(0, Number(sp.feeBps ?? 10) || 0));
+    : (mine?.wf?.pick ?? 'sma_cross');
   const given: Record<string, number> = {};
   for (const [k, v] of Object.entries(sp)) {
     if (k.startsWith('p_') && v && /^\d{1,4}$/.test(v)) given[k.slice(2)] = Number(v);
@@ -39,8 +52,9 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
   const info = STRATEGIES.find((s) => s.id === strategy);
   const market = MARKET_SEEDS.find((m) => m.symbol === symbol);
 
-  const series = await marketSeries(symbol);
-  const pts = series ? toPricePoints(series) : [];
+  const series = mine ? null : await marketSeries(symbol);
+  const pts = mine ? mine.pts : series ? toPricePoints(series) : [];
+  const wf = mine?.wf ?? walkForward(pts, feeBps);
   const result = pts.length > 10 ? runBacktest(pts, strategy, params, feeBps) : null;
   const hold = pts.length > 10 ? runBacktest(pts, 'buy_hold', {}, feeBps) : null;
   const ranking = pts.length > 10 ? compareStrategies(pts, feeBps) : [];
@@ -61,6 +75,98 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
             Spot only: fully in the asset or in cash. Past results do not predict future ones; this
             is a research tool, not investment advice.
           </p>
+
+          {scored.length > 0 ? (
+            <section className="panel mt-8 overflow-hidden">
+              <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--l-line)] p-5">
+                <div>
+                  <p className="hud-label">Walk-forward scoreboard</p>
+                  <h2 className="mt-1 text-xl font-semibold">
+                    Best backtest picked on old data, scored on data it never saw
+                  </h2>
+                  <p className="mt-1 max-w-2xl text-sm text-[var(--l-dim)]">
+                    For each market the strategy with the best return on the first half of its
+                    history is chosen, then judged only on the second half. That is the honest test
+                    of &ldquo;run the best backtest&rdquo;: no hindsight.
+                  </p>
+                </div>
+                <div className="flex gap-6">
+                  <div>
+                    <p className="hud-label">Beat buy and hold</p>
+                    <p className="font-mono text-3xl text-[var(--l-cyan)]">
+                      {beat}/{scored.length}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="hud-label">Made money</p>
+                    <p className="font-mono text-3xl text-[var(--l-green)]">
+                      {positive}/{scored.length}
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="text-left text-[var(--l-dim)]">
+                    <tr>
+                      <th className="px-5 py-2 font-normal">Market</th>
+                      <th className="py-2 font-normal">Picked strategy</th>
+                      <th className="py-2 text-right font-normal">Unseen period</th>
+                      <th className="py-2 text-right font-normal">Buy and hold</th>
+                      <th className="py-2 pr-5 text-right font-normal">Edge</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...scored]
+                      .sort(
+                        (a, b) =>
+                          b.wf.outSampleBps -
+                          b.wf.outBuyHoldBps -
+                          (a.wf.outSampleBps - a.wf.outBuyHoldBps),
+                      )
+                      .map((b) => {
+                        const edge = b.wf.outSampleBps - b.wf.outBuyHoldBps;
+                        return (
+                          <tr
+                            key={b.symbol}
+                            className={`border-t border-[var(--l-line)] ${b.symbol === symbol ? 'bg-[var(--l-cyan)]/5' : ''}`}
+                          >
+                            <td className="px-5 py-2">
+                              <Link
+                                href={`/backtest?symbol=${b.symbol}&feeBps=${String(feeBps)}`}
+                                className="flex items-center gap-2 hover:text-[var(--l-cyan)]"
+                              >
+                                <AssetIcon src={marketLogo(b.symbol)} symbol={b.symbol} size={18} />
+                                {b.symbol}
+                              </Link>
+                            </td>
+                            <td className="py-2 text-[var(--l-dim)]">
+                              {STRATEGIES.find((x) => x.id === b.wf.pick)?.name}
+                            </td>
+                            <td className={`py-2 text-right font-mono ${tone(b.wf.outSampleBps)}`}>
+                              {pct(b.wf.outSampleBps)}
+                            </td>
+                            <td className={`py-2 text-right font-mono ${tone(b.wf.outBuyHoldBps)}`}>
+                              {pct(b.wf.outBuyHoldBps)}
+                            </td>
+                            <td className={`py-2 pr-5 text-right font-mono ${tone(edge)}`}>
+                              {pct(edge)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+              <p className="border-t border-[var(--l-line)] px-5 py-3 text-xs text-[var(--l-dim)]">
+                Default settings, {feeBps / 100}% fee per trade, unseen periods of{' '}
+                {Math.min(...scored.map((b) => b.wf.outDays))}–
+                {Math.max(...scored.map((b) => b.wf.outDays))} days (the second half of each
+                market's history). A small sample of one period: a research result, not a promise or
+                advice.
+              </p>
+            </section>
+          ) : null}
 
           {/* Market picker */}
           <div className="mt-8 flex flex-wrap gap-2">
@@ -108,7 +214,7 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
                     {info?.name} on {symbol}
                     <span className="text-sm font-normal text-[var(--l-dim)]">{market?.name}</span>
                   </h2>
-                  {series ? (
+                  {pts.length > 0 ? (
                     <span className="text-xs text-[var(--l-dim)]">
                       {pts.length} oracle rounds ·{' '}
                       {new Date(pts[0]?.t ?? 0).toLocaleDateString('en-US', {
@@ -161,7 +267,7 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
 
                 {result && hold ? (
                   <>
-                    <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                    <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
                       {[
                         ['Return', pct(result.returnBps), tone(result.returnBps)],
                         ['Buy and hold', pct(hold.returnBps), tone(hold.returnBps)],
@@ -171,7 +277,7 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
                           'text-[var(--l-amber)]',
                         ],
                         ['Sharpe', (result.sharpeX100 / 100).toFixed(2), ''],
-                        ['Round trips', `${result.roundTrips} (${result.wins} won)`, ''],
+                        ['Trades won', `${result.wins} of ${result.roundTrips}`, ''],
                         ['Time in market', `${(result.exposureBps / 100).toFixed(0)}%`, ''],
                       ].map(([k, v, c]) => (
                         <div
@@ -179,7 +285,9 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
                           className="rounded-lg border border-[var(--l-line)] bg-black/20 p-3"
                         >
                           <dt className="hud-label">{k}</dt>
-                          <dd className={`mt-1 font-mono text-lg ${c ?? ''}`}>{v}</dd>
+                          <dd className={`mt-1 font-mono text-lg whitespace-nowrap ${c ?? ''}`}>
+                            {v}
+                          </dd>
                         </div>
                       ))}
                     </dl>
@@ -215,6 +323,36 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
                   </p>
                 )}
               </div>
+
+              {wf ? (
+                <div className="panel p-5">
+                  <p className="hud-label">Walk-forward on {symbol}</p>
+                  <p className="mt-2 text-sm">
+                    Chosen on data before{' '}
+                    {new Date(wf.splitAt).toLocaleDateString('en-US', {
+                      month: 'short',
+                      day: 'numeric',
+                    })}
+                    :{' '}
+                    <Link
+                      href={href({ strategy: wf.pick })}
+                      className="font-semibold text-[var(--l-cyan)] hover:underline"
+                    >
+                      {STRATEGIES.find((x) => x.id === wf.pick)?.name}
+                    </Link>{' '}
+                    ({pct(wf.inSampleBps)} there). On the next {wf.outDays} days, which it never
+                    saw, it made{' '}
+                    <span className={`font-mono font-semibold ${tone(wf.outSampleBps)}`}>
+                      {pct(wf.outSampleBps)}
+                    </span>{' '}
+                    against{' '}
+                    <span className={`font-mono ${tone(wf.outBuyHoldBps)}`}>
+                      {pct(wf.outBuyHoldBps)}
+                    </span>{' '}
+                    for buy and hold.
+                  </p>
+                </div>
+              ) : null}
 
               {ranking.length > 0 ? (
                 <div className="panel overflow-x-auto p-5">
