@@ -8,6 +8,7 @@ import {
   parseUsd,
   priceMicros,
   sellerEventBatchSchema,
+  MarketBoard,
 } from '@aetherpay/core';
 import {
   placeOrder,
@@ -54,6 +55,8 @@ export interface AppDeps {
   rateLimitPerSecond?: number;
   /** Chainlink price reader for trade vaults (default: public RPC endpoints). */
   prices?: PriceSource;
+  /** Public market board (landing page charts). Default: built on `prices`. */
+  board?: MarketBoard;
 }
 
 type Env = { Variables: AppVariables };
@@ -100,6 +103,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
   const app = new Hono<Env>();
   const limiter = new RateLimiter(deps.rateLimitPerSecond ?? 50);
   const prices = deps.prices ?? new PriceSource();
+  const board = deps.board ?? new MarketBoard({ rpcFor: (id) => prices.rpcFor(id) });
 
   app.use('*', async (c, next) => {
     const requestId = c.req.header('x-request-id')?.slice(0, 64) ?? randomUUID();
@@ -143,6 +147,13 @@ export function createApp(deps: AppDeps): Hono<Env> {
   };
 
   app.get('/health', (c) => c.json({ ok: true }));
+
+  // Public, read-only: featured markets' last Chainlink updates (no account data).
+  app.get('/v1/public/board', async (c) => {
+    const snap = await board.snapshot();
+    c.header('Cache-Control', 'public, max-age=30');
+    return c.json(snap);
+  });
   app.get('/ready', async (c) => {
     await prisma.$queryRaw`SELECT 1`;
     return c.json({ ok: true });

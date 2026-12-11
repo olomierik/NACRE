@@ -5,37 +5,20 @@ import 'server-only';
  * plain numbers for display only (money logic elsewhere stays in integers).
  */
 import {
+  FEATURED_SYMBOLS,
   PRICE_CHAINS,
   MARKET_SEEDS,
   PUBLIC_RPC_BY_CHAIN,
   marketLogo,
   readFeedHistory,
+  type BoardSnapshot,
   type MarketSeed,
 } from '@aetherpay/core';
 import { unstable_cache } from 'next/cache';
 import { prisma } from '@/lib/db';
 
 /** Markets shown with live charts on the landing page. */
-export const FEATURED = [
-  'BTC',
-  'ETH',
-  'SOL',
-  'XRP',
-  'LINK',
-  'ENA',
-  'BNB',
-  'AVAX',
-  'NVDA',
-  'TSLA',
-  'AAPL',
-  'MSFT',
-  'GOOGL',
-  'AMZN',
-  'META',
-  'PLTR',
-  'COIN',
-  'ANT',
-] as const;
+export const FEATURED = FEATURED_SYMBOLS;
 
 export interface BoardPoint {
   t: number;
@@ -96,9 +79,50 @@ async function readBoard(m: MarketSeed, retries = 1): Promise<BoardMarket | null
   }
 }
 
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'https://api.ericacfo.com';
+
+/**
+ * The board as served by our API, which reads the feeds from one long-lived server (shared
+ * serverless IPs get rate-limited by public RPCs). Null if the API is unreachable.
+ */
+async function boardFromApi(): Promise<BoardMarket[] | null> {
+  try {
+    const res = await fetch(`${API_URL}/v1/public/board`, {
+      signal: AbortSignal.timeout(8_000),
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const snap = (await res.json()) as BoardSnapshot;
+    const rows = snap.markets.flatMap((e): BoardMarket[] => {
+      const chain = PRICE_CHAINS[e.priceChainId];
+      if (!chain) return [];
+      return [
+        {
+          symbol: e.symbol,
+          name: e.name,
+          kind: e.kind,
+          logo: marketLogo(e.symbol),
+          chain: { id: chain.id, name: chain.name, logo: chain.logo },
+          feed: e.feed,
+          price: Number(e.priceE8) / 1e8,
+          updatedAt: Date.parse(e.updatedAt),
+          roundId: e.roundId,
+          history: e.history.map((p) => ({ t: p.t, p: Number(p.p) / 1e8 })),
+        },
+      ];
+    });
+    return rows.length > 0 ? rows : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Live board for the featured markets; cached for 60 s across visitors. */
 export const landingBoard = unstable_cache(
   async (): Promise<BoardMarket[]> => {
+    const fromApi = await boardFromApi();
+    if (fromApi) return fromApi;
+    // Fallback: read the feeds directly.
     const seeds = FEATURED.map((s) => MARKET_SEEDS.find((m) => m.symbol === s)).filter(
       (m): m is MarketSeed => m !== undefined,
     );
@@ -118,7 +142,7 @@ export const landingBoard = unstable_cache(
     }
     return rows.filter((r): r is BoardMarket => r !== null);
   },
-  ['landing-board-v3'],
+  ['landing-board-v4'],
   { revalidate: 60 },
 );
 

@@ -3,6 +3,7 @@ import {
   PRICE_CHAINS,
   CRYPTO_MARKETS,
   MARKET_SEEDS,
+  MarketBoard,
   applyFill,
   replayAccount,
   replaySpend,
@@ -610,5 +611,81 @@ describe('asset logos', () => {
       expect(PRICE_CHAINS[m.priceChainId], m.symbol).toBeDefined();
     }
     expect(marketLogo('DOGE')).toBeNull();
+  });
+});
+
+describe('market board', () => {
+  const pad = (v: bigint) => v.toString(16).padStart(64, '0');
+  const word = (id: bigint, answer: bigint, t: number) =>
+    `0x${pad(id)}${pad(answer)}${pad(BigInt(t))}${pad(BigInt(t))}${pad(id)}`;
+  const phase = 1n << 64n;
+
+  function rpc(opts: { failBatch: () => boolean; latest: () => bigint }) {
+    let calls = 0;
+    const fetchImpl = ((_u: string, init?: RequestInit) => {
+      calls++;
+      const body = JSON.parse(init?.body as string) as unknown;
+      if (Array.isArray(body)) {
+        if (opts.failBatch()) return Promise.resolve(new Response('busy', { status: 429 }));
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(
+              (body as { id: number; params: [{ data: string }] }[]).map((b) => {
+                const r = BigInt(`0x${b.params[0].data.slice(10)}`) & ((1n << 64n) - 1n);
+                return {
+                  jsonrpc: '2.0',
+                  id: b.id,
+                  result: word(phase | r, 100n * 10n ** 8n, Number(r)),
+                };
+              }),
+            ),
+          ),
+        );
+      }
+      const data = (body as { params: [{ data: string }] }).params[0].data;
+      const result =
+        data === '0x313ce567' ? `0x${pad(8n)}` : word(phase | 50n, opts.latest(), 5_000);
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result })));
+    }) as typeof fetch;
+    return { fetchImpl, calls: () => calls };
+  }
+
+  it('reads featured feeds in order and keeps history when a later read comes back short', async () => {
+    let fail = false;
+    let price = 101n * 10n ** 8n;
+    const r = rpc({ failBatch: () => fail, latest: () => price });
+    const board = new MarketBoard({
+      rpcFor: () => 'https://rpc',
+      symbols: ['BTC', 'NVDA', 'NOPE'],
+      points: 5,
+      paceMs: 0,
+      fetchImpl: r.fetchImpl,
+    });
+    await board.refresh();
+    const first = await board.snapshot();
+    expect(first.markets.map((m) => m.symbol)).toEqual(['BTC', 'NVDA']);
+    expect(first.markets[0]?.history).toHaveLength(5);
+    expect(first.markets[0]?.priceE8).toBe(String(101n * 10n ** 8n));
+
+    fail = true;
+    price = 102n * 10n ** 8n;
+    await board.refresh();
+    const second = await board.snapshot();
+    expect(second.markets[0]?.priceE8).toBe(String(102n * 10n ** 8n));
+    expect(second.markets[0]?.history.length).toBeGreaterThan(1);
+  });
+
+  it('shares one refresh between concurrent callers', async () => {
+    const r = rpc({ failBatch: () => false, latest: () => 7n * 10n ** 8n });
+    const board = new MarketBoard({
+      rpcFor: () => 'https://rpc',
+      symbols: ['ETH'],
+      points: 3,
+      paceMs: 0,
+      fetchImpl: r.fetchImpl,
+    });
+    await Promise.all([board.refresh(), board.refresh(), board.snapshot()]);
+    // latestRoundData + decimals + one history batch, once.
+    expect(r.calls()).toBe(3);
   });
 });
