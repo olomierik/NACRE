@@ -18,17 +18,20 @@ import {
   safeParsePolicy,
   type AuthorizeResponse,
   type NamedPolicy,
-  type PolicyDecision,
 } from '@aetherpay/core';
 import { getUsage, Prisma, type PrismaClient } from '@aetherpay/db';
 import type { z } from 'zod';
 import type { authorizeRequestSchema, completeRequestSchema } from '@aetherpay/core';
 import type { Logger } from '../logger.js';
+import { checkSpendVaults } from './vaults.js';
 import { enqueueEvent } from './webhooks.js';
 
 type AuthorizeInput = z.output<typeof authorizeRequestSchema>;
 type CompleteInput = z.output<typeof completeRequestSchema>;
 type Tx = Prisma.TransactionClient;
+/** A policy decision, widened for vault codes such as APPROVAL_REQUIRED. */
+type Decision =
+  { allowed: true } | { allowed: false; code: string; reason: string; policy?: string };
 
 export interface LoadedPolicies {
   project: NamedPolicy[];
@@ -105,7 +108,9 @@ export async function authorizePayment(
           return { authorized: false, code: 'AGENT_NOT_FOUND', reason: 'Agent not found' } as const;
         }
 
-        let decision: PolicyDecision;
+        let decision: Decision;
+        let approvalId: string | undefined;
+        let useApprovalId: string | undefined;
         if (agent.status === 'PAUSED') {
           decision = {
             allowed: false,
@@ -132,6 +137,29 @@ export async function authorizePayment(
           if (decision.allowed && policies.agent.length > 0) {
             const usage = await getUsage(tx, { projectId, agentId }, windows, now);
             decision = evaluatePolicies(policies.agent, intent, usage);
+          }
+          // Sealed spend vaults: limits nobody can loosen until the seal ends.
+          if (decision.allowed) {
+            const v = await checkSpendVaults(tx, {
+              projectId,
+              agentId,
+              intent,
+              request: {
+                url: input.url.slice(0, 2048),
+                host,
+                network: input.network,
+                asset: input.asset,
+                payTo: input.payTo,
+                amount: input.amount,
+                description: input.description ?? null,
+              },
+              amountMicros,
+              now,
+              logger,
+            });
+            if (v.deny) decision = { allowed: false, ...v.deny };
+            approvalId = v.approvalId;
+            useApprovalId = v.useApprovalId;
           }
         }
 
@@ -163,7 +191,9 @@ export async function authorizePayment(
         };
 
         if (!decision.allowed) {
-          decision = { ...decision, reason: `${decision.reason} [${decision.policy}]` };
+          if (decision.policy) {
+            decision = { ...decision, reason: `${decision.reason} [${decision.policy}]` };
+          }
           const payment = await tx.payment.create({
             data: {
               ...base,
@@ -179,13 +209,24 @@ export async function authorizePayment(
             reason: decision.reason,
           });
           logger.info({ projectId, agentId, code: decision.code }, 'payment denied');
-          return { authorized: false, code: decision.code, reason: decision.reason } as const;
+          return {
+            authorized: false,
+            code: decision.code,
+            reason: decision.reason,
+            ...(approvalId ? { approvalId } : {}),
+          } as const;
         }
 
         const expiresAt = new Date(now.getTime() + deps.ttlSeconds * 1000);
         const payment = await tx.payment.create({
           data: { ...base, status: 'AUTHORIZED', expiresAt },
         });
+        if (useApprovalId) {
+          await tx.paymentApproval.update({
+            where: { id: useApprovalId },
+            data: { status: 'USED', paymentId: payment.id },
+          });
+        }
         await enqueueEvent(tx, projectId, 'payment.authorized', {
           paymentId: payment.id,
           ...eventData,

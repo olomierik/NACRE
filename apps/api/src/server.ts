@@ -1,4 +1,5 @@
-import { createPrisma, loadEncryptionKey } from '@aetherpay/db';
+import { ARBITRUM_CHAIN_ID, ROBINHOOD_CHAIN_ID } from '@aetherpay/core';
+import { createPrisma, loadEncryptionKey, PriceSource } from '@aetherpay/db';
 import { parseFacilitatorList, X402_ORG_FACILITATOR } from '@aetherpay/router';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
@@ -29,6 +30,12 @@ const app = createApp({
   logger,
   registry,
   authorizationTtlSeconds: env.AUTHORIZATION_TTL_SECONDS,
+  prices: new PriceSource({
+    rpcUrls: {
+      ...(env.ROBINHOOD_RPC_URL ? { [ROBINHOOD_CHAIN_ID]: env.ROBINHOOD_RPC_URL } : {}),
+      ...(env.ARBITRUM_RPC_URL ? { [ARBITRUM_CHAIN_ID]: env.ARBITRUM_RPC_URL } : {}),
+    },
+  }),
   corsOrigins: env.CORS_ORIGINS.split(',')
     .map((s) => s.trim())
     .filter(Boolean),

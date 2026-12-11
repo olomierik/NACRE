@@ -41,9 +41,11 @@ export function formatUsd(micros: bigint, opts: { symbol?: boolean } = {}): stri
 
 /** Plain decimal string (no symbol, no grouping), e.g. `0.01`. Used in policies and APIs. */
 export function microsToDecimal(micros: bigint): string {
-  const whole = micros / MICROS_PER_USD;
-  const frac = (micros % MICROS_PER_USD).toString().padStart(6, '0').replace(/0+$/, '');
-  return frac ? `${whole}.${frac}` : whole.toString();
+  const sign = micros < 0n ? '-' : '';
+  const abs = micros < 0n ? -micros : micros;
+  const whole = abs / MICROS_PER_USD;
+  const frac = (abs % MICROS_PER_USD).toString().padStart(6, '0').replace(/0+$/, '');
+  return `${sign}${frac ? `${whole}.${frac}` : whole.toString()}`;
 }
 
 /** Converts an atomic token amount with `decimals` to micros, rounding up (conservative). */

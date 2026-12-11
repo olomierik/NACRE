@@ -20,6 +20,10 @@ const envSchema = z.object({
   AUTHORIZATION_TTL_SECONDS: z.coerce.number().int().min(10).max(3600).default(600),
   /** Comma-separated origins allowed by CORS (the dashboard). Empty = none. */
   CORS_ORIGINS: z.string().default(''),
+  /** Robinhood Chain RPC for stock and coin prices (default: rate-limited public RPC). */
+  ROBINHOOD_RPC_URL: z.url().optional(),
+  /** Arbitrum One RPC for coin prices not on Robinhood Chain (default: public RPC). */
+  ARBITRUM_RPC_URL: z.url().optional(),
   /** Run the webhook delivery worker in this process (default true). */
   RUN_WEBHOOK_WORKER: z
     .enum(['true', 'false', '1', '0'])

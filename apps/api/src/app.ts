@@ -3,9 +3,19 @@ import {
   authorizeRequestSchema,
   completeRequestSchema,
   facilitatorObservationSchema,
+  microsToDecimal,
+  orderRequestSchema,
+  parseUsd,
+  priceMicros,
   sellerEventBatchSchema,
 } from '@aetherpay/core';
-import type { PrismaClient } from '@aetherpay/db';
+import {
+  placeOrder,
+  PriceSource,
+  tradeVaultStatus,
+  VaultError,
+  type PrismaClient,
+} from '@aetherpay/db';
 import { paymentKey } from '@aetherpay/router';
 import { PaymentPayloadSchema, PaymentRequirementsSchema } from '@x402/core/schemas';
 import {
@@ -14,7 +24,7 @@ import {
   type PaymentPayload,
   type PaymentRequirements,
 } from '@x402/core/types';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
@@ -32,6 +42,7 @@ import {
   ConflictError,
   NotFoundError,
 } from './services/payments.js';
+import { listAgentVaults } from './services/vaults.js';
 
 export interface AppDeps {
   prisma: PrismaClient;
@@ -41,6 +52,8 @@ export interface AppDeps {
   corsOrigins?: string[];
   /** Requests per second per API key (burst = 2x). Default 50. */
   rateLimitPerSecond?: number;
+  /** Chainlink price reader for trade vaults (default: public RPC endpoints). */
+  prices?: PriceSource;
 }
 
 type Env = { Variables: AppVariables };
@@ -86,6 +99,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
   const { prisma, logger, registry } = deps;
   const app = new Hono<Env>();
   const limiter = new RateLimiter(deps.rateLimitPerSecond ?? 50);
+  const prices = deps.prices ?? new PriceSource();
 
   app.use('*', async (c, next) => {
     const requestId = c.req.header('x-request-id')?.slice(0, 64) ?? randomUUID();
@@ -173,6 +187,112 @@ export function createApp(deps: AppDeps): Hono<Env> {
     const { projectId, agentId } = c.var.auth;
     return c.json(await agentSummary(prisma, projectId, agentId as string, logger));
   });
+
+  // --- Vaults and paper trading -------------------------------------------------------
+  const vaultError = (err: unknown): never => {
+    if (err instanceof VaultError) throw new HTTPException(err.status, { message: err.message });
+    throw err;
+  };
+
+  agent.get('/vaults', async (c) => {
+    return c.json({ vaults: await listAgentVaults(prisma, c.var.auth.agentId as string) });
+  });
+
+  agent.get('/vaults/:id', async (c) => {
+    const { projectId, agentId } = c.var.auth;
+    const v = await prisma.vault.findFirst({
+      where: { id: c.req.param('id'), projectId, agentId: agentId as string },
+    });
+    if (!v) throw new HTTPException(404, { message: 'Vault not found' });
+    const base = {
+      id: v.id,
+      name: v.name,
+      kind: v.kind === 'SPEND' ? 'spend' : 'trade',
+      rules: v.rules,
+    };
+    if (v.kind === 'SPEND') {
+      const [one] = await listAgentVaults(prisma, v.agentId).then((xs) =>
+        xs.filter((x) => x.id === v.id),
+      );
+      return c.json({ ...base, phase: one?.phase, sealedUntil: one?.sealedUntil ?? null });
+    }
+    try {
+      const status = await tradeVaultStatus(prisma, prices, v);
+      const orders = await prisma.tradeOrder.findMany({
+        where: { vaultId: v.id },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+        select: {
+          id: true,
+          side: true,
+          symbol: true,
+          result: true,
+          code: true,
+          reason: true,
+          createdAt: true,
+        },
+      });
+      return c.json({ ...base, ...status, recentOrders: orders });
+    } catch (err) {
+      return vaultError(err);
+    }
+  });
+
+  agent.get('/markets', async (c) => {
+    const markets = await prisma.market.findMany({
+      where: { enabled: true },
+      orderBy: [{ kind: 'asc' }, { symbol: 'asc' }],
+      select: { symbol: true, name: true, kind: true },
+    });
+    return c.json({
+      markets: markets.map((m) => ({ ...m, kind: m.kind === 'STOCK' ? 'stock' : 'crypto' })),
+    });
+  });
+
+  agent.get('/markets/:symbol/quote', async (c) => {
+    const m = await prisma.market.findUnique({
+      where: { symbol: c.req.param('symbol').toUpperCase() },
+    });
+    if (!m || !m.enabled) throw new HTTPException(404, { message: 'Unknown market' });
+    const q = await prices.quote(m);
+    if (!q) {
+      return c.json(
+        { error: { code: 'PRICE_UNAVAILABLE', message: 'Price feed unreachable' } },
+        502,
+      );
+    }
+    return c.json({
+      symbol: m.symbol,
+      priceUsd: microsToDecimal(priceMicros(q.priceE8)),
+      priceE8: q.priceE8.toString(),
+      updatedAt: q.updatedAt.toISOString(),
+      source: 'chainlink',
+    });
+  });
+
+  const order = async (c: Context<Env>, preview: boolean) => {
+    const body = await parseBody(c, orderRequestSchema);
+    const { projectId, agentId } = c.var.auth;
+    try {
+      const r = await placeOrder(prisma, prices, {
+        vaultId: c.req.param('id') ?? '',
+        projectId,
+        actor: 'agent',
+        agentId: agentId as string,
+        side: body.side,
+        symbol: body.symbol,
+        ...(body.amountUsd === undefined ? {} : { micros: parseUsd(body.amountUsd) }),
+        ...(body.all ? { all: true } : {}),
+        ...(body.idempotencyKey ? { idempotencyKey: body.idempotencyKey } : {}),
+        preview,
+      });
+      return c.json(r);
+    } catch (err) {
+      return vaultError(err);
+    }
+  };
+  agent.post('/vaults/:id/orders/preview', (c) => order(c, true));
+  agent.post('/vaults/:id/orders', (c) => order(c, false));
   app.route('/v1/agent', agent);
 
   // --- Seller middleware events ---------------------------------------------------------

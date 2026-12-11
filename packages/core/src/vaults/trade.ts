@@ -228,18 +228,13 @@ export function evaluateOrder(ctx: OrderContext, order: OrderRequest): OrderOutc
     if (order.micros === undefined || order.micros <= 0n) {
       return stop('BAD_AMOUNT', 'Amount', 'A buy needs a positive USD amount');
     }
-    if (order.actor === 'agent') {
-      if (ctx.phase === 'draft')
-        return stop(
-          'VAULT_NOT_SEALED',
-          'Vault sealed',
-          'The agent can trade only after the vault is sealed',
-        );
-      if (ctx.phase === 'ended')
-        return stop('SESSION_ENDED', 'Session open', 'The session has ended');
-      ok('VAULT_NOT_SEALED', 'Vault sealed', 'Sealed');
-      ok('SESSION_ENDED', 'Session open', 'Open');
-    }
+    // Buying happens only inside a sealed session, for the agent and the owner alike.
+    if (ctx.phase === 'draft')
+      return stop('VAULT_NOT_SEALED', 'Vault sealed', 'Buying starts once the vault is sealed');
+    if (ctx.phase === 'ended')
+      return stop('SESSION_ENDED', 'Session open', 'The session has ended');
+    ok('VAULT_NOT_SEALED', 'Vault sealed', 'Sealed');
+    ok('SESSION_ENDED', 'Session open', 'Open');
     if (sealed) {
       if (account.halted) {
         return stop(
@@ -477,4 +472,39 @@ export function haltAfter(
   const loss = sessionLoss(account, unrealizedMicros);
   const max = parseUsd(rules.maxSessionLoss);
   return loss >= max ? `Session loss ${formatUsd(loss)} reached the ${formatUsd(max)} limit` : null;
+}
+
+/** One filled order, as stored. */
+export interface FillRecord {
+  side: Side;
+  symbol: string;
+  micros: bigint;
+  qty: bigint;
+  countsAsOrder: boolean;
+  createdAt: Date;
+}
+
+/**
+ * The account rebuilt from the starting cash and the filled orders, oldest first.
+ * Nothing about the account is stored: this replay is the only source of truth.
+ */
+export function replayAccount(
+  startingCashMicros: bigint,
+  fills: readonly FillRecord[],
+  halt: { haltedAt: Date | null; haltReason: string | null },
+): TradeAccount {
+  let account: TradeAccount = {
+    cashMicros: startingCashMicros,
+    positions: [],
+    realizedMicros: 0n,
+    ordersThisSession: 0,
+    losingStreak: 0,
+    lastLossAt: null,
+    halted: halt.haltedAt !== null,
+    haltReason: halt.haltReason,
+  };
+  for (const f of fills) {
+    account = applyFill(account, f, f, f.createdAt, f.countsAsOrder).account;
+  }
+  return account;
 }

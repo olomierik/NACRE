@@ -38,6 +38,8 @@ export const authorizeResponseSchema = z.discriminatedUnion('authorized', [
     authorized: z.literal(false),
     code: z.string(),
     reason: z.string(),
+    /** With code APPROVAL_REQUIRED: the request a person must approve in the dashboard. */
+    approvalId: z.string().optional(),
   }),
 ]);
 export type AuthorizeResponse = z.output<typeof authorizeResponseSchema>;
@@ -117,3 +119,27 @@ export const apiErrorSchema = z.object({
   error: z.object({ code: z.string(), message: z.string() }),
 });
 export type ApiError = z.output<typeof apiErrorSchema>;
+
+/** Agent → API: a paper trade in a trade vault. */
+export const orderRequestSchema = z
+  .object({
+    side: z.enum(['buy', 'sell']),
+    symbol: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9.]{1,12}$/),
+    /** USD to spend (buy) or to sell at the current price (sell). */
+    amountUsd: z
+      .string()
+      .regex(/^d{1,9}(.d{1,6})?$/)
+      .optional(),
+    /** Sell the whole position. */
+    all: z.boolean().optional(),
+    idempotencyKey: z.string().min(1).max(128).optional(),
+  })
+  .strict()
+  .refine((o) => o.amountUsd !== undefined || (o.side === 'sell' && o.all === true), {
+    error: 'Give amountUsd, or all: true for a sell',
+  });
+export type OrderRequestBody = z.input<typeof orderRequestSchema>;

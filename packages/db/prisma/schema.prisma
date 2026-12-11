@@ -96,6 +96,8 @@ model Project {
   webhookEndpoints WebhookEndpoint[]
   facilitators     Facilitator[]
   auditEvents      AuditEvent[]
+  vaults           Vault[]
+  approvals        PaymentApproval[]
 }
 
 model ProjectMember {
@@ -146,21 +148,23 @@ enum AgentStatus {
 }
 
 model Agent {
-  id            String      @id @default(cuid())
+  id            String            @id @default(cuid())
   projectId     String
   name          String
   description   String?
-  status        AgentStatus @default(ACTIVE)
+  status        AgentStatus       @default(ACTIVE)
   /// Wallet the agent pays from (informational; keys never leave the agent).
   walletAddress String?
   pausedAt      DateTime?
   pausedReason  String?
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
-  project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  project       Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
   apiKeys       ApiKey[]
   policies      Policy[]
   payments      Payment[]
+  vaults        Vault[]
+  approvals     PaymentApproval[]
 
   @@unique([projectId, name])
   @@index([projectId])
@@ -361,4 +365,156 @@ model AuditEvent {
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([projectId, createdAt(sort: Desc)])
+}
+
+// ---------------------------------------------------------------------------
+// Vaults: an agent's rules sealed for a fixed time (spend) or a paper trading
+// account with sealed risk rules (trade). Logic lives in @aetherpay/core/vaults.
+// ---------------------------------------------------------------------------
+
+enum VaultKind {
+  SPEND
+  TRADE
+}
+
+model Vault {
+  id                 String            @id @default(cuid())
+  projectId          String
+  agentId            String
+  name               String
+  kind               VaultKind
+  /// SpendVaultRules or TradeVaultRules (validated by @aetherpay/core on every read).
+  rules              Json
+  /// Set once when sealed; never changed afterwards.
+  sealedAt           DateTime?
+  sealedUntil        DateTime?
+  /// Trade vaults: paper cash at the seal, in micro-USD. The account itself (cash,
+  /// positions, P&L) is derived from the FILLED orders, never stored.
+  startingCashMicros BigInt            @default(0)
+  /// Trade vaults: when buying was halted for the rest of the session, and why.
+  haltedAt           DateTime?
+  haltReason         String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  project            Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agent              Agent             @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  events             VaultEvent[]
+  orders             TradeOrder[]
+  approvals          PaymentApproval[]
+
+  @@index([projectId, createdAt(sort: Desc)])
+  @@index([agentId, kind, sealedUntil])
+}
+
+/// Append-only history of a vault: created, rules changed (before/after), sealed, halted.
+model VaultEvent {
+  id        String   @id @default(cuid())
+  vaultId   String
+  /// User id, "agent:<id>" or "system".
+  actor     String
+  type      String
+  data      Json?
+  createdAt DateTime @default(now())
+  vault     Vault    @relation(fields: [vaultId], references: [id], onDelete: Cascade)
+
+  @@index([vaultId, createdAt])
+}
+
+enum MarketKind {
+  STOCK
+  CRYPTO
+}
+
+/// Tradable markets, seeded from the verified list in @aetherpay/core (markets.ts).
+model Market {
+  symbol       String     @id
+  name         String
+  kind         MarketKind
+  /// EVM chain id the Chainlink feed is read from.
+  priceChainId Int
+  feed         String
+  /// Robinhood Chain token address, when one exists.
+  token        String?
+  enabled      Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+}
+
+enum OrderResult {
+  FILLED
+  REFUSED
+  HALTED
+}
+
+/// Every order attempt, filled or not, with the checks it went through. Append-only.
+model TradeOrder {
+  id             String      @id @default(cuid())
+  vaultId        String
+  /// "agent" or "owner".
+  actor          String
+  /// "buy" or "sell".
+  side           String
+  symbol         String
+  result         OrderResult
+  /// Refusal code (CheckCode) when not filled.
+  code           String?
+  reason         String?
+  /// Filled USD value, micro-USD.
+  micros         BigInt?
+  /// Filled quantity, 18-decimal units (integer string).
+  qty            String?
+  /// Price used, 8 decimals (integer string).
+  priceE8        String?
+  priceUpdatedAt DateTime?
+  /// Realized P&L of a sell, micro-USD.
+  realizedMicros BigInt?
+  /// Whether the buy counts toward the session's order limit.
+  countsAsOrder  Boolean     @default(false)
+  checks         Json
+  idempotencyKey String?
+  createdAt      DateTime    @default(now())
+  vault          Vault       @relation(fields: [vaultId], references: [id], onDelete: Cascade)
+
+  @@unique([vaultId, idempotencyKey])
+  @@index([vaultId, createdAt])
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  USED
+  EXPIRED
+}
+
+/// A payment above a spend vault's approval threshold, waiting for a person.
+model PaymentApproval {
+  id           String         @id @default(cuid())
+  projectId    String
+  vaultId      String
+  agentId      String
+  status       ApprovalStatus @default(PENDING)
+  url          String
+  host         String
+  network      String
+  asset        String
+  payTo        String
+  /// Atomic token units (integer string).
+  amount       String
+  amountMicros BigInt?
+  description  String?
+  decidedBy    String?
+  decidedAt    DateTime?
+  /// An approved request must be paid before this time.
+  expiresAt    DateTime
+  /// The payment that used this approval.
+  paymentId    String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  project      Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  vault        Vault          @relation(fields: [vaultId], references: [id], onDelete: Cascade)
+  agent        Agent          @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status, createdAt(sort: Desc)])
+  @@index([agentId, status])
 }

@@ -14,6 +14,8 @@ export interface UsageScope {
   projectId: string;
   /** Omit for the whole project (every agent combined). */
   agentId?: string;
+  /** Count only payments created at or after this time (a vault's seal). */
+  since?: Date;
 }
 
 /**
@@ -29,6 +31,11 @@ export async function getUsage(
   const cols: string[] = ['COALESCE(SUM("amountMicros"), 0)::text AS "total"'];
   const params: unknown[] = [scope.projectId];
   if (scope.agentId) params.push(scope.agentId);
+  let sinceSql = '';
+  if (scope.since) {
+    params.push(scope.since);
+    sinceSql = `AND "createdAt" >= $${String(params.length)}`;
+  }
 
   for (const p of PERIODS) {
     params.push(new Date((nowS - PERIOD_SECONDS[p]) * 1000));
@@ -46,7 +53,7 @@ export async function getUsage(
 
   const sql = `SELECT ${cols.join(', ')} FROM "Payment"
     WHERE "projectId" = $1 ${scope.agentId ? 'AND "agentId" = $2' : ''}
-      AND "direction" = 'OUTBOUND' AND "status" IN ('AUTHORIZED', 'SETTLED')`;
+      AND "direction" = 'OUTBOUND' AND "status" IN ('AUTHORIZED', 'SETTLED') ${sinceSql}`;
   const rows = await db.$queryRawUnsafe<Array<Record<string, string | number>>>(sql, ...params);
   const row = rows[0] ?? {};
 

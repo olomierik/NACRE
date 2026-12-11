@@ -3,9 +3,11 @@ import {
   CRYPTO_MARKETS,
   MARKET_SEEDS,
   applyFill,
+  replayAccount,
   evaluateOrder,
   haltAfter,
   microsForQty,
+  microsToDecimal,
   needsApproval,
   parseSpendVaultRules,
   parseTradeVaultRules,
@@ -425,5 +427,60 @@ describe('market list', () => {
   it('lists the major coins', () => {
     const coins = CRYPTO_MARKETS.map((m) => m.symbol);
     for (const c of ['BTC', 'ETH', 'LINK', 'ENA', 'XRP', 'SOL']) expect(coins).toContain(c);
+  });
+});
+
+describe('replayAccount', () => {
+  it('rebuilds cash, positions and streak from fills', () => {
+    const t0 = new Date('2026-12-11T10:00:00Z');
+    const acc = replayAccount(
+      100n * USD,
+      [
+        {
+          side: 'buy',
+          symbol: 'ETH',
+          micros: 40n * USD,
+          qty: 10n ** 18n,
+          countsAsOrder: true,
+          createdAt: t0,
+        },
+        {
+          side: 'sell',
+          symbol: 'ETH',
+          micros: 30n * USD,
+          qty: 10n ** 18n,
+          countsAsOrder: false,
+          createdAt: now,
+        },
+      ],
+      { haltedAt: null, haltReason: null },
+    );
+    expect(acc).toMatchObject({
+      cashMicros: 90n * USD,
+      realizedMicros: -10n * USD,
+      ordersThisSession: 1,
+      losingStreak: 1,
+      positions: [],
+    });
+    expect(acc.lastLossAt).toEqual(now);
+  });
+
+  it('refuses buys before the seal even from the owner', () => {
+    expect(
+      evaluateOrder(ctx({ phase: 'draft' }), {
+        actor: 'owner',
+        side: 'buy',
+        symbol: 'NVDA',
+        micros: USD,
+      }),
+    ).toMatchObject({ code: 'VAULT_NOT_SEALED' });
+  });
+});
+
+describe('microsToDecimal', () => {
+  it('formats losses', () => {
+    expect(microsToDecimal(-1_500_000n)).toBe('-1.5');
+    expect(microsToDecimal(-500_000n)).toBe('-0.5');
+    expect(microsToDecimal(2_000_000n)).toBe('2');
   });
 });

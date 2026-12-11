@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { generateApiKey, type PolicyRulesInput } from '@aetherpay/core';
-import { createPrisma, type PrismaClient } from '@aetherpay/db';
+import { createPrisma, type PriceSource, type PrismaClient } from '@aetherpay/db';
 import type { FacilitatorEndpoint } from '@aetherpay/router';
 import { serve, type ServerType } from '@hono/node-server';
 import { pino } from 'pino';
@@ -110,7 +110,10 @@ export interface RunningApi {
   close: () => Promise<void>;
 }
 
-export async function startApi(facilitators: FacilitatorEndpoint[] = []): Promise<RunningApi> {
+export async function startApi(
+  facilitators: FacilitatorEndpoint[] = [],
+  prices?: PriceSource,
+): Promise<RunningApi> {
   const registry = new FacilitatorRegistry({
     prisma: db(),
     encryptionKey: ENCRYPTION_KEY,
@@ -123,6 +126,7 @@ export async function startApi(facilitators: FacilitatorEndpoint[] = []): Promis
     registry,
     authorizationTtlSeconds: 600,
     rateLimitPerSecond: 10_000,
+    ...(prices ? { prices } : {}),
   });
   const server: ServerType = await new Promise((resolve) => {
     const s = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }, () => {
