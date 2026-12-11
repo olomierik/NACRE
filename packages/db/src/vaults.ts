@@ -534,19 +534,20 @@ export async function placeOrder(
         input.side === 'buy' && token
           ? fromTokenUnits(BigInt(p.quotedOut), token.decimals)
           : outcome.qty;
+      const checks: Check[] = [
+        ...outcome.checks,
+        ...liveExtra(v),
+        {
+          code: 'NO_MARKET',
+          label: 'Swap route',
+          pass: true,
+          detail: `Uniswap fee tier ${p.fee / 10_000}%, at most ${LIVE_SLIPPAGE_TEXT} below the quote`,
+        },
+      ];
       const row = await tx.tradeOrder.create({
         data: {
           ...base,
-          checks: [
-            ...outcome.checks,
-            ...liveExtra(v),
-            {
-              code: 'NO_MARKET',
-              label: 'Swap route',
-              pass: true,
-              detail: `Uniswap fee tier ${p.fee / 10_000}%, at most ${LIVE_SLIPPAGE_TEXT} below the quote`,
-            },
-          ],
+          checks: checks as unknown as Prisma.InputJsonValue,
           result: 'PENDING',
           micros: estMicros,
           qty: estQty.toString(),
