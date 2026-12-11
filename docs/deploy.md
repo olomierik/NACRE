@@ -82,6 +82,22 @@ the browser reconnects on its own.
 If your database provider gives you a pooled URL (PgBouncer) for serverless, use it for
 the dashboard's `DATABASE_URL`, and use the direct URL for migrations.
 
+## Supabase as the database
+
+- Use the session pooler (port 5432) for the API's `DATABASE_URL`: Prisma migrations
+  need a session connection. Use the transaction pooler (port 6543, `?pgbouncer=true`) for
+  the dashboard on serverless hosts.
+- Connect as a dedicated role with `BYPASSRLS` (or the table owner). Every table has
+  row-level security on with no policies (migration `enable_rls`), so Supabase's Data API
+  and its public anon key see nothing. Add the same line for every new table.
+
+## Dashboard on Netlify
+
+`apps/dashboard/netlify.toml` is the Netlify equivalent of `vercel.json`. In the site
+settings set **Package directory** to `apps/dashboard` and leave **Base directory** empty.
+Set the same environment variables as for Vercel; Netlify's Next.js runtime is added
+automatically.
+
 ## 4. After deploying
 
 - `GET https://<api>/ready` should return `{"ok":true}`.
