@@ -69,14 +69,12 @@ describe('live swaps', () => {
     expect(swap?.to).toBe(UNISWAP.swapRouter02);
     const outer = decodeFunctionData({ abi: ROUTER_ABI, data: r.plan.swapData });
     expect(outer.functionName).toBe('multicall');
-    const [deadline, calls] = outer.args as [bigint, Hex[]];
+    if (outer.functionName !== 'multicall') throw new Error(outer.functionName);
+    const [deadline, calls] = outer.args;
     expect(deadline).toBe(BigInt(Math.floor(now.getTime() / 1000) + 300));
     const inner = decodeFunctionData({ abi: ROUTER_ABI, data: calls[0] as Hex });
-    const p = (
-      inner.args as [
-        { recipient: string; amountIn: bigint; amountOutMinimum: bigint; tokenOut: string },
-      ]
-    )[0];
+    if (inner.functionName !== 'exactInputSingle') throw new Error(inner.functionName);
+    const p = inner.args[0];
     expect(p.recipient.toLowerCase()).toBe(WALLET);
     expect(p.amountIn).toBe(1000_000000n);
     expect(p.tokenOut).toBe(LIVE_TOKENS.ETH?.address);
