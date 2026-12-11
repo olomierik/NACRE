@@ -1,11 +1,13 @@
 /**
- * Trade vaults: an AI agent's stock-token trading account with sealed risk rules.
+ * Trade vaults: an AI agent's trading account (stock tokens and major coins) with sealed
+ * risk rules.
  *
  * Pure logic only (no I/O): rule schema, the ordered order checks with a readable trace,
  * paper-trading fills, mark-to-market and the halt rule. Prices come in as Chainlink
  * answers with 8 decimals (`priceE8`); quantities are 18-decimal token units, the same as
  * Robinhood Stock Tokens ("Each Stock Token is a standard ERC-20 contract with 18
- * decimals", https://docs.robinhood.com/chain/stock-tokens). Money is integer micro-USD.
+ * decimals", https://docs.robinhood.com/chain/stock-tokens); paper coin positions use the
+ * same 18-decimal units. Money is integer micro-USD.
  */
 import { z } from 'zod';
 import { formatUsd, parseUsd } from '../money.js';

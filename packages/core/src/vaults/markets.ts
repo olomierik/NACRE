@@ -1,5 +1,5 @@
 /**
- * Robinhood Chain stock-token markets and the Chainlink price reader.
+ * Markets (Robinhood stock tokens and major crypto coins) and the Chainlink price reader.
  *
  * Sources (checked 2026-12-11):
  * - Token addresses: https://docs.robinhood.com/chain/contracts ("Stock Tokens & Tokenized
@@ -14,21 +14,46 @@
  *   the ticker with 18 decimals, and the feed's `description()` names the same stock
  *   ("Robinhood NVDA / USD" or "RHNVDA / USD") with 8 decimals.
  *
- * This list only seeds the `Market` table; admins enable, disable or add markets there.
+ * Crypto coins (checked 2026-12-11): only major coins with a Chainlink feed; no meme coins.
+ * - BTC, ETH, LINK, ENA: Robinhood Chain feeds, same page as above.
+ * - The rest: Arbitrum One feeds, https://docs.chain.link/data-feeds/price-feeds/addresses?network=arbitrum
+ *   (Robinhood Chain has no feed for them). For AAVE the plain "AAVE / USD" feed is used,
+ *   not the "Aave SVR" one, which the page reserves for the Aave protocol.
+ * - Each feed was read on chain: `description()` is "<SYMBOL> / USD", 8 decimals, live answer.
+ * Crypto prices update around the clock (on deviation or heartbeat), unlike stocks (24/5).
+ *
+ * These lists only seed the `Market` table; admins enable, disable or add markets there.
  */
 
 export const ROBINHOOD_CHAIN_ID = 4663;
 /** Rate-limited public endpoint (docs: not for production); set ROBINHOOD_RPC_URL instead. */
 export const ROBINHOOD_PUBLIC_RPC = 'https://rpc.mainnet.chain.robinhood.com';
 
+export const ARBITRUM_CHAIN_ID = 42161;
+/** Rate-limited public endpoint; set ARBITRUM_RPC_URL instead. */
+export const ARBITRUM_PUBLIC_RPC = 'https://arb1.arbitrum.io/rpc';
+
+export type MarketKind = 'stock' | 'crypto';
+
 export interface MarketSeed {
+  symbol: string;
+  name: string;
+  kind: MarketKind;
+  /** Chain the Chainlink feed is read from. */
+  priceChainId: number;
+  feed: string;
+  /** Robinhood Chain token, when one exists (stocks). Paper trading does not need it. */
+  token: string | null;
+}
+
+interface StockEntry {
   symbol: string;
   name: string;
   token: string;
   feed: string;
 }
 
-export const ROBINHOOD_MARKETS: readonly MarketSeed[] = [
+const STOCKS: readonly StockEntry[] = [
   {
     symbol: 'AAPL',
     name: 'Apple',
@@ -210,6 +235,52 @@ export const ROBINHOOD_MARKETS: readonly MarketSeed[] = [
     feed: '0x4A1166a659A55625345e9515b32adECea5547C38',
   },
 ];
+
+export const ROBINHOOD_STOCK_MARKETS: readonly MarketSeed[] = STOCKS.map((m) => ({
+  ...m,
+  kind: 'stock' as const,
+  priceChainId: ROBINHOOD_CHAIN_ID,
+}));
+
+const RH = ROBINHOOD_CHAIN_ID;
+const ARB = ARBITRUM_CHAIN_ID;
+const coin = (symbol: string, name: string, priceChainId: number, feed: string): MarketSeed => ({
+  symbol,
+  name,
+  kind: 'crypto',
+  priceChainId,
+  feed,
+  token: null,
+});
+
+export const CRYPTO_MARKETS: readonly MarketSeed[] = [
+  coin('BTC', 'Bitcoin', RH, '0xa2c5184bF03d373Dc9dE4876eb4Bce595B460251'),
+  coin('ETH', 'Ethereum', RH, '0x78F3556b67E17Df817D51Ef5a990cDaF09E8d3A9'),
+  coin('LINK', 'Chainlink', RH, '0xe86e3422Aa9B5e8ee9f3E41a63975bC387A8bce9'),
+  coin('ENA', 'Ethena', RH, '0x2A291496b3aa19d8948e442Ef28Ee952f3Ee97E8'),
+  coin('SOL', 'Solana', ARB, '0x24ceA4b8ce57cdA5058b924B9B9987992450590c'),
+  coin('XRP', 'XRP', ARB, '0xB4AD57B52aB9141de9926a3e0C8dc6264c2ef205'),
+  coin('BNB', 'BNB', ARB, '0x6970460aabF80C5BE983C6b74e5D06dEDCA95D4A'),
+  coin('ADA', 'Cardano', ARB, '0xD9f615A9b820225edbA2d821c4A696a0924051c6'),
+  coin('AVAX', 'Avalanche', ARB, '0x8bf61728eeDCE2F32c456454d87B5d6eD6150208'),
+  coin('DOT', 'Polkadot', ARB, '0xa6bC5bAF2000424e90434bA7104ee399dEe80DEc'),
+  coin('LTC', 'Litecoin', ARB, '0x5698690a7B7B84F6aa985ef7690A8A7288FBc9c8'),
+  coin('UNI', 'Uniswap', ARB, '0x9C917083fDb403ab5ADbEC26Ee294f6EcAda2720'),
+  coin('AAVE', 'Aave', ARB, '0xaD1d5344AaDE45F43E596773Bcc4c423EAbdD034'),
+  coin('NEAR', 'NEAR Protocol', ARB, '0xBF5C3fB2633e924598A46B9D07a174a9DBcF57C0'),
+  coin('ATOM', 'Cosmos', ARB, '0xCDA67618e51762235eacA373894F0C79256768fa'),
+  coin('SUI', 'Sui', ARB, '0x4a85B128EBDaFC24d5CB611e161376ffDECeB289'),
+  coin('TON', 'Toncoin', ARB, '0x0301e5D0A8f7490444ebd1921E3d0f0fe7722786'),
+];
+
+/** Every seeded market: stocks first, then coins. */
+export const MARKET_SEEDS: readonly MarketSeed[] = [...ROBINHOOD_STOCK_MARKETS, ...CRYPTO_MARKETS];
+
+/** Public RPC per price chain (override with env in production). */
+export const PUBLIC_RPC_BY_CHAIN: Readonly<Record<number, string>> = {
+  [ROBINHOOD_CHAIN_ID]: ROBINHOOD_PUBLIC_RPC,
+  [ARBITRUM_CHAIN_ID]: ARBITRUM_PUBLIC_RPC,
+};
 
 // AggregatorV3Interface selectors (keccak-256 of the signatures).
 const LATEST_ROUND_DATA = '0xfeaf968c'; // latestRoundData()

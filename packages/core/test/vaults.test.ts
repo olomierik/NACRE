@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CRYPTO_MARKETS,
+  MARKET_SEEDS,
   applyFill,
   evaluateOrder,
   haltAfter,
@@ -406,5 +408,22 @@ describe('readFeed', () => {
     ).rejects.toThrow(/boom/);
     // The two reads run in parallel; at least one was retried before giving up.
     expect(calls).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('market list', () => {
+  it('has unique symbols and well-formed addresses', () => {
+    const symbols = MARKET_SEEDS.map((m) => m.symbol);
+    expect(new Set(symbols).size).toBe(symbols.length);
+    for (const m of MARKET_SEEDS) {
+      expect(m.feed).toMatch(/^0x[0-9a-fA-F]{40}$/);
+      if (m.kind === 'stock') expect(m.token).toMatch(/^0x[0-9a-fA-F]{40}$/);
+      else expect(m.token).toBeNull();
+    }
+  });
+
+  it('lists the major coins', () => {
+    const coins = CRYPTO_MARKETS.map((m) => m.symbol);
+    for (const c of ['BTC', 'ETH', 'LINK', 'ENA', 'XRP', 'SOL']) expect(coins).toContain(c);
   });
 });
