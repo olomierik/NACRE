@@ -24,15 +24,22 @@ function hour(h: number): string {
   return `${String(h).padStart(2, '0')}:00`;
 }
 
+/** "0.5" -> "$0.50", "5" -> "$5", "0.001" -> "$0.001". */
+function money(v: string): string {
+  const [int, frac] = v.split('.');
+  if (frac === undefined) return `$${v}`;
+  return `$${int ?? '0'}.${frac.padEnd(2, '0')}`;
+}
+
 export function describePolicy(p: PolicyRules): string[] {
   const out: string[] = [];
   const l = p.limits;
-  if (l.perRequest) out.push(`At most $${l.perRequest} per payment.`);
-  if (l.hourly) out.push(`At most $${l.hourly} in any 1-hour window.`);
-  if (l.daily) out.push(`At most $${l.daily} in any 24-hour window.`);
-  if (l.weekly) out.push(`At most $${l.weekly} in any 7-day window.`);
-  if (l.monthly) out.push(`At most $${l.monthly} in any 30-day window.`);
-  if (l.total) out.push(`At most $${l.total} in total.`);
+  if (l.perRequest) out.push(`At most ${money(l.perRequest)} per payment.`);
+  if (l.hourly) out.push(`At most ${money(l.hourly)} in any 1-hour window.`);
+  if (l.daily) out.push(`At most ${money(l.daily)} in any 24-hour window.`);
+  if (l.weekly) out.push(`At most ${money(l.weekly)} in any 7-day window.`);
+  if (l.monthly) out.push(`At most ${money(l.monthly)} in any 30-day window.`);
+  if (l.total) out.push(`At most ${money(l.total)} in total.`);
   if (p.rateLimit) {
     out.push(
       `At most ${String(p.rateLimit.maxRequests)} paid requests per ${seconds(p.rateLimit.windowSeconds)}.`,

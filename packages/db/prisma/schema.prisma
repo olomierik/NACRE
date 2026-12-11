@@ -252,6 +252,7 @@ model Payment {
   @@index([projectId, createdAt(sort: Desc)])
   @@index([agentId, status, createdAt])
   @@index([projectId, status, createdAt])
+  @@index([projectId, updatedAt])
 }
 
 // ---------------------------------------------------------------------------

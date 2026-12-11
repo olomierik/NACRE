@@ -2,56 +2,16 @@
  * Webhooks, outbox style: events are written as WebhookDelivery rows in the same
  * transaction as the change that caused them, and a worker sends them with retries.
  */
-import { randomUUID } from 'node:crypto';
-import {
-  signWebhook,
-  WEBHOOK_SIGNATURE_HEADER,
-  type WebhookEvent,
-  type WebhookEventType,
-} from '@aetherpay/core';
-import { decryptSecret, type Prisma, type PrismaClient } from '@aetherpay/db';
+
+import { signWebhook, WEBHOOK_SIGNATURE_HEADER } from '@aetherpay/core';
+import { decryptSecret, type PrismaClient } from '@aetherpay/db';
+
+export { enqueueEvent } from '@aetherpay/db';
 import type { Logger } from '../logger.js';
 import { safePost } from './safe-http.js';
 
-type Tx = Prisma.TransactionClient | PrismaClient;
-
 /** Delay before attempt n+1 (seconds). After the last one the delivery is FAILED. */
 export const RETRY_SCHEDULE_S = [10, 60, 300, 1800, 7200, 21600, 43200, 86400];
-
-export async function enqueueEvent(
-  db: Tx,
-  projectId: string,
-  type: WebhookEventType,
-  data: Record<string, unknown>,
-  now = new Date(),
-): Promise<number> {
-  const endpoints = await db.webhookEndpoint.findMany({
-    where: { projectId, enabled: true },
-    select: { id: true, events: true },
-  });
-  const targets = endpoints.filter(
-    (e) => type === 'webhook.test' || e.events.length === 0 || e.events.includes(type),
-  );
-  if (targets.length === 0) return 0;
-  const event: WebhookEvent = {
-    id: `evt_${randomUUID().replace(/-/g, '')}`,
-    type,
-    createdAt: now.toISOString(),
-    projectId,
-    data,
-  };
-  await db.webhookDelivery.createMany({
-    data: targets.map((t) => ({
-      endpointId: t.id,
-      eventId: event.id,
-      eventType: type,
-      payload: event as unknown as Prisma.InputJsonValue,
-      nextAttemptAt: now,
-    })),
-    skipDuplicates: true,
-  });
-  return targets.length;
-}
 
 export interface WebhookWorkerOptions {
   prisma: PrismaClient;
