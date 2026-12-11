@@ -67,7 +67,7 @@ function rpcFor(chainId: number): string {
   return env ?? PUBLIC_RPC_BY_CHAIN[chainId] ?? '';
 }
 
-async function readBoard(m: MarketSeed): Promise<BoardMarket | null> {
+async function readBoard(m: MarketSeed, retries = 1): Promise<BoardMarket | null> {
   const chain = PRICE_CHAINS[m.priceChainId];
   if (!chain) return null;
   try {
@@ -75,7 +75,7 @@ async function readBoard(m: MarketSeed): Promise<BoardMarket | null> {
       rpcUrl: rpcFor(m.priceChainId),
       points: 24,
       timeoutMs: 5_000,
-      retries: 1,
+      retries,
     });
     const last = h.at(-1);
     if (!last) return null;
@@ -105,11 +105,20 @@ export const landingBoard = unstable_cache(
     // Four feeds at a time: public RPCs rate-limit larger bursts of batch calls.
     const rows: (BoardMarket | null)[] = [];
     for (let i = 0; i < seeds.length; i += 4) {
-      rows.push(...(await Promise.all(seeds.slice(i, i + 4).map(readBoard))));
+      rows.push(...(await Promise.all(seeds.slice(i, i + 4).map((m) => readBoard(m)))));
+    }
+    // Second pass, one feed at a time, for any that came back without history (shared
+    // hosting IPs hit public RPC limits more often).
+    for (const [i, m] of seeds.entries()) {
+      const row = rows[i];
+      if (row && row.history.length > 1) continue;
+      await new Promise((r) => setTimeout(r, 250));
+      const again = await readBoard(m, 2);
+      if (again && again.history.length > (row?.history.length ?? 0)) rows[i] = again;
     }
     return rows.filter((r): r is BoardMarket => r !== null);
   },
-  ['landing-board-v2'],
+  ['landing-board-v3'],
   { revalidate: 60 },
 );
 
