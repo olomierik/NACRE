@@ -93,7 +93,9 @@ pending swap on the vault page if their connected browser wallet is the vault wa
 LIVE markets: BTC (WBTC), ETH (WETH), LINK, UNI and AAVE, against native USDC. Other markets
 stay refused in LIVE. AetherPay never holds keys or funds; switching back to PAPER stops new
 swaps immediately and leaves bought tokens in the wallet. Contract addresses and sources are
-in `packages/db/src/live.ts`.
+in `packages/db/src/live.ts`; each was checked on Arbitrum One on 2026-12-11 (router and
+quoter name the documented factory and WETH, token symbols and decimals match, and every
+market has a USDC pool that quotes near the Chainlink price).
 
 The limits are enforced for orders that go through AetherPay. An on-chain vault contract
 that enforces them for every transaction from the wallet would need an independent audit

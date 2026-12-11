@@ -30,6 +30,12 @@ import {
 import { arbitrum } from 'viem/chains';
 
 export const LIVE_CHAIN_ID = 42161;
+/**
+ * Uniswap v3 on Arbitrum One, from
+ * https://developers.uniswap.org/contracts/v3/reference/deployments/arbitrum-deployments
+ * Checked on chain 2026-12-11 (block 532447126): SwapRouter02.factory() and
+ * QuoterV2.factory() return this factory; both WETH9() return the WETH below.
+ */
 export const UNISWAP = {
   factory: '0x1F98431c8aD98523631AE4a59f267346ea31F984',
   swapRouter02: '0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45',
@@ -41,13 +47,21 @@ export interface LiveToken {
   decimals: number;
 }
 
-/** Native USDC on Arbitrum: 6 decimals, so token units are micro-USD. */
+/**
+ * Native (Circle-issued) USDC on Arbitrum, https://developers.circle.com/stablecoins/usdc-contract-addresses
+ * symbol() "USDC", decimals() 6 on chain 2026-12-11, so token units are micro-USD.
+ */
 export const LIVE_USDC: LiveToken = {
   address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
   decimals: 6,
 };
 
-/** Markets that can trade LIVE, and the Arbitrum token each one swaps into. */
+/**
+ * Markets that can trade LIVE, and the Arbitrum token each one swaps into. Checked on chain
+ * 2026-12-11: each symbol() and decimals() matches, and the Uniswap factory has a USDC pool
+ * for each whose QuoterV2 quote for $1000 was within a normal spread of the Chainlink price
+ * (ETH, BTC at the 0.05% tier; LINK, UNI, AAVE at 0.3%).
+ */
 export const LIVE_TOKENS: Readonly<Record<string, LiveToken>> = {
   ETH: { address: '0x82aF49447D8a07e3bd95BD0d56f35241523fBab1', decimals: 18 }, // WETH
   BTC: { address: '0x2f2a2543B76A4166549F7aaB2e75Bef0aefC5B0f', decimals: 8 }, // WBTC
