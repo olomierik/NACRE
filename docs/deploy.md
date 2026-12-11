@@ -49,9 +49,11 @@ docker run -p 4000:4000 -e DATABASE_URL=… -e AETHERPAY_ENCRYPTION_KEY=… -e N
 database, runs migrations as a pre-deploy command, and health-checks `/ready`. Set
 `AETHERPAY_ENCRYPTION_KEY` (and optionally `DEFAULT_FACILITATORS`) when prompted.
 
-**Railway.** Create a service from the repository, set its config file path to
-`apps/api/railway.json`, add a PostgreSQL plugin, and set `DATABASE_URL` and
-`AETHERPAY_ENCRYPTION_KEY`.
+**Railway.** Create a service from the repository with Dockerfile `apps/api/Dockerfile`,
+health check path `/ready`, and the pre-deploy command from `apps/api/railway.json`
+(Railway runs it without a shell, hence `sh -c`). Railway no longer lets you point a
+service at a config file in a subdirectory, so set these in the service settings. Add a
+PostgreSQL database and set `DATABASE_URL` and `AETHERPAY_ENCRYPTION_KEY`.
 
 Environment variables are documented in `apps/api/.env.example`. In production:
 
