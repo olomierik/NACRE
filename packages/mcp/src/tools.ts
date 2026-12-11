@@ -54,6 +54,9 @@ const wrap =
 
 interface OrderView {
   status: string;
+  mode?: string;
+  orderId?: string;
+  live?: { wallet: string; transactions: unknown[]; expiresAt: string };
   wouldFill?: boolean;
   code?: string;
   reason?: string;
@@ -66,10 +69,15 @@ function orderSummary(o: OrderView): string {
       ? 'Preview: this order would fill.'
       : `Preview: refused (${o.code ?? ''}): ${o.reason ?? ''}`;
   }
+  if (o.status === 'awaiting_signature' && o.live) {
+    return `LIVE swap ready: sign and send the ${String(o.live.transactions.length)} transaction(s) in "live.transactions" in order from ${o.live.wallet} on Arbitrum One before ${o.live.expiresAt}, then call order_confirm with orderId ${o.orderId ?? ''} and the swap's tx hash. Nothing is filled until it is confirmed on chain.`;
+  }
+  if (o.status === 'expired')
+    return 'Expired: the swap was not sent before its deadline. Nothing was filled.';
   if (o.status === 'filled' && o.fill) {
     return `Filled: ${o.fill.shares} at $${o.fill.priceUsd} for $${o.fill.usd}${
       o.fill.realizedUsd ? `, realized ${o.fill.realizedUsd}` : ''
-    }. (Paper trade.)`;
+    }. (${o.mode === 'live' ? 'Real swap, verified on chain' : 'Paper trade'}.)`;
   }
   if (o.status === 'halted')
     return `Halted: ${o.reason ?? ''}. No more buys this session; selling stays open.`;
@@ -112,7 +120,7 @@ export function buildTools(client: AetherPayClient): ToolDef[] {
       name: 'vaults_list',
       title: 'List vaults',
       description:
-        "This agent's vaults: spending vaults (sealed payment limits) and trading vaults (sealed risk limits, paper money). Shows each vault's phase: draft, sealed or ended.",
+        "This agent's vaults: spending vaults (sealed payment limits) and trading vaults (sealed risk limits; PAPER money, or LIVE swaps signed by the agent's own wallet). Shows each vault's phase: draft, sealed or ended.",
       input: {},
       run: wrap(async () => ok(await client.get('/v1/agent/vaults'))),
     },
@@ -159,9 +167,44 @@ export function buildTools(client: AetherPayClient): ToolDef[] {
       name: 'order_place',
       title: 'Place an order',
       description:
-        'Places a paper order in a sealed trading vault. Buys take amountUsd; sells take amountUsd or all: true. Refused orders are recorded with the rule that stopped them.',
+        'Places an order in a sealed trading vault. Buys take amountUsd; sells take amountUsd or all: true. PAPER vaults fill at once. LIVE vaults answer status "awaiting_signature" with Uniswap transactions for the vault wallet to sign; then call order_confirm. Refused orders are recorded with the rule that stopped them.',
       input: orderInput,
       run: order(false),
+    },
+    {
+      name: 'order_confirm',
+      title: 'Confirm a LIVE swap',
+      description:
+        "LIVE vaults only: after sending an order's transactions, report the swap transaction's hash. AetherPay checks on chain that the vault wallet sent exactly that swap and it succeeded, then records the fill from the real token transfers.",
+      input: {
+        vaultId,
+        orderId: z.string().min(1).max(64).describe('orderId from order_place'),
+        txHash: z
+          .string()
+          .regex(/^0x[0-9a-fA-F]{64}$/)
+          .describe('Hash of the swap transaction (the last one in live.transactions)'),
+      },
+      run: wrap(async (a) => {
+        const r = await client.postReadOnly<OrderView>(
+          `/v1/agent/vaults/${encodeURIComponent(String(a.vaultId))}/orders/${encodeURIComponent(String(a.orderId))}/confirm`,
+          { txHash: a.txHash },
+        );
+        return ok(r, orderSummary(r));
+      }),
+    },
+    {
+      name: 'orders_pending',
+      title: 'LIVE swaps waiting for a signature',
+      description:
+        'LIVE vaults only: swaps waiting for the vault wallet to sign, including ones the trading bot placed, with their transactions and deadlines.',
+      input: { vaultId },
+      run: wrap(async (a) =>
+        ok(
+          await client.get(
+            `/v1/agent/vaults/${encodeURIComponent(String(a.vaultId))}/orders/pending`,
+          ),
+        ),
+      ),
     },
   ];
 }

@@ -14,5 +14,8 @@ claude mcp add aetherpay --env AETHERPAY_AGENT_KEY=ap_ak_… -- npx aetherpay-mc
 | `AETHERPAY_API_URL`   | API base URL, default `https://api.ericacfo.com` (https only) |
 
 Tools: `budget`, `vaults_list`, `vault_status`, `markets_list`, `market_quote`,
-`order_preview`, `order_place`. Orders carry an idempotency key, so a retried call never
-places a second order. Trading vaults are paper money at live Chainlink prices.
+`order_preview`, `order_place`, `order_confirm`, `orders_pending`. Orders carry an idempotency key, so a
+retried call never places a second order. PAPER vaults trade paper money at live Chainlink
+prices. In a LIVE vault, `order_place` returns Uniswap transactions for the vault wallet to
+sign; the agent sends them, then calls `order_confirm` with the swap hash, and the fill is
+recorded once AetherPay has checked it on chain.
