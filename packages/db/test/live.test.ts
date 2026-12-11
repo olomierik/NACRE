@@ -25,7 +25,7 @@ const ROUTER_ABI = parseAbi([
   'function exactInputSingle((address tokenIn, address tokenOut, uint24 fee, address recipient, uint256 amountIn, uint256 amountOutMinimum, uint160 sqrtPriceLimitX96) params) payable returns (uint256 amountOut)',
 ]);
 const TRANSFER = keccak256(toHex('Transfer(address,address,uint256)'));
-const topicAddr = (a: string) => `0x${a.slice(2).toLowerCase().padStart(64, '0')}` as Hex;
+const topicAddr = (a: string) => `0x${a.slice(2).toLowerCase().padStart(64, '0')}`;
 
 function chain(over: Partial<LiveChain> = {}): LiveChain {
   return {
@@ -167,7 +167,7 @@ describe('live swaps', () => {
     );
     expect(other.ok ? '' : other.reason).toMatch(/not sent by the vault wallet/);
     const tampered = await verifyLiveSwap(
-      chain({ transaction: () => Promise.resolve({ ...mined, input: '0xdeadbeef' as Hex }) }),
+      chain({ transaction: () => Promise.resolve({ ...mined, input: '0xdeadbeef' }) }),
       plan,
       '0xab',
     );

@@ -546,7 +546,7 @@ export async function placeOrder(
               pass: true,
               detail: `Uniswap fee tier ${p.fee / 10_000}%, at most ${LIVE_SLIPPAGE_TEXT} below the quote`,
             },
-          ] as unknown as Prisma.InputJsonValue,
+          ],
           result: 'PENDING',
           micros: estMicros,
           qty: estQty.toString(),

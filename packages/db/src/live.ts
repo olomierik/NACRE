@@ -156,7 +156,7 @@ export function viemLiveChain(rpcUrls: readonly string[]): LiveChain {
   const client: PublicClient = createPublicClient({
     chain: arbitrum,
     transport: fallback(rpcUrls.map((u) => http(u, { timeout: 8_000, retryCount: 1 }))),
-  }) as PublicClient;
+  });
   return {
     async bestQuote(tokenIn, tokenOut, amountIn) {
       let best: { amountOut: bigint; fee: number } | null = null;
