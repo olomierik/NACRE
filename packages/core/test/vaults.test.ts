@@ -4,6 +4,7 @@ import {
   MARKET_SEEDS,
   applyFill,
   replayAccount,
+  replaySpend,
   evaluateOrder,
   haltAfter,
   microsForQty,
@@ -482,5 +483,33 @@ describe('microsToDecimal', () => {
     expect(microsToDecimal(-1_500_000n)).toBe('-1.5');
     expect(microsToDecimal(-500_000n)).toBe('-0.5');
     expect(microsToDecimal(2_000_000n)).toBe('2');
+  });
+});
+
+describe('replaySpend', () => {
+  it('counts what a vault would have allowed, held for approval and blocked', () => {
+    const rules = parseSpendVaultRules({
+      policy: { limits: { daily: '1' }, allow: { domains: ['*.example.com'] } },
+      approvalAbove: '0.5',
+    });
+    const at = (h: number) => new Date(Date.UTC(2026, 11, 10, h));
+    const p = (h: number, url: string, usd: number) => ({
+      at: at(h),
+      url,
+      network: 'eip155:8453',
+      asset: '0x0',
+      payTo: '0x0',
+      amountMicros: BigInt(usd * 1_000_000),
+    });
+    const r = replaySpend(rules, [
+      p(1, 'https://a.example.com/x', 0.4),
+      p(2, 'https://a.example.com/x', 0.6),
+      p(3, 'https://a.example.com/x', 0.2), // $1.20 in 24 h: over the daily limit
+      p(4, 'https://evil.io/x', 0.1),
+      p(30, 'https://a.example.com/x', 0.2), // the next day
+    ]);
+    expect(r).toMatchObject({ total: 5, allowed: 2, needingApproval: 1, denied: 2 });
+    expect(r.byCode).toEqual({ DAILY_LIMIT: 1, DOMAIN_NOT_ALLOWED: 1 });
+    expect(r.allowedMicros).toBe(1_200_000n);
   });
 });

@@ -100,6 +100,13 @@ settings set **Package directory** to `apps/dashboard` and leave **Base director
 Set the same environment variables as for Vercel; Netlify's Next.js runtime is added
 automatically.
 
+## Price feeds (vaults)
+
+Trading vaults read Chainlink prices on Robinhood Chain and Arbitrum One. Set
+`ROBINHOOD_RPC_URL` and `ARBITRUM_RPC_URL` on the API **and** the dashboard to dedicated
+RPC endpoints; without them the rate-limited public endpoints are used. See
+[vaults.md](vaults.md).
+
 ## 4. After deploying
 
 - `GET https://<api>/ready` should return `{"ok":true}`.

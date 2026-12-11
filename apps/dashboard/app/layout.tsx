@@ -3,7 +3,8 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: { default: 'AetherPay', template: '%s · AetherPay' },
-  description: 'Payments, budgets and policies for AI agents on x402.',
+  description:
+    'Sealed spending and trading limits for AI agents: rules your agent cannot loosen until the seal ends.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

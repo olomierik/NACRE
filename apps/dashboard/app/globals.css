@@ -75,3 +75,170 @@ body {
 * {
   border-color: var(--border);
 }
+
+/* ---------------------------------------------------------------------------
+   Landing page: dark HUD theme and motion. Scoped to .landing.
+   --------------------------------------------------------------------------- */
+.landing {
+  --l-bg: #04060c;
+  --l-panel: rgba(13, 18, 36, 0.72);
+  --l-line: rgba(120, 140, 255, 0.16);
+  --l-text: #e6e9f5;
+  --l-dim: #8a93b2;
+  --l-cyan: #22d3ee;
+  --l-violet: #a78bfa;
+  --l-green: #34d399;
+  --l-red: #f87171;
+  --l-amber: #fbbf24;
+  background: var(--l-bg);
+  color: var(--l-text);
+}
+.landing .panel {
+  background: var(--l-panel);
+  border: 1px solid var(--l-line);
+  border-radius: 14px;
+  backdrop-filter: blur(6px);
+}
+.landing .hud-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--l-dim);
+}
+.landing .grad-text {
+  background: linear-gradient(92deg, #e6e9f5 10%, var(--l-cyan) 55%, var(--l-violet) 90%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.landing .grid-bg {
+  background-image:
+    linear-gradient(rgba(120, 140, 255, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(120, 140, 255, 0.07) 1px, transparent 1px);
+  background-size: 44px 44px;
+  animation: l-grid-pan 18s linear infinite;
+  mask-image: radial-gradient(ellipse at 50% 30%, black 30%, transparent 75%);
+}
+.landing .glow {
+  background:
+    radial-gradient(600px 300px at 20% 20%, rgba(34, 211, 238, 0.16), transparent 70%),
+    radial-gradient(700px 360px at 80% 10%, rgba(167, 139, 250, 0.18), transparent 70%);
+}
+.landing .scanline {
+  background: linear-gradient(180deg, transparent, rgba(34, 211, 238, 0.08), transparent);
+  height: 120px;
+  animation: l-scan 7s linear infinite;
+}
+.landing .marquee {
+  display: flex;
+  width: max-content;
+  animation: l-marquee 60s linear infinite;
+}
+.landing .marquee:hover {
+  animation-play-state: paused;
+}
+.landing .spin-slow {
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: l-spin 24s linear infinite;
+}
+.landing .spin-rev {
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: l-spin 16s linear infinite reverse;
+}
+.landing .pulse-core {
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: l-pulse 2.4s ease-in-out infinite;
+}
+.landing .dash-flow {
+  stroke-dasharray: 4 8;
+  animation: l-dash 1.6s linear infinite;
+}
+.landing .blink {
+  animation: l-blink 1.1s steps(1) infinite;
+}
+.landing .slide-in {
+  animation: l-slide-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.landing .check-reveal {
+  animation: l-fade-up 0.3s ease-out both;
+}
+.landing .flash-red {
+  animation: l-flash-red 0.9s ease-out;
+}
+
+@keyframes l-grid-pan {
+  to {
+    background-position: 44px 44px;
+  }
+}
+@keyframes l-scan {
+  from {
+    transform: translateY(-120px);
+  }
+  to {
+    transform: translateY(100vh);
+  }
+}
+@keyframes l-marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes l-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes l-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+@keyframes l-dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+@keyframes l-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes l-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@keyframes l-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes l-flash-red {
+  from {
+    box-shadow:
+      0 0 0 1px rgba(248, 113, 113, 0.9),
+      0 0 24px rgba(248, 113, 113, 0.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing *,
+  .landing *::before,
+  .landing *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

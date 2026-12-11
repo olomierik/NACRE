@@ -6,8 +6,20 @@
 import { z } from 'zod';
 import { addressEquals } from '../chains.js';
 import { parseUsd } from '../money.js';
-import { matchDomain } from '../policy/engine.js';
-import { policyRulesSchema, usdAmountSchema, type PolicyRules } from '../policy/schema.js';
+import {
+  evaluatePolicies,
+  matchDomain,
+  rateLimitWindows,
+  type PaymentIntent,
+  type UsageSnapshot,
+} from '../policy/engine.js';
+import {
+  PERIOD_SECONDS,
+  PERIODS,
+  policyRulesSchema,
+  usdAmountSchema,
+  type PolicyRules,
+} from '../policy/schema.js';
 import { LooseningCollector, type Loosening } from './seal.js';
 
 export const spendVaultRulesSchema = z
@@ -93,4 +105,78 @@ export function needsApproval(rules: SpendVaultRules, amountMicros: bigint | und
   // A payment we cannot value in USD is treated as above any threshold.
   if (amountMicros === undefined) return true;
   return amountMicros > parseUsd(rules.approvalAbove);
+}
+
+/** A past payment to replay (in time order). */
+export interface PastPayment extends PaymentIntent {
+  at: Date;
+}
+
+export interface ReplayResult {
+  total: number;
+  allowed: number;
+  /** Would have waited for a person (above the approval threshold). */
+  needingApproval: number;
+  denied: number;
+  allowedMicros: bigint;
+  deniedMicros: bigint;
+  /** Denials per code. */
+  byCode: Record<string, number>;
+  /** The first denials, for display. */
+  examples: Array<{ at: Date; url: string; code: string; reason: string }>;
+}
+
+/**
+ * Replays past payments against vault rules, as if the vault had been sealed before the
+ * first one: what would have gone through, waited for approval, or been blocked.
+ * Allowed and approval-gated payments count toward later limits (an approval is assumed).
+ */
+export function replaySpend(
+  rules: SpendVaultRules,
+  payments: readonly PastPayment[],
+): ReplayResult {
+  const policy = { name: 'vault', rules: rules.policy };
+  const windows = rateLimitWindows([policy]);
+  const kept: Array<{ t: number; micros: bigint }> = [];
+  const out: ReplayResult = {
+    total: payments.length,
+    allowed: 0,
+    needingApproval: 0,
+    denied: 0,
+    allowedMicros: 0n,
+    deniedMicros: 0n,
+    byCode: {},
+    examples: [],
+  };
+  for (const p of payments) {
+    const t = p.at.getTime();
+    const counts: Record<number, number> = {};
+    const usage: UsageSnapshot = { spentMicros: { total: 0n }, requestCounts: counts };
+    for (const k of kept) {
+      usage.spentMicros.total = (usage.spentMicros.total ?? 0n) + k.micros;
+      for (const period of PERIODS) {
+        if (k.t > t - PERIOD_SECONDS[period] * 1000) {
+          usage.spentMicros[period] = (usage.spentMicros[period] ?? 0n) + k.micros;
+        }
+      }
+      for (const w of windows) {
+        if (k.t > t - w * 1000) counts[w] = (counts[w] ?? 0) + 1;
+      }
+    }
+    const d = evaluatePolicies([policy], p, usage);
+    const micros = p.amountMicros ?? 0n;
+    if (!d.allowed) {
+      out.denied++;
+      out.deniedMicros += micros;
+      out.byCode[d.code] = (out.byCode[d.code] ?? 0) + 1;
+      if (out.examples.length < 10)
+        out.examples.push({ at: p.at, url: p.url, code: d.code, reason: d.reason });
+      continue;
+    }
+    if (needsApproval(rules, p.amountMicros)) out.needingApproval++;
+    else out.allowed++;
+    out.allowedMicros += micros;
+    kept.push({ t, micros });
+  }
+  return out;
 }

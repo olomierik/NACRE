@@ -2,12 +2,14 @@
 
 import {
   Activity,
+  BadgeCheck,
   Bot,
   KeyRound,
   LayoutDashboard,
   Route,
   Settings,
   ShieldCheck,
+  Vault,
   Webhook,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -18,6 +20,8 @@ const ITEMS = [
   { href: '', label: 'Overview', icon: LayoutDashboard },
   { href: '/transactions', label: 'Transactions', icon: Activity },
   { href: '/agents', label: 'Agents', icon: Bot },
+  { href: '/vaults', label: 'Vaults', icon: Vault },
+  { href: '/approvals', label: 'Approvals', icon: BadgeCheck },
   { href: '/policies', label: 'Policies', icon: ShieldCheck },
   { href: '/keys', label: 'API keys', icon: KeyRound },
   { href: '/webhooks', label: 'Webhooks', icon: Webhook },
