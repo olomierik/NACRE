@@ -126,4 +126,33 @@ describe('mcp tools', () => {
     });
     expect(f.calls[1]?.body?.idempotencyKey).toBeUndefined();
   });
+
+  it('pays through the agent SDK only when a wallet is configured', async () => {
+    const noWallet = buildTools(new AetherPayClient({ baseUrl: 'https://api.test/', apiKey: 'k' }));
+    expect(noWallet.some((t) => t.name === 'pay')).toBe(false);
+    const seen: string[] = [];
+    const tools = buildTools(new AetherPayClient({ baseUrl: 'https://api.test/', apiKey: 'k' }), {
+      pay: (url) => {
+        seen.push(url);
+        return Promise.resolve({
+          response: new Response('{"answer":42}', { status: 200 }),
+          payment: {
+            amount: '10000',
+            amountUsd: '0.01',
+            network: 'eip155:8453',
+            payTo: '0xseller',
+            transaction: '0xtx',
+            explorerUrl: 'https://basescan.org/tx/0xtx',
+          },
+        });
+      },
+    });
+    const pay = tools.find((t) => t.name === 'pay');
+    if (!pay) throw new Error('no pay tool');
+    const r = await pay.run({ url: 'https://data.test/q', method: 'GET' });
+    expect(r.content[0]?.text).toMatch(/^Paid \$0\.01 on eip155:8453 to 0xseller/);
+    expect(seen).toEqual(['https://data.test/q']);
+    const insecure = await pay.run({ url: 'http://data.test/q', method: 'GET' });
+    expect(insecure.isError).toBe(true);
+  });
 });

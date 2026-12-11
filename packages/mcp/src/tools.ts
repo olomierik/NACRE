@@ -84,7 +84,64 @@ function orderSummary(o: OrderView): string {
   return `Refused (${o.code ?? ''}): ${o.reason ?? ''}. Do not retry with a workaround; the vault rules are sealed.`;
 }
 
-export function buildTools(client: AetherPayClient): ToolDef[] {
+/** What the `pay` tool needs: the agent SDK's `pay` (x402: 402 -> policy check -> sign -> retry). */
+export interface Payer {
+  pay(
+    url: string,
+    init: RequestInit,
+  ): Promise<{
+    response: Response;
+    payment: {
+      amount: string;
+      amountUsd: string | undefined;
+      network: string;
+      payTo: string;
+      transaction: string | undefined;
+      explorerUrl: string | undefined;
+    } | null;
+  }>;
+}
+
+const MAX_BODY = 8_000;
+
+function payTool(payer: Payer): ToolDef {
+  return {
+    name: 'pay',
+    title: 'Fetch a paid resource (x402)',
+    description:
+      "Fetches an https URL. If it answers 402 Payment Required, AetherPay checks the payment against this agent's policies and sealed spending vault on the server, then signs it with the agent wallet and retries. Returns the response and the payment receipt. Refused payments are not signed.",
+    input: {
+      url: z.url().max(2000).describe('https URL of the resource'),
+      method: z.enum(['GET', 'POST']).default('GET'),
+      body: z.string().max(20_000).optional().describe('Request body for POST (sent as-is)'),
+      contentType: z.string().max(100).optional().describe('Content-Type for the body'),
+    },
+    run: wrap(async (a) => {
+      const url = String(a.url);
+      if (!url.startsWith('https://')) throw new Error('Only https URLs can be paid');
+      const method = a.method === 'POST' ? 'POST' : 'GET';
+      const init: RequestInit = { method };
+      if (method === 'POST' && typeof a.body === 'string') {
+        init.body = a.body;
+        init.headers = {
+          'content-type': typeof a.contentType === 'string' ? a.contentType : 'application/json',
+        };
+      }
+      const { response, payment } = await payer.pay(url, init);
+      const text = await response.text();
+      const body =
+        text.length > MAX_BODY
+          ? `${text.slice(0, MAX_BODY)}… (${String(text.length)} chars)`
+          : text;
+      const summary = payment
+        ? `Paid ${payment.amountUsd ? `$${payment.amountUsd}` : payment.amount} on ${payment.network} to ${payment.payTo}${payment.explorerUrl ? ` (${payment.explorerUrl})` : ''}. HTTP ${String(response.status)}.`
+        : `No payment needed. HTTP ${String(response.status)}.`;
+      return ok({ status: response.status, payment, body }, summary);
+    }),
+  };
+}
+
+export function buildTools(client: AetherPayClient, payer?: Payer): ToolDef[] {
   const order = (preview: boolean) =>
     wrap(async (a) => {
       const body = {
@@ -206,5 +263,6 @@ export function buildTools(client: AetherPayClient): ToolDef[] {
         ),
       ),
     },
+    ...(payer ? [payTool(payer)] : []),
   ];
 }
