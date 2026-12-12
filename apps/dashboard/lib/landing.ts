@@ -81,7 +81,7 @@ async function readBoard(m: MarketSeed, retries = 1): Promise<BoardMarket | null
   }
 }
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'https://api.ericacfo.com';
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'https://api.privex.world';
 
 /**
  * The board as served by our API, which reads the feeds from one long-lived server (shared

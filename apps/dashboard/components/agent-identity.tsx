@@ -4,7 +4,7 @@ import { confirmErc8004, setAgentPublic } from '@/actions/desk';
 import { Erc8004Register } from '@/components/desk-forms';
 import { Button, Card, CardDescription, CardTitle } from '@/components/ui';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'https://api.ericacfo.com';
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'https://api.privex.world';
 
 /** Public track record + on-chain ERC-8004 identity for one agent (desk card). */
 export function AgentIdentityCard({

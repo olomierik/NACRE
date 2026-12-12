@@ -43,8 +43,8 @@ const SLUG = /^[a-z0-9-]{1,40}$/;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any Hono env works here
 export function registerPublicRoutes(app: Hono<any>, deps: PublicRouteDeps): void {
   const { prisma } = deps;
-  const apiUrl = (deps.apiUrl ?? 'https://api.ericacfo.com').replace(/\/+$/, '');
-  const dashUrl = (deps.dashboardUrl ?? 'https://ericacfo.com').replace(/\/+$/, '');
+  const apiUrl = (deps.apiUrl ?? 'https://api.privex.world').replace(/\/+$/, '');
+  const dashUrl = (deps.dashboardUrl ?? 'https://privex.world').replace(/\/+$/, '');
   const stats = cached(300_000, () => platformStats(prisma));
   const board = cached(120_000, () => leaderboard(prisma));
 

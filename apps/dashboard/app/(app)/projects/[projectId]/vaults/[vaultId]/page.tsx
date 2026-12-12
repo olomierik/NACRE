@@ -240,7 +240,7 @@ POST /v1/agent/vaults/${vaultId}/orders
         Using Claude Code, Cursor or Codex? Add the remote MCP server with the agent key:
       </p>
       <pre className="mt-2 overflow-x-auto rounded bg-muted p-3 font-mono text-xs">
-        {`claude mcp add --transport http privex https://api.ericacfo.com/mcp \
+        {`claude mcp add --transport http privex https://api.privex.world/mcp \
   --header "Authorization: Bearer ap_ak_…"`}
       </pre>
     </Card>

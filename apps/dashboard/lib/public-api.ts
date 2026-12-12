@@ -1,6 +1,6 @@
 import 'server-only';
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'https://api.ericacfo.com';
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'https://api.privex.world';
 
 /** GET a public API route, cached by Next for `revalidate` seconds; null on any failure. */
 export async function publicGet<T>(path: string, revalidate = 60): Promise<T | null> {

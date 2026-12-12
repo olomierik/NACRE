@@ -144,7 +144,7 @@ export default async function Home() {
           </div>
           <pre className="panel overflow-x-auto p-6 font-mono text-sm leading-relaxed">
             <span className="text-[var(--l-cyan)]">claude mcp add</span> --transport http \{'\n'}
-            {'  '}privex https://api.ericacfo.com/mcp{'\n\n'}
+            {'  '}privex https://api.privex.world/mcp{'\n\n'}
             <span className="text-[var(--l-violet)]">&gt;</span> backtest TSLA and show me
             {'\n'}
             {'  '}the best strategy

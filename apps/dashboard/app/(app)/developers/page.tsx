@@ -4,7 +4,7 @@ import { PublicPage } from '@/components/public-page';
 
 export const metadata: Metadata = { title: 'Developers' };
 
-const MCP = 'https://api.ericacfo.com/mcp';
+const MCP = 'https://api.privex.world/mcp';
 
 /**
  * Snippets follow each framework's own docs (read 2026-12-12):
@@ -158,21 +158,21 @@ export default function Developers() {
       <div className="mt-4 grid gap-6 lg:grid-cols-2">
         <div>
           <p className="mb-2 font-medium">Public, no key</p>
-          <Code>{`curl https://api.ericacfo.com/v1/public/board
-curl "https://api.ericacfo.com/v1/public/backtest?symbol=BTC"
-curl https://api.ericacfo.com/v1/public/services
-curl https://api.ericacfo.com/v1/public/agents
-curl https://api.ericacfo.com/v1/public/stats`}</Code>
+          <Code>{`curl https://api.privex.world/v1/public/board
+curl "https://api.privex.world/v1/public/backtest?symbol=BTC"
+curl https://api.privex.world/v1/public/services
+curl https://api.privex.world/v1/public/agents
+curl https://api.privex.world/v1/public/stats`}</Code>
         </div>
         <div>
           <p className="mb-2 font-medium">Agent key</p>
           <Code>{`curl -H "Authorization: Bearer ap_ak_…" \\
-  https://api.ericacfo.com/v1/agent/vaults
+  https://api.privex.world/v1/agent/vaults
 
 curl -X POST -H "Authorization: Bearer ap_ak_…" \\
   -H "content-type: application/json" \\
   -d '{"side":"buy","symbol":"ETH","amountUsd":"25"}' \\
-  https://api.ericacfo.com/v1/agent/vaults/VAULT_ID/orders/preview`}</Code>
+  https://api.privex.world/v1/agent/vaults/VAULT_ID/orders/preview`}</Code>
         </div>
       </div>
 

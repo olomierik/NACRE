@@ -25,7 +25,7 @@ const envSchema = z.object({
   /** Arbitrum One RPC for coin prices not on Robinhood Chain (default: public RPC). */
   ARBITRUM_RPC_URL: z.url().optional(),
   /** Public dashboard URL, for links in alert messages. */
-  DASHBOARD_URL: z.url().default('https://ericacfo.com'),
+  DASHBOARD_URL: z.url().default('https://privex.world'),
   /** Run the webhook delivery worker in this process (default true). */
   RUN_WEBHOOK_WORKER: z
     .enum(['true', 'false', '1', '0'])

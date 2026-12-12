@@ -159,14 +159,14 @@ Markets with under two weeks of unseen data are left out.
 
 ### MCP server
 
-Remote (nothing to install), Streamable HTTP at `https://api.ericacfo.com/mcp`. Without a key it
+Remote (nothing to install), Streamable HTTP at `https://api.privex.world/mcp`. Without a key it
 offers the public tools: `live_prices`, `backtest` and `x402_services` (real pay-per-call APIs,
 read from each provider's `/.well-known/x402` manifest and filtered to USDC on networks agents
 pay on). With `Authorization: Bearer <agent key>` it adds the agent tools below. It never signs:
 LIVE orders come back as transactions for the agent's own wallet.
 
 ```
-claude mcp add --transport http privex https://api.ericacfo.com/mcp   --header "Authorization: Bearer ap_ak_…"
+claude mcp add --transport http privex https://api.privex.world/mcp   --header "Authorization: Bearer ap_ak_…"
 ```
 
 Local: `packages/mcp` (`aetherpay-mcp`) exposes the same calls as MCP tools for Claude Code,
@@ -178,7 +178,7 @@ Cursor and Codex: `budget`, `vaults_list`, `vault_status`, `markets_list`, `mark
 claude mcp add privex --env AETHERPAY_AGENT_KEY=ap_ak_… -- npx aetherpay-mcp
 ```
 
-`AETHERPAY_API_URL` overrides the API (default `https://api.ericacfo.com`).
+`AETHERPAY_API_URL` overrides the API (default `https://api.privex.world`).
 
 ## Markets and prices
 

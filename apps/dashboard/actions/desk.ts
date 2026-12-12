@@ -32,7 +32,7 @@ import { prisma } from '@/lib/db';
 import { overLimit, projectPlan, treasuryAddress } from '@/lib/plan';
 import { fail, str, type ActionState } from './state';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'https://api.ericacfo.com';
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'https://api.privex.world';
 
 /** The wallet the signed-in user signed in with (lib/siwe.ts stores it as the account id). */
 async function userWallet(userId: string): Promise<`0x${string}` | null> {

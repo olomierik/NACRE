@@ -7,7 +7,7 @@ export type { ClientOptions } from './client.js';
 export { buildPublicTools, buildTools } from './tools.js';
 export type { Payer, ToolDef, ToolResult } from './tools.js';
 
-export const DEFAULT_API_URL = 'https://api.ericacfo.com';
+export const DEFAULT_API_URL = 'https://api.privex.world';
 
 /**
  * An MCP server with the public tools (prices, backtests, payable x402 services) and, when

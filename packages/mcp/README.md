@@ -7,7 +7,7 @@ Every rule is enforced by the Privex Labs API, so the model cannot get around a 
 No install: use the hosted server (public tools without a key, agent tools with one).
 
 ```
-claude mcp add --transport http privex https://api.ericacfo.com/mcp   --header "Authorization: Bearer ap_ak_…"
+claude mcp add --transport http privex https://api.privex.world/mcp   --header "Authorization: Bearer ap_ak_…"
 ```
 
 Local, for the `pay` tool (it needs the agent wallet key, which never leaves your machine):
@@ -19,7 +19,7 @@ claude mcp add privex --env AETHERPAY_AGENT_KEY=ap_ak_… -- npx aetherpay-mcp
 | Variable               |                                                                                 |
 | ---------------------- | ------------------------------------------------------------------------------- |
 | `AETHERPAY_AGENT_KEY`  | Agent API key from the dashboard (never printed); without it, public tools only |
-| `AETHERPAY_API_URL`    | API base URL, default `https://api.ericacfo.com` (https only)                   |
+| `AETHERPAY_API_URL`    | API base URL, default `https://api.privex.world` (https only)                   |
 | `AETHERPAY_WALLET_KEY` | Optional: the agent wallet's private key. Turns on `pay`; stays in this process |
 
 Public tools: `live_prices`, `backtest`, `x402_services`. Agent tools: `budget`, `vaults_list`, `vault_status`, `markets_list`, `market_quote`,
