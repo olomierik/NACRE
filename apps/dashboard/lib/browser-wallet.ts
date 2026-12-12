@@ -59,14 +59,31 @@ function phoneProvider(): Promise<PhoneProvider> {
 
 /** Shows the QR code (or, on a phone, the wallet list) and waits for the wallet. */
 async function pair(p: PhoneProvider): Promise<void> {
+  // Without a code after 20 s the relay is down or refuses this site's address (the
+  // project's allowed domains at dashboard.reown.com), and the window would stay empty.
+  let unreachable = false;
+  const timer = window.setTimeout(() => {
+    unreachable = true;
+    void (p.modal as { close(): Promise<void> } | undefined)?.close();
+  }, 20_000);
+  const ready = () => {
+    window.clearTimeout(timer);
+  };
+  p.on('display_uri', ready);
   try {
     await p.connect();
   } catch (e) {
+    if (unreachable) {
+      throw new Error('Phone wallets cannot connect right now. Please use another wallet.');
+    }
     // The provider's only sign that the user closed the QR window is this message.
     if (e instanceof Error && e.message.startsWith('Connection request reset')) {
       throw Object.assign(new Error('You closed the QR code.'), { code: 4001 });
     }
     throw e;
+  } finally {
+    window.clearTimeout(timer);
+    p.removeListener('display_uri', ready);
   }
 }
 
