@@ -38,9 +38,9 @@ describe('alert channels', () => {
     const text = alertText(
       'approval.requested',
       { amountUsd: '12.50', merchant: 'api.example.com' },
-      'https://ericacfo.com/projects/p1/approvals',
+      'https://privex.world/projects/p1/approvals',
     );
-    expect(text).toContain('https://ericacfo.com/projects/p1/approvals');
+    expect(text).toContain('https://privex.world/projects/p1/approvals');
     const tg = alertRequest('telegram', { token: '1:abc', chatId: '42' }, text);
     expect(tg.url).toBe('https://api.telegram.org/bot1:abc/sendMessage');
     expect(JSON.parse(tg.body)).toMatchObject({ chat_id: '42', text });
@@ -113,9 +113,9 @@ describe('ERC-8004 registration file', () => {
     const r = erc8004Registration({
       name: 'Trader',
       description: null,
-      profileUrl: 'https://ericacfo.com/agents/trader',
-      mcpUrl: 'https://api.ericacfo.com/mcp',
-      image: 'https://ericacfo.com/icon.svg',
+      profileUrl: 'https://privex.world/agents/trader',
+      mcpUrl: 'https://api.privex.world/mcp',
+      image: 'https://privex.world/icon.svg',
       identity: {
         chainId: 8453,
         agentId: '7',

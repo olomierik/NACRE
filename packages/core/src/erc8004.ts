@@ -6,6 +6,7 @@
  * chain 2026-12-12: the proxy has code on Base and Arbitrum and `name()` returns
  * "AgentIdentity".
  */
+import { BRAND } from './brand.js';
 export const ERC8004_IDENTITY_REGISTRY = '0x8004A169FB4a3325136EB29fA0ceB6D2e539a432' as const;
 
 /** Chains we offer registration on (same registry address on each). */
@@ -68,7 +69,7 @@ export function erc8004Registration(input: {
     name: input.name,
     description:
       input.description ??
-      `${input.name}: an AI agent whose spending and trading limits are sealed with AetherPay.`,
+      `${input.name}: an AI agent whose spending and trading limits are sealed with ${BRAND}.`,
     image: input.image,
     services: [
       { name: 'web', endpoint: input.profileUrl },

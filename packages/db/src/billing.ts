@@ -4,7 +4,7 @@
  * USDC that reached the treasury in that transaction. Each hash counts once (unique index),
  * and every credit is its own PlanPayment row (append-only).
  */
-import { getChain, proExtension } from '@aetherpay/core';
+import { BRAND, getChain, proExtension } from '@aetherpay/core';
 import {
   createPublicClient,
   erc20Abi,
@@ -131,7 +131,7 @@ export async function recordPlanPayment(
   const amount = usdcPaidTo(input.chainId, receipt, input.treasury, input.payer);
   if (amount === 0n) {
     throw new BillingError(
-      'No USDC went from your connected wallet to the AetherPay address in that transaction.',
+      `No USDC went from your connected wallet to the ${BRAND} address in that transaction.`,
     );
   }
 

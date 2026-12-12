@@ -7,14 +7,14 @@ export type { ClientOptions } from './client.js';
 export { buildPublicTools, buildTools } from './tools.js';
 export type { Payer, ToolDef, ToolResult } from './tools.js';
 
-export const DEFAULT_API_URL = 'https://api.ericacfo.com';
+export const DEFAULT_API_URL = 'https://api.privex.world';
 
 /**
  * An MCP server with the public tools (prices, backtests, payable x402 services) and, when
  * `opts.apiKey` is set, the agent's budget, vault and order tools.
  */
 export function createServer(opts: ClientOptions, payer?: Payer): McpServer {
-  const server = new McpServer({ name: 'aetherpay', version: '0.3.0' });
+  const server = new McpServer({ name: 'privex', version: '0.3.0' });
   const client = new AetherPayClient(opts);
   const tools = [...buildPublicTools(client), ...(opts.apiKey ? buildTools(client, payer) : [])];
   for (const t of tools) {

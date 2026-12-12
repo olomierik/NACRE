@@ -4,7 +4,7 @@
  *
  *   AETHERPAY_AGENT_KEY=ap_ak_… npx aetherpay-mcp
  *
- * Claude Code:  claude mcp add aetherpay --env AETHERPAY_AGENT_KEY=ap_ak_… -- npx aetherpay-mcp
+ * Claude Code:  claude mcp add privex --env AETHERPAY_AGENT_KEY=ap_ak_… -- npx aetherpay-mcp
  * stdout carries the protocol; messages go to stderr. The key is never printed.
  *
  * Optional AETHERPAY_WALLET_KEY (0x… private key of the agent's own wallet) turns on the

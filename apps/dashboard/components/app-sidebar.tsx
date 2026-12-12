@@ -1,5 +1,6 @@
 'use client';
 
+import { BRAND } from '@aetherpay/core/brand';
 import { DESK_SECTIONS, type DeskKey } from '@/lib/desk';
 import {
   Activity,
@@ -32,6 +33,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { ConnectWallet } from '@/components/connect-wallet';
+import { useDeskProject } from '@/components/desk-context';
+import { LinkPending } from '@/components/link-pending';
 import { cn } from '@/lib/utils';
 
 interface Item {
@@ -87,8 +90,6 @@ const DEV: DeskItem[] = DESK_SECTIONS.filter((d) => d.group === 'dev').map((d) =
 export interface SidebarProps {
   /** Checksummed wallet address (or dev email) when connected. */
   account: string | null;
-  projectId?: string | undefined;
-  projectName?: string | undefined;
   signOut: () => Promise<void>;
 }
 
@@ -116,13 +117,19 @@ function NavLink({
     >
       <item.icon className="size-4 shrink-0" aria-hidden />
       <span className="flex-1 truncate">{item.label}</span>
+      <LinkPending className="text-[#22d3ee]" />
       {locked ? <Lock className="size-3 text-[#5b6487]" aria-label="Connect a wallet" /> : null}
     </Link>
   );
 }
 
-function Panel({ account, projectId, projectName, signOut }: SidebarProps) {
+function Panel({ account, signOut }: SidebarProps) {
   const pathname = usePathname();
+  const desk = useDeskProject();
+  const openId = /^\/projects\/([^/]+)/.exec(pathname)?.[1];
+  // Outside a project, the desk links keep pointing at the last one opened.
+  const projectId = openId ?? desk?.id;
+  const projectName = desk?.id === projectId ? desk?.name : undefined;
   const signedIn = account !== null;
   const deskHref = (key: string) => {
     const target = projectId
@@ -150,7 +157,7 @@ function Panel({ account, projectId, projectName, signOut }: SidebarProps) {
         <span className="flex size-7 items-center justify-center rounded-md border border-[#22d3ee]/40 bg-black/40">
           <Lock className="size-3.5 text-[#22d3ee]" aria-hidden />
         </span>
-        AETHERPAY
+        {BRAND.toUpperCase()}
       </Link>
 
       <div className="px-1">
@@ -260,12 +267,12 @@ export function AppSidebar(props: SidebarProps) {
   }, [pathname]);
   return (
     <>
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 border-r border-white/[0.08] bg-[#060913]/95 backdrop-blur md:block">
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 border-r border-white/[0.08] bg-[#060913] md:block">
         <Panel {...props} />
       </aside>
-      <div className="sticky top-0 z-40 flex items-center justify-between border-b border-white/[0.08] bg-[#060913]/95 px-4 py-3 backdrop-blur md:hidden">
+      <div className="sticky top-0 z-40 flex items-center justify-between border-b border-white/[0.08] bg-[#060913] px-4 py-3 md:hidden">
         <Link href="/" className="font-mono text-sm font-semibold tracking-wider text-white">
-          AETHERPAY
+          {BRAND.toUpperCase()}
         </Link>
         <button
           type="button"

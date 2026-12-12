@@ -1,6 +1,11 @@
 'use server';
 
-import { generateWebhookSecret, validateOutboundUrl, WEBHOOK_EVENT_TYPES } from '@aetherpay/core';
+import {
+  BRAND,
+  generateWebhookSecret,
+  validateOutboundUrl,
+  WEBHOOK_EVENT_TYPES,
+} from '@aetherpay/core';
 import { encryptSecret, enqueueEvent, loadEncryptionKey } from '@aetherpay/db';
 import { revalidatePath } from 'next/cache';
 import { audit, requireProject } from '@/lib/access';
@@ -53,7 +58,7 @@ export async function sendTestEvent(projectId: string, endpointId: string): Prom
     prisma,
     projectId,
     'webhook.test',
-    { message: 'Hello from AetherPay' },
+    { message: `Hello from ${BRAND}` },
     new Date(),
     endpointId,
   );

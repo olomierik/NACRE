@@ -3,6 +3,7 @@
  * The channel target (a Slack/Discord incoming-webhook URL, or a Telegram bot token and chat
  * id) is a secret: stored encrypted, never shown again after saving.
  */
+import { BRAND } from './brand.js';
 import type { WebhookEventType } from './webhooks.js';
 
 export const ALERT_FORMATS = ['slack', 'discord', 'telegram'] as const;
@@ -85,10 +86,10 @@ export function alertText(type: string, data: Record<string, unknown>, deskUrl: 
       line = `Agent ${str(data.agentName) || str(data.agentId)} was resumed.`;
       break;
     case 'webhook.test':
-      line = 'Test alert from AetherPay: this channel works.';
+      line = `Test alert from ${BRAND}: this channel works.`;
       break;
     default:
-      line = `AetherPay event: ${type}`;
+      line = `${BRAND} event: ${type}`;
   }
   return `${line}\n${deskUrl}`;
 }

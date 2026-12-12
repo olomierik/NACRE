@@ -12,6 +12,7 @@
  * no new one can be created. Every path ends the same way: the wallet signs a Sign-In with
  * Ethereum message, checked on the server. Signing is free and grants no access to funds.
  */
+import { BRAND } from '@aetherpay/core/brand';
 import { Fingerprint, KeyRound, Loader2, Wallet, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
@@ -76,7 +77,7 @@ function useWallets(): Detected[] {
 async function smartWalletProvider(): Promise<Eip1193> {
   const { createCoinbaseWalletSDK } = await import('@coinbase/wallet-sdk');
   const sdk = createCoinbaseWalletSDK({
-    appName: 'AetherPay',
+    appName: BRAND,
     appLogoUrl: `${window.location.origin}/icon.svg`,
     appChainIds: [8453, 42161],
     preference: { options: 'smartWalletOnly' },
@@ -98,8 +99,7 @@ async function signInMessage(address: string, chainId: number): Promise<string> 
   return createSiweMessage({
     domain: window.location.host,
     address: address as `0x${string}`,
-    statement:
-      'Sign in to AetherPay. This is free, sends no transaction and gives AetherPay no access to your funds.',
+    statement: `Sign in to ${BRAND}. This is free, sends no transaction and gives ${BRAND} no access to your funds.`,
     uri: window.location.origin,
     version: '1',
     chainId: Number.isFinite(chainId) && chainId > 0 ? chainId : 1,
@@ -274,11 +274,11 @@ export function ConnectWallet({
         <Wallet className="size-4" aria-hidden />
         {label}
       </button>
-      {/* In <body>: the sidebar's backdrop blur would otherwise trap a fixed element. */}
+      {/* In <body>, so the window covers the sidebar and the page alike. */}
       {open
         ? createPortal(
             <div
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
               role="dialog"
               aria-modal="true"
               aria-labelledby="connect-title"
@@ -517,7 +517,7 @@ export function ConnectWallet({
                   </p>
                 ) : null}
                 <p className="mt-5 text-[11px] text-[#8a93b2]">
-                  Non-custodial: your keys stay with you. AetherPay never receives a recovery phrase
+                  Non-custodial: your keys stay with you. {BRAND} never receives a recovery phrase
                   or private key.
                 </p>
               </div>

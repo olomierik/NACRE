@@ -1,7 +1,7 @@
 import 'server-only';
 import type { SeriesSnapshot } from '@aetherpay/core';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'https://api.ericacfo.com';
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'https://api.privex.world';
 
 /** ~180 days of a market's real oracle rounds, from our API (cached there for an hour). */
 export async function marketSeries(symbol: string): Promise<SeriesSnapshot | null> {

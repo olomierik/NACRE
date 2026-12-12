@@ -49,7 +49,7 @@ function alertDelivery(
     decryptSecret(d.endpoint.targetEncrypted, opts.encryptionKey),
   ) as AlertTarget;
   const payload = d.payload as { projectId?: string; data?: Record<string, unknown> };
-  const base = (opts.dashboardUrl ?? 'https://ericacfo.com').replace(/\/+$/, '');
+  const base = (opts.dashboardUrl ?? 'https://privex.world').replace(/\/+$/, '');
   const page = d.eventType === 'approval.requested' ? '/approvals' : '';
   const link = payload.projectId ? `${base}/projects/${payload.projectId}${page}` : base;
   return alertRequest(format, target, alertText(d.eventType, payload.data ?? {}, link));

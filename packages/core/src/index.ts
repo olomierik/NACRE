@@ -12,3 +12,4 @@ export * from './plans.js';
 export * from './x402-directory.js';
 export * from './alerts.js';
 export * from './erc8004.js';
+export { BRAND } from './brand.js';

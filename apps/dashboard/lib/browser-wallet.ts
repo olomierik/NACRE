@@ -1,5 +1,6 @@
 'use client';
 
+import { BRAND } from '@aetherpay/core/brand';
 import type { Eip1193 } from '@/components/live-trading';
 
 export type WalletKind = 'browser' | 'passkey';
@@ -9,7 +10,7 @@ export async function getWallet(kind: WalletKind): Promise<Eip1193> {
   if (kind === 'passkey') {
     const { createCoinbaseWalletSDK } = await import('@coinbase/wallet-sdk');
     const sdk = createCoinbaseWalletSDK({
-      appName: 'AetherPay',
+      appName: BRAND,
       appLogoUrl: `${window.location.origin}/icon.svg`,
       appChainIds: [8453, 42161],
       preference: { options: 'smartWalletOnly' },

@@ -1,4 +1,4 @@
-# AetherPay
+# Privex Labs
 
 Payment middleware for AI agents, built on the open [x402](https://x402.org) protocol.
 
@@ -26,7 +26,7 @@ const { response, payment } = await agent.pay('https://api.example.com/forecast'
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Smart Facilitator Router**      | Each payment goes to the facilitator with the best live score for fee, success rate and latency. A circuit breaker skips facilitators that are failing, and a payment's settle goes to the same facilitator that verified it.              |
 | **Natural-language policies**     | Write "max $5 a day, only api.weather.dev, no mainnet on weekends" and get validated, enforceable JSON rules. Works with Anthropic, OpenAI, Grok (xAI), any OpenAI-compatible local model (Ollama, vLLM, LM Studio), or an offline parser. |
-| **Limits enforced on the server** | The agent SDK checks policy locally, and the AetherPay API checks again, authoritatively, _before_ the agent signs. A paused agent, or one over its budget, cannot get an authorization.                                                   |
+| **Limits enforced on the server** | The agent SDK checks policy locally, and the Privex Labs API checks again, authoritatively, _before_ the agent signs. A paused agent, or one over its budget, cannot get an authorization.                                                 |
 | **Multi-chain via CAIP-2**        | Base, Arbitrum, Polygon and Solana, mainnet and testnet, all addressed as CAIP-2 ids (`eip155:8453`, `solana:5eykt4…`).                                                                                                                    |
 | **Webhooks**                      | Signed `payment.*` and `agent.*` events, retried with backoff. Every delivery is visible in the dashboard and can be resent from there.                                                                                                    |
 

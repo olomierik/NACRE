@@ -1,3 +1,4 @@
+import { BRAND } from '@aetherpay/core';
 import { Lock } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -28,7 +29,7 @@ export default async function SignIn({
           <span className="flex size-7 items-center justify-center rounded-md border border-[var(--l-line)] bg-black/40">
             <Lock className="size-3.5 text-[var(--l-cyan)]" aria-hidden />
           </span>
-          AETHERPAY
+          {BRAND.toUpperCase()}
         </Link>
         <h1 className="mt-6 text-2xl font-semibold">Connect your wallet</h1>
         <p className="mt-2 text-sm text-[var(--l-dim)]">

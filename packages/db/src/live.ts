@@ -29,7 +29,7 @@ import {
   type Hex,
   type PublicClient,
 } from 'viem';
-import { MARKET_SEEDS } from '@aetherpay/core';
+import { BRAND, MARKET_SEEDS } from '@aetherpay/core';
 import { aetherVaultAbi, aetherVaultBytecode } from '@aetherpay/contracts';
 import { arbitrum, robinhood } from 'viem/chains';
 
@@ -684,7 +684,7 @@ export async function verifyVaultDeployment(
   if (tx.to !== null || !tx.contractAddress)
     return { ok: false, reason: 'That transaction did not create a contract' };
   if (!tx.input.toLowerCase().startsWith(aetherVaultBytecode.toLowerCase()))
-    return { ok: false, reason: 'The contract is not the AetherPay vault contract' };
+    return { ok: false, reason: `The contract is not the ${BRAND} vault contract` };
   const address = getAddress(tx.contractAddress);
   const state = await chain.readVault(chainId, address);
   if (!state) return { ok: false, reason: 'Could not read the vault contract; try again' };
