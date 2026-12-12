@@ -23,7 +23,7 @@ export default function Markets() {
           <h1 className="mt-2 text-3xl font-semibold">Oracle prices, read on chain</h1>
           <p className="mt-2 max-w-2xl text-[var(--l-dim)]">
             Each card is a Chainlink feed’s last 24 updates. These are the exact prices trading
-            vaults check orders against.{' '}
+            vaults check orders against. Click any market for its chart and backtest.{' '}
             <Link
               href="/backtest"
               className="text-[var(--l-cyan)] underline-offset-2 hover:underline"
@@ -56,12 +56,24 @@ export default function Markets() {
                 {(list as typeof MARKET_SEEDS).map((m) => {
                   const chain = PRICE_CHAINS[m.priceChainId];
                   return (
-                    <li key={m.symbol} className="panel flex items-center gap-3 px-4 py-3">
-                      <AssetIcon src={marketLogo(m.symbol)} symbol={m.symbol} size={28} />
-                      <div className="min-w-0 flex-1">
-                        <p className="font-mono text-sm font-semibold">{m.symbol}</p>
-                        <p className="truncate text-xs text-[var(--l-dim)]">{m.name}</p>
-                      </div>
+                    <li
+                      key={m.symbol}
+                      className="panel flex items-center gap-3 px-4 py-3 transition-colors hover:border-[var(--l-cyan)]"
+                    >
+                      <Link
+                        href={`/backtest?symbol=${m.symbol}`}
+                        title={`Chart and backtest ${m.symbol}`}
+                        className="flex min-w-0 flex-1 items-center gap-3"
+                      >
+                        <AssetIcon src={marketLogo(m.symbol)} symbol={m.symbol} size={28} />
+                        <div className="min-w-0 flex-1">
+                          <p className="font-mono text-sm font-semibold">{m.symbol}</p>
+                          <p className="truncate text-xs text-[var(--l-dim)]">{m.name}</p>
+                        </div>
+                        <span className="font-mono text-[10px] text-[var(--l-cyan)]">
+                          Backtest →
+                        </span>
+                      </Link>
                       {chain ? (
                         <a
                           href={`${chain.explorer}/address/${m.feed}`}

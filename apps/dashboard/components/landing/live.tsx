@@ -88,12 +88,10 @@ function Spark({ points, up, id }: { points: BoardPoint[]; up: boolean; id: stri
 function MarketCard({ m, i }: { m: BoardMarket; i: number }) {
   const c = change(m.history);
   const up = (c ?? 0) >= 0;
-  const network = m.chain.id === 4663 ? 'robinhood' : 'arbitrum';
   return (
-    <a
-      href={`https://docs.chain.link/data-feeds/price-feeds/addresses?network=${network}&search=${m.symbol}`}
-      target="_blank"
-      rel="noreferrer"
+    <Link
+      href={`/backtest?symbol=${m.symbol}`}
+      title={`Chart and backtest ${m.symbol}`}
       className="panel fade-up group block p-4 transition-colors hover:border-[var(--l-cyan)]"
       style={{ animationDelay: `${String(i * 40)}ms` }}
     >
@@ -134,7 +132,10 @@ function MarketCard({ m, i }: { m: BoardMarket; i: number }) {
           {ago(m.updatedAt)}
         </span>
       </div>
-    </a>
+      <p className="mt-2 font-mono text-[10px] text-[var(--l-cyan)] opacity-70 transition-opacity group-hover:opacity-100">
+        Chart &amp; backtest →
+      </p>
+    </Link>
   );
 }
 
