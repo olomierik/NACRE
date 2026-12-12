@@ -15,6 +15,7 @@
 import { Fingerprint, KeyRound, Loader2, Wallet, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useState, useTransition } from 'react';
+import { createPortal } from 'react-dom';
 import { toHex } from 'viem';
 import { createSiweMessage } from 'viem/siwe';
 import { getSignInNonce, signInWithWallet } from '@/actions/wallet';
@@ -221,206 +222,212 @@ export function ConnectWallet({
         <Wallet className="size-4" aria-hidden />
         {label}
       </button>
-      {open ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="connect-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setOpen(false);
-          }}
-        >
-          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/10 bg-[#070b18] p-6 text-left text-[#e6e9f5] shadow-[0_0_80px_-20px_rgba(34,211,238,0.5)]">
-            <div className="flex items-center justify-between">
-              <h2 id="connect-title" className="text-lg font-semibold">
-                {view === 'unlock' ? 'Unlock your browser wallet' : 'Connect a wallet'}
-              </h2>
-              <button
-                type="button"
-                aria-label="Close"
-                onClick={() => {
-                  setOpen(false);
-                }}
-                className="rounded-md p-1 text-[#8a93b2] hover:text-white"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
+      {/* In <body>: the sidebar's backdrop blur would otherwise trap a fixed element. */}
+      {open
+        ? createPortal(
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="connect-title"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setOpen(false);
+              }}
+            >
+              <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/10 bg-[#070b18] p-6 text-left text-[#e6e9f5] shadow-[0_0_80px_-20px_rgba(34,211,238,0.5)]">
+                <div className="flex items-center justify-between">
+                  <h2 id="connect-title" className="text-lg font-semibold">
+                    {view === 'unlock' ? 'Unlock your browser wallet' : 'Connect a wallet'}
+                  </h2>
+                  <button
+                    type="button"
+                    aria-label="Close"
+                    onClick={() => {
+                      setOpen(false);
+                    }}
+                    className="rounded-md p-1 text-[#8a93b2] hover:text-white"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
 
-            {view === 'list' ? (
-              <>
-                <p className="mt-1 text-sm text-[#8a93b2]">
-                  No account or password. You sign one free message to prove the wallet is yours.
-                </p>
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => {
-                    void viaSmartWallet();
-                  }}
-                  className="mt-5 flex w-full items-center gap-3 rounded-xl border border-[#22d3ee]/60 bg-[#22d3ee]/10 px-4 py-3 text-left text-sm transition-colors hover:bg-[#22d3ee]/20 disabled:opacity-60"
-                >
-                  <Fingerprint className="size-7 p-1 text-[#22d3ee]" aria-hidden />
-                  <span className="flex-1">
-                    <span className="block font-medium">Passkey wallet</span>
-                    <span className="block text-xs text-[#8a93b2]">
-                      New to crypto? Create one with Face ID or fingerprint. No seed phrase.
-                    </span>
-                  </span>
-                  {busy === 'smart' ? (
-                    <Loader2 className="size-4 animate-spin text-[#22d3ee]" aria-hidden />
-                  ) : null}
-                </button>
-                <ul className="mt-2 space-y-2">
-                  {wallets.map((w) => (
-                    <li key={w.info.uuid}>
-                      <button
-                        type="button"
-                        disabled={busy !== null}
-                        onClick={() => {
-                          void viaProvider(w.info.uuid, w.provider);
-                        }}
-                        className={row}
-                      >
-                        {w.info.icon ? (
-                          // Wallet-provided icon (data URI from the wallet itself, per EIP-6963).
-                          <img src={w.info.icon} alt="" className="size-7 rounded-md" />
-                        ) : (
-                          <Wallet className="size-7 p-1 text-[#22d3ee]" aria-hidden />
-                        )}
-                        <span className="flex-1 font-medium">{w.info.name}</span>
-                        {busy === w.info.uuid ? (
-                          <Loader2 className="size-4 animate-spin text-[#22d3ee]" aria-hidden />
-                        ) : null}
-                      </button>
-                    </li>
-                  ))}
-                  {PrivyConnect ? (
-                    <li>
-                      <PrivyConnect
-                        disabled={busy !== null}
-                        onWallet={(p, address) => {
-                          void viaProvider('privy', p, address);
-                        }}
-                      />
-                    </li>
-                  ) : null}
-                  {stored ? (
-                    <li>
-                      <button
-                        type="button"
-                        disabled={busy !== null}
-                        onClick={() => {
-                          setView('unlock');
-                        }}
-                        className={row}
-                      >
-                        <KeyRound className="size-7 p-1 text-[#8a93b2]" aria-hidden />
-                        <span className="flex-1">
-                          <span className="block font-medium">Browser wallet (old)</span>
-                          <span className="block font-mono text-xs text-[#8a93b2]">
-                            {stored.address.slice(0, 6)}…{stored.address.slice(-4)} · this browser
-                          </span>
+                {view === 'list' ? (
+                  <>
+                    <p className="mt-1 text-sm text-[#8a93b2]">
+                      No account or password. You sign one free message to prove the wallet is
+                      yours.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => {
+                        void viaSmartWallet();
+                      }}
+                      className="mt-5 flex w-full items-center gap-3 rounded-xl border border-[#22d3ee]/60 bg-[#22d3ee]/10 px-4 py-3 text-left text-sm transition-colors hover:bg-[#22d3ee]/20 disabled:opacity-60"
+                    >
+                      <Fingerprint className="size-7 p-1 text-[#22d3ee]" aria-hidden />
+                      <span className="flex-1">
+                        <span className="block font-medium">Passkey wallet</span>
+                        <span className="block text-xs text-[#8a93b2]">
+                          New to crypto? Create one with Face ID or fingerprint. No seed phrase.
                         </span>
-                      </button>
-                    </li>
-                  ) : null}
-                </ul>
-                {wallets.length === 0 && !PrivyConnect ? (
-                  <p className="mt-3 text-xs text-[#8a93b2]">
-                    Already use crypto? Install{' '}
-                    <a
-                      className="text-[#22d3ee] underline"
-                      href="https://metamask.io/download/"
-                      target="_blank"
-                      rel="noreferrer"
+                      </span>
+                      {busy === 'smart' ? (
+                        <Loader2 className="size-4 animate-spin text-[#22d3ee]" aria-hidden />
+                      ) : null}
+                    </button>
+                    <ul className="mt-2 space-y-2">
+                      {wallets.map((w) => (
+                        <li key={w.info.uuid}>
+                          <button
+                            type="button"
+                            disabled={busy !== null}
+                            onClick={() => {
+                              void viaProvider(w.info.uuid, w.provider);
+                            }}
+                            className={row}
+                          >
+                            {w.info.icon ? (
+                              // Wallet-provided icon (data URI from the wallet itself, per EIP-6963).
+                              <img src={w.info.icon} alt="" className="size-7 rounded-md" />
+                            ) : (
+                              <Wallet className="size-7 p-1 text-[#22d3ee]" aria-hidden />
+                            )}
+                            <span className="flex-1 font-medium">{w.info.name}</span>
+                            {busy === w.info.uuid ? (
+                              <Loader2 className="size-4 animate-spin text-[#22d3ee]" aria-hidden />
+                            ) : null}
+                          </button>
+                        </li>
+                      ))}
+                      {PrivyConnect ? (
+                        <li>
+                          <PrivyConnect
+                            disabled={busy !== null}
+                            onWallet={(p, address) => {
+                              void viaProvider('privy', p, address);
+                            }}
+                          />
+                        </li>
+                      ) : null}
+                      {stored ? (
+                        <li>
+                          <button
+                            type="button"
+                            disabled={busy !== null}
+                            onClick={() => {
+                              setView('unlock');
+                            }}
+                            className={row}
+                          >
+                            <KeyRound className="size-7 p-1 text-[#8a93b2]" aria-hidden />
+                            <span className="flex-1">
+                              <span className="block font-medium">Browser wallet (old)</span>
+                              <span className="block font-mono text-xs text-[#8a93b2]">
+                                {stored.address.slice(0, 6)}…{stored.address.slice(-4)} · this
+                                browser
+                              </span>
+                            </span>
+                          </button>
+                        </li>
+                      ) : null}
+                    </ul>
+                    {wallets.length === 0 && !PrivyConnect ? (
+                      <p className="mt-3 text-xs text-[#8a93b2]">
+                        Already use crypto? Install{' '}
+                        <a
+                          className="text-[#22d3ee] underline"
+                          href="https://metamask.io/download/"
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          MetaMask
+                        </a>{' '}
+                        or{' '}
+                        <a
+                          className="text-[#22d3ee] underline"
+                          href="https://rabby.io/"
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Rabby
+                        </a>
+                        , then reload.
+                      </p>
+                    ) : null}
+                  </>
+                ) : null}
+
+                {view === 'unlock' && stored ? (
+                  <form
+                    className="mt-3 space-y-4"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void unlockLegacy(field(new FormData(e.currentTarget).get('password')));
+                    }}
+                  >
+                    <p className="text-sm text-[#8a93b2]">
+                      Browser wallets are being retired: they live in this browser only. After
+                      signing in, move your funds to a passkey wallet or MetaMask, or import your 12
+                      words into one of them.
+                    </p>
+                    <p className="font-mono text-sm text-[#8a93b2]">{stored.address}</p>
+                    <input
+                      name="password"
+                      type="password"
+                      required
+                      placeholder="Password"
+                      className={input}
+                      autoComplete="current-password"
+                    />
+                    <button className={primary} disabled={busy !== null}>
+                      {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+                      Unlock and connect
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            'Remove this wallet from this browser? You can restore it only with its 12 words, in another wallet app.',
+                          )
+                        ) {
+                          forgetWallet();
+                          setStored(null);
+                          setView('list');
+                        }
+                      }}
+                      className="text-xs text-[#8a93b2] underline-offset-2 hover:text-white hover:underline"
                     >
-                      MetaMask
-                    </a>{' '}
-                    or{' '}
-                    <a
-                      className="text-[#22d3ee] underline"
-                      href="https://rabby.io/"
-                      target="_blank"
-                      rel="noreferrer"
+                      Remove from this browser
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError(null);
+                        setView('list');
+                      }}
+                      className="block text-sm text-[#8a93b2] hover:text-white"
                     >
-                      Rabby
-                    </a>
-                    , then reload.
+                      ← Other ways to connect
+                    </button>
+                  </form>
+                ) : null}
+
+                {error ? (
+                  <p role="alert" className="mt-4 text-sm text-[#f87171]">
+                    {error}
                   </p>
                 ) : null}
-              </>
-            ) : null}
-
-            {view === 'unlock' && stored ? (
-              <form
-                className="mt-3 space-y-4"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void unlockLegacy(field(new FormData(e.currentTarget).get('password')));
-                }}
-              >
-                <p className="text-sm text-[#8a93b2]">
-                  Browser wallets are being retired: they live in this browser only. After signing
-                  in, move your funds to a passkey wallet or MetaMask, or import your 12 words into
-                  one of them.
+                <p className="mt-5 text-[11px] text-[#8a93b2]">
+                  Non-custodial: your keys stay with you. AetherPay never receives a recovery phrase
+                  or private key.
                 </p>
-                <p className="font-mono text-sm text-[#8a93b2]">{stored.address}</p>
-                <input
-                  name="password"
-                  type="password"
-                  required
-                  placeholder="Password"
-                  className={input}
-                  autoComplete="current-password"
-                />
-                <button className={primary} disabled={busy !== null}>
-                  {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-                  Unlock and connect
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        'Remove this wallet from this browser? You can restore it only with its 12 words, in another wallet app.',
-                      )
-                    ) {
-                      forgetWallet();
-                      setStored(null);
-                      setView('list');
-                    }
-                  }}
-                  className="text-xs text-[#8a93b2] underline-offset-2 hover:text-white hover:underline"
-                >
-                  Remove from this browser
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError(null);
-                    setView('list');
-                  }}
-                  className="block text-sm text-[#8a93b2] hover:text-white"
-                >
-                  ← Other ways to connect
-                </button>
-              </form>
-            ) : null}
-
-            {error ? (
-              <p role="alert" className="mt-4 text-sm text-[#f87171]">
-                {error}
-              </p>
-            ) : null}
-            <p className="mt-5 text-[11px] text-[#8a93b2]">
-              Non-custodial: your keys stay with you. AetherPay never receives a recovery phrase or
-              private key.
-            </p>
-          </div>
-        </div>
-      ) : null}
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </>
   );
 }
