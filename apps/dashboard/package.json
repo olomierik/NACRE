@@ -38,6 +38,7 @@
     "@tailwindcss/postcss": "4.3.5",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "playwright-core": "1.56.1",
     "tailwindcss": "4.3.5"
   }
 }
