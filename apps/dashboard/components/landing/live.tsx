@@ -175,8 +175,9 @@ export async function LiveTicker() {
 }
 
 /** Live chart cards: each line is the feed's actual last oracle updates. */
-export async function MarketBoard() {
-  const board = await landingBoard();
+export async function MarketBoard({ limit }: { limit?: number } = {}) {
+  const all = await landingBoard();
+  const board = limit === undefined ? all : all.slice(0, limit);
   if (board.length === 0) {
     return (
       <p className="panel p-6 font-mono text-sm text-[var(--l-dim)]">

@@ -18,8 +18,9 @@ import { createServer, DEFAULT_API_URL, type Payer } from './index.js';
 
 const apiKey = process.env.AETHERPAY_AGENT_KEY ?? '';
 if (!apiKey) {
-  process.stderr.write('aetherpay-mcp: set AETHERPAY_AGENT_KEY to an agent API key\n');
-  process.exit(1);
+  process.stderr.write(
+    'aetherpay-mcp: no AETHERPAY_AGENT_KEY, so only the public tools (prices, backtests, x402 services) are on\n',
+  );
 }
 const baseUrl = process.env.AETHERPAY_API_URL ?? DEFAULT_API_URL;
 if (!/^https:\/\//.test(baseUrl) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(baseUrl)) {
@@ -29,7 +30,7 @@ if (!/^https:\/\//.test(baseUrl) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/
 
 const walletKey = process.env.AETHERPAY_WALLET_KEY ?? '';
 let payer: Payer | undefined;
-if (walletKey) {
+if (walletKey && apiKey) {
   if (!/^0x[0-9a-fA-F]{64}$/.test(walletKey)) {
     process.stderr.write(
       'aetherpay-mcp: AETHERPAY_WALLET_KEY must be a 0x-prefixed 32-byte hex key\n',

@@ -16,8 +16,10 @@
   "dependencies": {
     "@aetherpay/core": "workspace:*",
     "@aetherpay/db": "workspace:*",
+    "@aetherpay/mcp": "workspace:*",
     "@aetherpay/router": "workspace:*",
     "@hono/node-server": "2.1.11",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@x402/core": "2.34.0",
     "hono": "4.13.24",
     "pino": "10.4.0",

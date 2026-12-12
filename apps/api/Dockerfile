@@ -18,6 +18,7 @@ COPY apps/api/package.json apps/api/
 COPY packages/core/package.json packages/core/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/db/package.json packages/db/
+COPY packages/mcp/package.json packages/mcp/
 COPY packages/router/package.json packages/router/
 # Dev-only workspace deps of the API (its tests use them); install needs their manifests.
 COPY packages/agent/package.json packages/agent/
@@ -29,8 +30,10 @@ COPY packages/core packages/core
 COPY packages/contracts packages/contracts
 COPY packages/db packages/db
 COPY packages/router packages/router
+COPY packages/mcp packages/mcp
+COPY packages/agent packages/agent
 # Only the runtime workspace deps (the API's dev deps, agent and server, are not built).
-RUN pnpm --filter @aetherpay/core --filter @aetherpay/contracts --filter @aetherpay/router --filter @aetherpay/db --filter @aetherpay/api run build
+RUN pnpm --filter @aetherpay/core --filter @aetherpay/contracts --filter @aetherpay/agent --filter @aetherpay/mcp --filter @aetherpay/router --filter @aetherpay/db --filter @aetherpay/api run build
 
 # Self-contained production bundle of the API (workspace packages copied in).
 RUN pnpm --filter @aetherpay/api deploy --prod --legacy /out \

@@ -154,7 +154,17 @@ Markets with under two weeks of unseen data are left out.
 
 ### MCP server
 
-`packages/mcp` (`aetherpay-mcp`) exposes the same calls as MCP tools for Claude Code,
+Remote (nothing to install), Streamable HTTP at `https://api.ericacfo.com/mcp`. Without a key it
+offers the public tools: `live_prices`, `backtest` and `x402_services` (real pay-per-call APIs,
+read from each provider's `/.well-known/x402` manifest and filtered to USDC on networks agents
+pay on). With `Authorization: Bearer <agent key>` it adds the agent tools below. It never signs:
+LIVE orders come back as transactions for the agent's own wallet.
+
+```
+claude mcp add --transport http aetherpay https://api.ericacfo.com/mcp   --header "Authorization: Bearer ap_ak_…"
+```
+
+Local: `packages/mcp` (`aetherpay-mcp`) exposes the same calls as MCP tools for Claude Code,
 Cursor and Codex: `budget`, `vaults_list`, `vault_status`, `markets_list`, `market_quote`,
 `order_preview`, `order_place`, for LIVE vaults `order_confirm` and `orders_pending`, and
 `pay` (x402, checked by the API before the local wallet signs) when `AETHERPAY_WALLET_KEY` is set.
