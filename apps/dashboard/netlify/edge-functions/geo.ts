@@ -20,4 +20,9 @@ export default async function geo(_request: Request, context: GeoContext): Promi
   return response;
 }
 
-export const config = { path: '/*', excludedPath: ['/_next/static/*', '/_next/image*'] };
+export const config = {
+  path: '/*',
+  excludedPath: ['/_next/static/*', '/_next/image*'],
+  // If this ever throws, serve the page anyway ('fail' would take the whole site down).
+  onError: 'bypass',
+};
