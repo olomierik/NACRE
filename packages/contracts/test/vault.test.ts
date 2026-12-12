@@ -10,9 +10,17 @@ const USD = 1_000_000n; // USDC has 6 decimals
 const ETH = 10n ** 18n;
 const HOUR = 3600;
 
-async function setup(over: Partial<{ agentMaySell: boolean; maxDailyVolume: bigint }> = {}) {
-  const [owner, agent, stranger] = await viem.getWalletClients();
-  if (!owner || !agent || !stranger) throw new Error('need 3 accounts');
+async function setup(
+  over: Partial<{
+    agentMaySell: boolean;
+    maxDailyVolume: bigint;
+    maxDailyLossBps: number;
+    sealUntil: bigint;
+    feeBps: number;
+  }> = {},
+) {
+  const [owner, agent, stranger, treasury] = await viem.getWalletClients();
+  if (!owner || !agent || !stranger || !treasury) throw new Error('need 4 accounts');
   const usdc = await viem.deployContract('MockToken', ['USDC', 6]);
   const weth = await viem.deployContract('MockToken', ['WETH', 18]);
   const other = await viem.deployContract('MockToken', ['OTHER', 18]);
@@ -34,10 +42,14 @@ async function setup(over: Partial<{ agentMaySell: boolean; maxDailyVolume: bigi
       maxDailyVolume: over.maxDailyVolume ?? 5000n * USD,
       maxSlippageBps: 100,
       agentMaySell: over.agentMaySell ?? true,
+      maxDailyLossBps: over.maxDailyLossBps ?? 0,
     },
     [weth.address],
     [feed.address],
     [HOUR],
+    over.sealUntil ?? 0n,
+    over.feeBps ? treasury.account.address : '0x0000000000000000000000000000000000000000',
+    over.feeBps ?? 0,
   ]);
   await usdc.write.mint([vault.address, 10_000n * USD]);
   const asAgent = await viem.getContractAt('AetherVault', vault.address, {
@@ -51,6 +63,7 @@ async function setup(over: Partial<{ agentMaySell: boolean; maxDailyVolume: bigi
     owner,
     agent,
     stranger,
+    treasury,
     usdc,
     weth,
     other,
@@ -238,6 +251,7 @@ describe('AetherVault', () => {
           maxDailyVolume: 1n,
           maxSlippageBps: 1001,
           agentMaySell: true,
+          maxDailyLossBps: 0,
         },
       ]),
       vault,
@@ -247,6 +261,108 @@ describe('AetherVault', () => {
     assert.equal(await vault.read.listedCount(), 2n);
     await vault.write.setAgent([stranger.account.address]);
     assert.equal((await vault.read.agent()).toLowerCase(), stranger.account.address.toLowerCase());
+  });
+
+  it('halts agent buys after the daily loss limit, still allows sells, resets next day', async () => {
+    const { usdc, weth, feed, vault, asAgent } = await setup({ maxDailyLossBps: 500 });
+    const dl = async () => BigInt(await networkHelpers.time.latest()) + 300n;
+    // First agent swap of the day sets the baseline: $10,000.
+    await asAgent.write.swap([usdc.address, weth.address, 500, 1000n * USD, 0n, await dl()]);
+    assert.equal(await vault.read.dayStartValue(), 10_000n * USD);
+    // ETH halves: 0.5 ETH is now worth $500, the vault $9,500 (exactly -5%: still allowed).
+    await feed.write.set([1000n * 10n ** 8n, BigInt(await networkHelpers.time.latest())]);
+    assert.equal(await vault.read.vaultValue(), 9_500n * USD);
+    // ETH falls more: the vault is under $9,500, so buys stop.
+    await feed.write.set([900n * 10n ** 8n, BigInt(await networkHelpers.time.latest())]);
+    await viem.assertions.revertWithCustomError(
+      asAgent.write.swap([usdc.address, weth.address, 500, 10n * USD, 0n, await dl()]),
+      vault,
+      'DailyLossLimit',
+    );
+    // Selling to cut risk still works (the mock pool still pays the old rate, above the floor).
+    await asAgent.write.swap([weth.address, usdc.address, 500, ETH / 4n, 0n, await dl()]);
+    // Next UTC day: a new baseline, buying allowed again.
+    await networkHelpers.time.increase(24 * HOUR);
+    await feed.write.set([2000n * 10n ** 8n, BigInt(await networkHelpers.time.latest())]);
+    await asAgent.write.swap([usdc.address, weth.address, 500, 10n * USD, 0n, await dl()]);
+  });
+
+  it('does not count a withdrawal as a loss', async () => {
+    const { owner, usdc, weth, vault, asAgent } = await setup({ maxDailyLossBps: 500 });
+    const dl = async () => BigInt(await networkHelpers.time.latest()) + 300n;
+    await asAgent.write.swap([usdc.address, weth.address, 500, 100n * USD, 0n, await dl()]);
+    await vault.write.withdraw([usdc.address, 5_000n * USD, owner.account.address]);
+    assert.equal(await vault.read.dayStartValue(), 5_000n * USD);
+    await asAgent.write.swap([usdc.address, weth.address, 500, 100n * USD, 0n, await dl()]);
+  });
+
+  it('a sealed vault only gets stricter until the seal ends', async () => {
+    const now = BigInt(await networkHelpers.time.latest());
+    const { other, feed, weth, vault } = await setup({ sealUntil: now + 7n * 24n * 3600n });
+    assert.equal(await vault.read.isSealed(), true);
+    const base = {
+      maxBuy: 1000n * USD,
+      maxExposure: 1500n * USD,
+      maxDailyVolume: 5000n * USD,
+      maxSlippageBps: 100,
+      agentMaySell: true,
+      maxDailyLossBps: 0,
+    };
+    // Looser: refused.
+    await viem.assertions.revertWithCustomError(
+      vault.write.setLimits([{ ...base, maxBuy: 2000n * USD }]),
+      vault,
+      'SealedRules',
+    );
+    // Stricter (lower cap, a loss limit switched on): allowed.
+    await vault.write.setLimits([{ ...base, maxBuy: 500n * USD, maxDailyLossBps: 300 }]);
+    // Turning the loss limit back off would loosen it.
+    await viem.assertions.revertWithCustomError(
+      vault.write.setLimits([{ ...base, maxBuy: 500n * USD }]),
+      vault,
+      'SealedRules',
+    );
+    // New markets refused; switching one off allowed, back on refused.
+    await viem.assertions.revertWithCustomError(
+      vault.write.setMarket([other.address, feed.address, HOUR, true]),
+      vault,
+      'SealedRules',
+    );
+    await vault.write.setMarket([weth.address, feed.address, HOUR, false]);
+    await viem.assertions.revertWithCustomError(
+      vault.write.setMarket([weth.address, feed.address, HOUR, true]),
+      vault,
+      'SealedRules',
+    );
+    // A seal can be extended, never shortened.
+    await viem.assertions.revertWithCustomError(vault.write.seal([now + 3600n]), vault, 'BadSeal');
+    // After it ends, the owner can loosen again.
+    await networkHelpers.time.increase(8 * 24 * HOUR);
+    assert.equal(await vault.read.isSealed(), false);
+    await vault.write.setLimits([{ ...base, maxBuy: 2000n * USD }]);
+    await vault.write.setMarket([weth.address, feed.address, HOUR, true]);
+  });
+
+  it('pays the swap fee on agent swaps only, capped at 0.30%', async () => {
+    const { treasury, usdc, weth, vault, asAgent, deadline } = await setup({ feeBps: 10 });
+    await asAgent.write.swap([usdc.address, weth.address, 500, 1000n * USD, 0n, deadline]);
+    assert.equal(await usdc.read.balanceOf([treasury.account.address]), USD); // 0.10% of $1,000
+    assert.equal(await usdc.read.balanceOf([vault.address]), 8_999n * USD);
+    await asAgent.write.swap([weth.address, usdc.address, 500, ETH / 2n, 0n, deadline]);
+    assert.equal(await usdc.read.balanceOf([treasury.account.address]), 2n * USD);
+    // The owner's own swaps pay nothing.
+    await vault.write.swap([usdc.address, weth.address, 500, 100n * USD, 0n, deadline]);
+    assert.equal(await usdc.read.balanceOf([treasury.account.address]), 2n * USD);
+    await assert.rejects(setup({ feeBps: 31 }));
+  });
+
+  it('lets a buy spend all the cash even though the fee comes on top', async () => {
+    const { owner, treasury, usdc, weth, vault, asAgent, deadline } = await setup({ feeBps: 10 });
+    await vault.write.withdraw([usdc.address, 9_000n * USD, owner.account.address]);
+    await asAgent.write.swap([usdc.address, weth.address, 500, 1000n * USD, 0n, deadline]);
+    assert.equal(await usdc.read.balanceOf([vault.address]), 0n);
+    assert.equal(await usdc.read.balanceOf([treasury.account.address]), 0n);
+    assert.equal(await weth.read.balanceOf([vault.address]), ETH / 2n);
   });
 
   it('ships the bytecode that was compiled', () => {

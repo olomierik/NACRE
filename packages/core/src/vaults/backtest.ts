@@ -447,35 +447,3 @@ export function walkForward(
     outDays: Math.round((last.t - split.t) / 86_400_000),
   };
 }
-
-/** A trade vault's trading bot: which strategy, on which market, with what order size. */
-export const botConfigSchema = z
-  .object({
-    strategy: z.enum(STRATEGY_IDS),
-    params: z.record(z.string(), z.number().int()).default({}),
-    symbol: z.string().regex(/^[A-Z0-9.]{1,12}$/),
-    /** USD per buy, e.g. "100" or "250.50". */
-    orderUsd: z.string().regex(/^\d{1,9}(\.\d{1,2})?$/),
-    enabled: z.boolean(),
-  })
-  .strict();
-export type BotConfig = z.output<typeof botConfigSchema>;
-
-/**
- * What the bot wants after the latest price: hold the asset or stay in cash. `series` is
- * the oracle history (oldest first); the latest quote is appended when it is newer.
- */
-export function botWantsToHold(
-  cfg: BotConfig,
-  series: readonly PricePoint[],
-  latest?: PricePoint,
-): { hold: boolean; asOf: number } {
-  const pts = cleanSeries(series);
-  if (latest && (pts.at(-1)?.t ?? 0) < latest.t) pts.push(latest);
-  const want = strategySignals(
-    cfg.strategy,
-    pts.map((p) => p.p),
-    cfg.params,
-  );
-  return { hold: want.at(-1) ?? false, asOf: pts.at(-1)?.t ?? 0 };
-}

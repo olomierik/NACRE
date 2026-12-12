@@ -13,9 +13,15 @@ export interface AetherVaultLimits {
   maxDailyVolume: bigint;
   maxSlippageBps: number;
   agentMaySell: boolean;
+  /** Agent buys stop once the vault is this far below its value at the day's start (0 = off). */
+  maxDailyLossBps: number;
 }
 
 /** The contract refuses a slippage limit above this. */
 export const AETHER_VAULT_SLIPPAGE_CAP_BPS = 1_000;
+/** Highest swap fee a vault can be deployed with (0.30%). */
+export const AETHER_VAULT_FEE_CAP_BPS = 30;
+/** Longest seal, in seconds. */
+export const AETHER_VAULT_MAX_SEAL_SEC = 365 * 24 * 3600;
 /** Most tokens one vault can list. */
 export const AETHER_VAULT_MAX_MARKETS = 32;

@@ -19,6 +19,7 @@
     "@aetherpay/db": "workspace:*",
     "@aetherpay/policy-compiler": "workspace:*",
     "@auth/prisma-adapter": "2.11.3",
+    "@coinbase/wallet-sdk": "4.4.0",
     "@privy-io/react-auth": "3.53.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",

@@ -32,9 +32,12 @@ export default async function Webhooks({ params }: { params: Promise<{ projectId
   const { projectId } = await params;
   const { role } = await requireProject(projectId);
   const [endpoints, deliveries] = await Promise.all([
-    prisma.webhookEndpoint.findMany({ where: { projectId }, orderBy: { createdAt: 'asc' } }),
+    prisma.webhookEndpoint.findMany({
+      where: { projectId, format: 'json' },
+      orderBy: { createdAt: 'asc' },
+    }),
     prisma.webhookDelivery.findMany({
-      where: { endpoint: { projectId } },
+      where: { endpoint: { projectId, format: 'json' } },
       include: { endpoint: { select: { url: true } } },
       orderBy: { createdAt: 'desc' },
       take: 50,

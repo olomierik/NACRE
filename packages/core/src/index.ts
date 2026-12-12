@@ -8,3 +8,7 @@ export * from './errors.js';
 export * from './api.js';
 export * from './url-safety.js';
 export * from './vaults/index.js';
+export * from './plans.js';
+export * from './x402-directory.js';
+export * from './alerts.js';
+export * from './erc8004.js';

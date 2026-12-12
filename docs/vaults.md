@@ -88,7 +88,7 @@ apply to that budget). Then:
    it actually made.
 
 One swap can be pending at a time. `GET /v1/agent/vaults/:id/orders/pending` lists swaps
-waiting for a signature (including ones the trading bot placed). The owner can also sign a
+waiting for a signature. The owner can also sign a
 pending swap on the vault page if their connected browser wallet is the vault wallet.
 LIVE markets on Arbitrum One: BTC (WBTC), ETH (WETH), LINK, UNI and AAVE, against native USDC.
 LIVE stock tokens on Robinhood Chain (4663): TSLA, NVDA, AAPL, MSFT, GOOGL, AMZN, META, PLTR and
@@ -119,8 +119,19 @@ dollar token instead of funding the agent wallet. It enforces on chain, for ever
   freshness limit per feed; the agent's `minOut` can only tighten it;
 - a cap per buy, a cap on everything held (valued at Chainlink), a daily volume cap, and
   the vault's "agent may sell" rule;
+- a daily loss limit (v2): agent buys stop once the vault (cash plus tokens at Chainlink) is
+  a set percentage below its value at the first agent swap of the UTC day; sells stay allowed
+  so the agent can cut risk, and an owner withdrawal lowers the day's baseline instead of
+  counting as a loss;
+- a seal (v2): until `sealedUntil` the limits and markets can only get stricter (lower caps,
+  less slippage, a loss limit switched on or tightened, markets switched off). The vault page
+  writes the vault's own seal end into the contract. Withdrawing is never blocked;
+- an optional swap fee (v2), fixed at deployment and at most 0.30% (`FEE_CAP_BPS`): taken on
+  top of an agent buy or out of an agent sell's proceeds, after the oracle floor check, and
+  paid to AetherPay's treasury. Owner swaps pay none. Vaults deployed from the desk use 0.10%
+  when the treasury address is configured, and none otherwise;
 - the owner (or the agent) can pause; only the owner resumes, changes the agent, the limits
-  and the markets, and withdraws, at any time, even while paused.
+  and the markets (within the seal), and withdraws, at any time, even while paused.
 
 The vault page fills the limits from the vault's rules. AetherPay checks a registered
 deployment on chain before using it: the creation code must be exactly the compiled
@@ -136,18 +147,12 @@ supported. Chainlink feeds for the contract are on its own chain: Arbitrum ETH, 
 UNI and AAVE standard proxies from Chainlink's feed directory, and the Robinhood Chain stock
 feeds.
 
-### Trading bots and backtests
-
-A vault can run a **trading bot**: a well-known long-only strategy (moving-average
-crossover, Donchian breakout, time-series momentum, RSI or Bollinger mean reversion) on one
-market. Every 5 minutes the API reads the strategy's signal on the market's real oracle
-history and, when it changes, places the agent's buy (fixed USD size) or sell-all. Bot
-orders pass the same sealed rules; in LIVE mode they wait for the agent's signature.
+### Backtests
 
 `/backtest` (public) and `GET /v1/public/backtest?symbol=BTC&strategy=sma_cross&feeBps=10`
 test any strategy on about six months of the market's actual Chainlink rounds: signal at a
 close, trade at the next price, fees on both sides, results against buy-and-hold. Past
-results do not predict future ones. The page leads with a **walk-forward scoreboard**: for each
+results do not predict future ones. The page also shows a **walk-forward check**: for each
 market, the active strategy with the best return on the first half of its history (by time) is
 picked, then scored only on the second half, which it never saw. Each market opens on that pick.
 Markets with under two weeks of unseen data are left out.

@@ -1,14 +1,19 @@
 /**
- * A small directory of real pay-per-call (x402) services an AetherPay agent can pay, read from
- * each provider's own machine-readable manifest (`/.well-known/x402`, x402 v2). Only payment
- * options on networks AetherPay agents can pay (see @aetherpay/core chains) are listed, so
- * every entry is something an agent can actually call through its policies.
+ * Directory of real pay-per-call (x402) services an AetherPay agent can pay, read from each
+ * provider's own manifest (`/.well-known/x402`). Two sources:
  *
- * Sources are curated (a URL here is a provider we have read the docs of); entries are fetched
- * with a timeout, cached for an hour, and a failed refresh keeps serving the last good copy.
+ * - curated providers we have read the docs of (DIRECTORY_SOURCES), and
+ * - seller listings from the dashboard (ServiceListing rows), re-checked every refresh: a
+ *   listing whose manifest stops answering or stops parsing is marked BROKEN and hidden.
+ *
+ * Only USDC payment options on networks AetherPay agents pay on are kept (see
+ * normalizeX402Manifest in @aetherpay/core). Fetched with a timeout, cached for an hour; a
+ * failed refresh keeps serving the last good copy.
  */
-import { getChain } from '@aetherpay/core';
-import { z } from 'zod';
+import { normalizeX402Manifest, type X402Endpoint } from '@aetherpay/core';
+import type { Prisma, PrismaClient } from '@aetherpay/db';
+
+export type DirectoryEndpoint = X402Endpoint;
 
 export interface DirectorySource {
   id: string;
@@ -29,42 +34,6 @@ export const DIRECTORY_SOURCES: readonly DirectorySource[] = [
   },
 ];
 
-const acceptSchema = z.object({
-  scheme: z.string(),
-  network: z.string(),
-  asset: z.string(),
-  amount: z.string().regex(/^\d+$/),
-  payTo: z.string(),
-});
-const manifestSchema = z.object({
-  x402Version: z.number().optional(),
-  name: z.string().max(100),
-  description: z.string().max(1000).optional(),
-  homepage: z.string().optional(),
-  mode: z.string().optional(),
-  endpoints: z
-    .array(
-      z.object({
-        path: z.string().max(200),
-        method: z.string().max(10),
-        type: z.string().max(100).optional(),
-        pricing_model: z.string().max(50).optional(),
-        amount_semantics: z.string().max(50).optional(),
-        accepts: z.array(acceptSchema).max(20).default([]),
-      }),
-    )
-    .max(100),
-});
-
-export interface DirectoryEndpoint {
-  url: string;
-  method: string;
-  type: string | null;
-  pricing: string | null;
-  /** Payment options AetherPay agents can pay, cheapest first. */
-  prices: { network: string; networkName: string; usd: string; amount: string; asset: string }[];
-}
-
 export interface DirectoryService {
   id: string;
   name: string;
@@ -73,69 +42,46 @@ export interface DirectoryService {
   docs: string;
   note: string;
   live: boolean;
+  /** "curated": checked against the provider's docs by us; "listed": added by its seller. */
+  source: 'curated' | 'listed';
   endpoints: DirectoryEndpoint[];
   refreshedAt: string;
 }
 
-function usd(amount: string): string {
-  const n = BigInt(amount);
-  const whole = n / 1_000_000n;
-  const frac = (n % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '');
-  return frac ? `${whole.toString()}.${frac}` : whole.toString();
-}
+const LISTED_NOTE =
+  'Listed by its seller. AetherPay checks the manifest every hour, not the service itself: your agent policies decide what it may pay.';
 
 export function normalizeManifest(
   source: DirectorySource,
   raw: unknown,
   now: Date,
 ): DirectoryService | null {
-  const parsed = manifestSchema.safeParse(raw);
-  if (!parsed.success) return null;
-  const m = parsed.data;
-  const origin = new URL(source.manifest).origin;
-  const endpoints: DirectoryEndpoint[] = [];
-  for (const e of m.endpoints) {
-    if (!e.path.startsWith('/')) continue;
-    const prices = e.accepts
-      .filter((a) => {
-        // USDC (6 dp, $1) on a mainnet AetherPay agents pay on, per the core chain registry.
-        const chain = getChain(a.network);
-        return (
-          a.scheme === 'exact' &&
-          chain !== undefined &&
-          !chain.testnet &&
-          chain.usdc.decimals === 6 &&
-          chain.usdc.address.toLowerCase() === a.asset.toLowerCase()
-        );
-      })
-      .map((a) => ({
-        network: a.network,
-        networkName: getChain(a.network)?.name ?? a.network,
-        usd: usd(a.amount),
-        amount: a.amount,
-        asset: a.asset,
-      }))
-      .sort((x, y) => (BigInt(x.amount) < BigInt(y.amount) ? -1 : 1));
-    if (prices.length === 0) continue;
-    endpoints.push({
-      url: `${origin}${e.path}`,
-      method: e.method.toUpperCase(),
-      type: e.type ?? null,
-      pricing: e.amount_semantics ?? e.pricing_model ?? null,
-      prices,
-    });
-  }
+  const m = normalizeX402Manifest(source.manifest, raw);
+  if (!m) return null;
   return {
     id: source.id,
     name: m.name,
-    description: m.description ?? null,
-    homepage: m.homepage?.startsWith('https://') ? m.homepage : null,
+    description: m.description,
+    homepage: m.homepage,
     docs: source.docs,
     note: source.note,
-    live: m.mode === 'live',
-    endpoints,
+    live: m.live,
+    source: 'curated',
+    endpoints: m.endpoints,
     refreshedAt: now.toISOString(),
   };
+}
+
+async function fetchManifest(f: typeof fetch, url: string): Promise<unknown> {
+  const res = await f(url, {
+    signal: AbortSignal.timeout(8_000),
+    headers: { accept: 'application/json' },
+    redirect: 'error',
+  });
+  if (!res.ok) throw new Error(`HTTP ${String(res.status)}`);
+  const text = await res.text();
+  if (text.length > 512_000) throw new Error('Manifest larger than 500 KB');
+  return JSON.parse(text) as unknown;
 }
 
 export class ServiceDirectory {
@@ -146,6 +92,7 @@ export class ServiceDirectory {
   constructor(
     private readonly opts: {
       sources?: readonly DirectorySource[];
+      prisma?: PrismaClient;
       ttlMs?: number;
       fetchImpl?: typeof fetch;
     } = {},
@@ -165,22 +112,81 @@ export class ServiceDirectory {
 
   private async refresh(): Promise<void> {
     const f = this.opts.fetchImpl ?? fetch;
+    const now = new Date();
     await Promise.all(
       (this.opts.sources ?? DIRECTORY_SOURCES).map(async (s) => {
         try {
-          const res = await f(s.manifest, {
-            signal: AbortSignal.timeout(8_000),
-            headers: { accept: 'application/json' },
-            redirect: 'error',
-          });
-          if (!res.ok) return;
-          const svc = normalizeManifest(s, await res.json(), new Date());
+          const svc = normalizeManifest(s, await fetchManifest(f, s.manifest), now);
           if (svc) this.cache.set(s.id, svc);
         } catch {
           // Keep the last good copy.
         }
       }),
     );
+    await this.refreshListings(f, now);
     this.fetchedAt = Date.now();
+  }
+
+  private async refreshListings(f: typeof fetch, now: Date): Promise<void> {
+    const prisma = this.opts.prisma;
+    if (!prisma) return;
+    let rows: { id: string; manifestUrl: string }[];
+    try {
+      rows = await prisma.serviceListing.findMany({
+        where: { status: { not: 'REJECTED' } },
+        select: { id: true, manifestUrl: true },
+        take: 500,
+      });
+    } catch {
+      return;
+    }
+    for (const key of [...this.cache.keys()]) {
+      if (key.startsWith('listing:')) this.cache.delete(key);
+    }
+    await Promise.all(
+      rows.map(async (r) => {
+        let error: string | null = null;
+        let m: ReturnType<typeof normalizeX402Manifest> = null;
+        try {
+          m = normalizeX402Manifest(r.manifestUrl, await fetchManifest(f, r.manifestUrl));
+          if (!m) error = 'Not a valid x402 manifest';
+          else if (m.endpoints.length === 0) {
+            error = 'No endpoint takes USDC on a supported network';
+          }
+        } catch (e) {
+          error = e instanceof Error ? e.message.slice(0, 200) : 'Unreachable';
+        }
+        const good = error === null ? m : null;
+        await prisma.serviceListing
+          .update({
+            where: { id: r.id },
+            data: {
+              status: good ? 'LIVE' : 'BROKEN',
+              lastCheckedAt: now,
+              lastError: error,
+              ...(good
+                ? {
+                    name: good.name,
+                    endpoints: good.endpoints as unknown as Prisma.InputJsonValue,
+                  }
+                : {}),
+            },
+          })
+          .catch(() => undefined);
+        if (!good) return;
+        this.cache.set(`listing:${r.id}`, {
+          id: `listing:${r.id}`,
+          name: good.name,
+          description: good.description,
+          homepage: good.homepage,
+          docs: good.homepage ?? new URL(r.manifestUrl).origin,
+          note: LISTED_NOTE,
+          live: good.live,
+          source: 'listed',
+          endpoints: good.endpoints,
+          refreshedAt: now.toISOString(),
+        });
+      }),
+    );
   }
 }

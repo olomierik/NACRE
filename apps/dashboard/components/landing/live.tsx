@@ -1,4 +1,3 @@
-import { STRATEGIES, marketLogo } from '@aetherpay/core';
 import Link from 'next/link';
 import { AssetIcon } from '@/components/asset-icon';
 import { OracleTerminal, type TermLine } from '@/components/landing/oracle-terminal';
@@ -9,7 +8,6 @@ import {
   type BoardMarket,
   type BoardPoint,
 } from '@/lib/landing';
-import { edgeBps, walkForwardBoard } from '@/lib/scoreboard';
 
 function ago(ms: number): string {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -241,91 +239,5 @@ export async function StatsStrip() {
         </div>
       ))}
     </div>
-  );
-}
-
-const pct = (bps: number) => `${bps >= 0 ? '+' : ''}${(bps / 100).toFixed(1)}%`;
-
-/** Landing teaser: the walk-forward scoreboard's headline and its top markets. */
-export async function ScoreboardTeaser() {
-  const { rows } = await walkForwardBoard();
-  if (rows.length < 5) return null;
-  const beat = rows.filter((r) => edgeBps(r) > 0).length;
-  const top = [...rows].sort((a, b) => edgeBps(b) - edgeBps(a)).slice(0, 4);
-  return (
-    <section className="mx-auto max-w-7xl px-6 pt-20">
-      <div className="panel relative overflow-hidden p-7 md:p-10">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -top-24 -right-24 size-72 rounded-full bg-[var(--l-cyan)]/10 blur-3xl"
-        />
-        <div className="grid gap-8 md:grid-cols-[1fr_1.2fr] md:items-center">
-          <div>
-            <p className="hud-label">Backtested, then tested again</p>
-            <h2 className="mt-2 text-3xl font-semibold">
-              Picked on old prices.{' '}
-              <span className="bg-gradient-to-r from-[var(--l-cyan)] to-[var(--l-violet)] bg-clip-text text-transparent">
-                Scored on prices it never saw.
-              </span>
-            </h2>
-            <p className="mt-3 text-[var(--l-dim)]">
-              Six classic strategies, run on each market&rsquo;s real Chainlink history. The best
-              one on the first half is chosen, then judged only on the second half.
-            </p>
-            <div className="mt-6 flex items-end gap-3">
-              <span className="font-mono text-6xl font-semibold text-[var(--l-cyan)] tabular-nums">
-                {beat}
-                <span className="text-3xl text-[var(--l-dim)]">/{rows.length}</span>
-              </span>
-              <span className="pb-2 text-sm text-[var(--l-dim)]">
-                markets where the pick beat buy and hold
-              </span>
-            </div>
-            <Link
-              href="/backtest"
-              className="mt-6 inline-flex items-center gap-2 rounded-lg bg-[var(--l-cyan)] px-5 py-2.5 text-sm font-semibold text-[#04060c] hover:bg-white"
-            >
-              Open the backtester →
-            </Link>
-          </div>
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {top.map((r) => (
-              <li key={r.symbol}>
-                <Link
-                  href={`/backtest?symbol=${r.symbol}`}
-                  className="block rounded-xl border border-[var(--l-line)] bg-black/30 p-4 transition-colors hover:border-[var(--l-cyan)]"
-                >
-                  <p className="flex items-center gap-2 font-semibold">
-                    <AssetIcon src={marketLogo(r.symbol)} symbol={r.symbol} size={20} />
-                    {r.symbol}
-                    <span className="ml-auto truncate text-xs font-normal text-[var(--l-dim)]">
-                      {STRATEGIES.find((x) => x.id === r.wf.pick)?.name}
-                    </span>
-                  </p>
-                  <p className="mt-3 flex items-baseline justify-between font-mono text-sm">
-                    <span
-                      className={
-                        r.wf.outSampleBps >= 0 ? 'text-[var(--l-green)]' : 'text-[var(--l-red)]'
-                      }
-                    >
-                      {pct(r.wf.outSampleBps)}
-                    </span>
-                    <span className="text-[var(--l-dim)]">hold {pct(r.wf.outBuyHoldBps)}</span>
-                  </p>
-                  <p className="mt-1 text-xs text-[var(--l-dim)]">
-                    edge <span className="text-[var(--l-cyan)]">{pct(edgeBps(r))}</span> over{' '}
-                    {r.wf.outDays} unseen days
-                  </p>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <p className="mt-6 text-xs text-[var(--l-dim)]">
-          One period, default settings, 0.1% fee per trade. Most of the edge came from stepping
-          aside while prices fell. Past results do not predict future ones; not investment advice.
-        </p>
-      </div>
-    </section>
   );
 }

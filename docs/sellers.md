@@ -119,3 +119,13 @@ improves the router's network-wide health view, which every project's router can
    either in `facilitators` or in the dashboard's **Facilitators** page (hosted mode).
 2. Switch `networks` to `base`, `arbitrum`, `polygon` or `solana`.
 3. Check `payTo` carefully. Settled payments cannot be reversed.
+
+## List your API in the marketplace
+
+Serve your price list at `https://<your-host>/.well-known/x402` (x402 v2 manifest: `name` and
+`endpoints[]` with `path`, `method` and `accepts[]`), then add the host under **Developer →
+Marketplace listing** in your desk. Endpoints that take USDC with the `exact` scheme on Base,
+Arbitrum, Ethereum or Robinhood Chain are listed on `/services`, in `GET /v1/public/services` and
+in the MCP `x402_services` tool. The manifest is re-read every hour; a listing that stops
+answering is marked broken and hidden until it answers again. Payments go straight to your
+`payTo`; AetherPay takes no cut. Free projects can list one API, Pro projects 20.

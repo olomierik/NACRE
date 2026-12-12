@@ -12,7 +12,7 @@ import {
   vaultPhase,
   type PaymentIntent,
 } from '@aetherpay/core';
-import { getUsage, type Prisma, type PrismaClient } from '@aetherpay/db';
+import { enqueueEvent, getUsage, type Prisma, type PrismaClient } from '@aetherpay/db';
 import type { Logger } from '../logger.js';
 
 type Tx = Prisma.TransactionClient;
@@ -99,10 +99,11 @@ export async function checkSpendVaults(tx: Tx, a: SpendVaultArgs): Promise<Spend
         out.useApprovalId = approved.id;
         continue;
       }
+      const existing = await tx.paymentApproval.findFirst({
+        where: { ...match, status: 'PENDING', expiresAt: { gt: a.now } },
+      });
       const pending =
-        (await tx.paymentApproval.findFirst({
-          where: { ...match, status: 'PENDING', expiresAt: { gt: a.now } },
-        })) ??
+        existing ??
         (await tx.paymentApproval.create({
           data: {
             ...match,
@@ -112,6 +113,18 @@ export async function checkSpendVaults(tx: Tx, a: SpendVaultArgs): Promise<Spend
             expiresAt: new Date(a.now.getTime() + APPROVAL_DECIDE_SECONDS * 1000),
           },
         }));
+      if (!existing) {
+        await enqueueEvent(tx, a.projectId, 'approval.requested', {
+          approvalId: pending.id,
+          vaultId: v.id,
+          vaultName: v.name,
+          agentId: a.agentId,
+          host: a.request.host,
+          url: a.request.url,
+          usd: a.amountMicros === undefined ? null : (Number(a.amountMicros) / 1e6).toFixed(2),
+          expiresAt: pending.expiresAt.toISOString(),
+        });
+      }
       const above =
         rules.approvalAbove === undefined ? '' : formatUsd(parseUsd(rules.approvalAbove));
       return {

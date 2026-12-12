@@ -22,7 +22,7 @@ export async function createWebhook(
       .getAll('events')
       .filter((e): e is string => typeof e === 'string')
       .filter((e) => (WEBHOOK_EVENT_TYPES as readonly string[]).includes(e));
-    const count = await prisma.webhookEndpoint.count({ where: { projectId } });
+    const count = await prisma.webhookEndpoint.count({ where: { projectId, format: 'json' } });
     if (count >= 20) return { error: 'A project can have at most 20 webhook endpoints' };
     const secret = generateWebhookSecret();
     const endpoint = await prisma.webhookEndpoint.create({
@@ -49,8 +49,15 @@ export async function sendTestEvent(projectId: string, endpointId: string): Prom
   await requireProject(projectId, 'ADMIN');
   const endpoint = await prisma.webhookEndpoint.findFirst({ where: { id: endpointId, projectId } });
   if (!endpoint) return;
-  await enqueueEvent(prisma, projectId, 'webhook.test', { message: 'Hello from AetherPay' });
-  revalidatePath(`/projects/${projectId}/webhooks`);
+  await enqueueEvent(
+    prisma,
+    projectId,
+    'webhook.test',
+    { message: 'Hello from AetherPay' },
+    new Date(),
+    endpointId,
+  );
+  revalidatePath(`/projects/${projectId}/${endpoint.format === 'json' ? 'webhooks' : 'alerts'}`);
 }
 
 export async function setWebhookEnabled(

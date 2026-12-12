@@ -1,9 +1,11 @@
+import type { Erc8004Identity } from '@aetherpay/core';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { deleteAgent, setAgentPaused } from '@/actions/agents';
 import { createApiKey, revokeApiKey } from '@/actions/keys';
 import { CreateKeyForm, PauseForm } from '@/components/forms';
+import { AgentIdentityCard } from '@/components/agent-identity';
 import { PaymentTable } from '@/components/payment-table';
 import {
   Badge,
@@ -255,6 +257,14 @@ export default async function AgentDetail({
           )}
         </div>
       </Card>
+
+      <AgentIdentityCard
+        projectId={projectId}
+        agentId={agentId}
+        publicSlug={agent.publicSlug}
+        erc8004={agent.erc8004 as Erc8004Identity | null}
+        editable={editable}
+      />
 
       {editable ? (
         <Card className="border-critical/40">

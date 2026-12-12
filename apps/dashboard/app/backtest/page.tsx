@@ -80,14 +80,15 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
             <section className="panel mt-8 overflow-hidden">
               <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--l-line)] p-5">
                 <div>
-                  <p className="hud-label">Walk-forward scoreboard</p>
+                  <p className="hud-label">Walk-forward check</p>
                   <h2 className="mt-1 text-xl font-semibold">
-                    Best backtest picked on old data, scored on data it never saw
+                    How a backtest pick did on data it never saw
                   </h2>
                   <p className="mt-1 max-w-2xl text-sm text-[var(--l-dim)]">
                     For each market the strategy with the best return on the first half of its
-                    history is chosen, then judged only on the second half. That is the honest test
-                    of &ldquo;run the best backtest&rdquo;: no hindsight.
+                    history is chosen, then judged only on the second half. A few months on a
+                    handful of markets is a small sample: treat this as a sanity check, not evidence
+                    that a strategy will work.
                   </p>
                 </div>
                 <div className="flex gap-6">
@@ -310,10 +311,10 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
                       </span>
                       .{' '}
                       <Link
-                        href={`/go/vaults?strategy=${strategy}&symbol=${symbol}`}
+                        href={`/go/vaults?symbol=${symbol}`}
                         className="text-[var(--l-cyan)] underline-offset-2 hover:underline"
                       >
-                        Run it as a trading bot in a vault →
+                        Trade it in a vault with sealed limits →
                       </Link>
                     </p>
                   </>

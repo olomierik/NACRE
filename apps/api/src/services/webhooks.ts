@@ -3,7 +3,15 @@
  * transaction as the change that caused them, and a worker sends them with retries.
  */
 
-import { signWebhook, WEBHOOK_SIGNATURE_HEADER } from '@aetherpay/core';
+import {
+  ALERT_FORMATS,
+  alertRequest,
+  alertText,
+  signWebhook,
+  WEBHOOK_SIGNATURE_HEADER,
+  type AlertFormat,
+  type AlertTarget,
+} from '@aetherpay/core';
 import { decryptSecret, type PrismaClient } from '@aetherpay/db';
 
 export { enqueueEvent } from '@aetherpay/db';
@@ -19,9 +27,32 @@ export interface WebhookWorkerOptions {
   logger: Logger;
   allowPrivateUrls: boolean;
   batchSize?: number;
+  /** Dashboard base URL for links in alert messages. */
+  dashboardUrl?: string;
   /** Injected for tests. */
   post?: typeof safePost;
   now?: () => Date;
+}
+
+/** The message request for an alert-channel delivery. */
+function alertDelivery(
+  d: {
+    eventType: string;
+    payload: unknown;
+    endpoint: { targetEncrypted: string | null };
+  },
+  format: AlertFormat,
+  opts: Pick<WebhookWorkerOptions, 'encryptionKey' | 'dashboardUrl'>,
+): { url: string; body: string } {
+  if (!d.endpoint.targetEncrypted) throw new Error('Alert channel has no target');
+  const target = JSON.parse(
+    decryptSecret(d.endpoint.targetEncrypted, opts.encryptionKey),
+  ) as AlertTarget;
+  const payload = d.payload as { projectId?: string; data?: Record<string, unknown> };
+  const base = (opts.dashboardUrl ?? 'https://ericacfo.com').replace(/\/+$/, '');
+  const page = d.eventType === 'approval.requested' ? '/approvals' : '';
+  const link = payload.projectId ? `${base}/projects/${payload.projectId}${page}` : base;
+  return alertRequest(format, target, alertText(d.eventType, payload.data ?? {}, link));
 }
 
 /** Claims and sends due deliveries once. Returns how many were attempted. */
@@ -63,20 +94,31 @@ export async function runWebhookBatch(opts: WebhookWorkerOptions): Promise<numbe
       let status: number | undefined;
       let error: string | undefined;
       try {
-        const secret = decryptSecret(d.endpoint.secretEncrypted, opts.encryptionKey);
+        const format = d.endpoint.format;
+        // Alert channel: a short message for people, sent to the decrypted target.
+        const isAlert = (ALERT_FORMATS as readonly string[]).includes(format);
+        const req = isAlert ? alertDelivery(d, format as AlertFormat, opts) : null;
+        const secret = req ? '' : decryptSecret(d.endpoint.secretEncrypted, opts.encryptionKey);
         const ts = Math.floor(Date.now() / 1000);
-        const res = await post(
-          d.endpoint.url,
-          body,
-          {
-            'Content-Type': 'application/json',
-            'User-Agent': 'AetherPay-Webhooks/1.0',
-            [WEBHOOK_SIGNATURE_HEADER]: signWebhook(secret, body, ts),
-            'AetherPay-Event-Id': d.eventId,
-            'AetherPay-Event-Type': d.eventType,
-          },
-          { allowPrivate: opts.allowPrivateUrls },
-        );
+        const res = req
+          ? await post(
+              req.url,
+              req.body,
+              { 'Content-Type': 'application/json', 'User-Agent': 'AetherPay-Alerts/1.0' },
+              { allowPrivate: opts.allowPrivateUrls },
+            )
+          : await post(
+              d.endpoint.url,
+              body,
+              {
+                'Content-Type': 'application/json',
+                'User-Agent': 'AetherPay-Webhooks/1.0',
+                [WEBHOOK_SIGNATURE_HEADER]: signWebhook(secret, body, ts),
+                'AetherPay-Event-Id': d.eventId,
+                'AetherPay-Event-Type': d.eventType,
+              },
+              { allowPrivate: opts.allowPrivateUrls },
+            );
         status = res.status;
         if (res.status < 200 || res.status >= 300) error = `HTTP ${String(res.status)}`;
       } catch (err) {
