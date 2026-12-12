@@ -1,4 +1,4 @@
-import { ERC8004_CHAINS } from '@aetherpay/core';
+import { BRAND, ERC8004_CHAINS } from '@aetherpay/core';
 import type { TrackRecord } from '@aetherpay/db';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
@@ -114,7 +114,7 @@ export default async function AgentProfile({ params }: { params: Promise<{ slug:
         </p>
       </div>
       <p className="mt-6 text-xs text-[var(--l-dim)]">
-        Figures come from AetherPay&rsquo;s append-only records of this agent&rsquo;s orders and
+        Figures come from {BRAND}&rsquo; append-only records of this agent&rsquo;s orders and
         payments. Past results do not predict future ones. Not investment advice.
       </p>
     </PublicPage>

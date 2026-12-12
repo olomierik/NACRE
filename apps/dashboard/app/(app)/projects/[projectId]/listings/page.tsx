@@ -36,7 +36,7 @@ export default async function Listings({ params }: { params: Promise<{ projectId
     <div className="space-y-6">
       <PageHeader
         title="Marketplace listing"
-        description="Sell your API to AI agents. List an x402 pay-per-call API and it appears in the AetherPay marketplace and the MCP x402_services tool, where agents with budgets look for services. Payments go straight to your address; AetherPay takes no cut."
+        description="Sell your API to AI agents. List an x402 pay-per-call API and it appears in the marketplace and the MCP x402_services tool, where agents with budgets look for services. Payments go straight to your address; AetherPay takes no cut."
       />
       {editable ? (
         <Card>

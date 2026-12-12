@@ -8,7 +8,7 @@ with a facilitator, runs your handler, settles, and adds a `PAYMENT-RESPONSE` he
 the transaction.
 
 Under the hood it uses the official `@x402/core`, `@x402/evm` and `@x402/svm` packages
-(Python: the official `x402` package), so any x402 v2 client can pay it, not only AetherPay
+(Python: the official `x402` package), so any x402 v2 client can pay it, not only Privex Labs
 agents.
 
 ## Configure once
@@ -23,17 +23,17 @@ const aether = createAetherPay({
 });
 ```
 
-| Option              | Default             |                                                                                                                                                |
-| ------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `payTo`             | required            | One EVM address, or `{ evm, svm }`. Each network you list needs an address for its chain family.                                               |
-| `networks`          | `['base-sepolia']`  | Accepted by every route unless the route overrides it. See [Networks](networks.md).                                                            |
-| `facilitators`      | x402.org (testnet)  | Facilitators for the in-process [router](router.md). Add a mainnet facilitator before accepting mainnet payments.                              |
-| `strategy`          | `'balanced'`        | `'cheapest'`, `'fastest'`, `'reliable'`, `'priority'`, or custom weights.                                                                      |
-| `apiKey`            | none                | Project server key. Payments are reported to AetherPay (dashboard, analytics, webhooks).                                                       |
-| `apiUrl`            | `AETHERPAY_API_URL` | Required when `apiKey` is set.                                                                                                                 |
-| `hosted`            | `false`             | Send verify/settle through AetherPay's hosted router, which uses the facilitators configured for the project in the dashboard. Needs `apiKey`. |
-| `maxTimeoutSeconds` | x402 default        | How long a signed payment stays valid.                                                                                                         |
-| `logger`            | silent              | Any `{ debug, info, warn, error }` logger (pino works).                                                                                        |
+| Option              | Default             |                                                                                                                                                 |
+| ------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `payTo`             | required            | One EVM address, or `{ evm, svm }`. Each network you list needs an address for its chain family.                                                |
+| `networks`          | `['base-sepolia']`  | Accepted by every route unless the route overrides it. See [Networks](networks.md).                                                             |
+| `facilitators`      | x402.org (testnet)  | Facilitators for the in-process [router](router.md). Add a mainnet facilitator before accepting mainnet payments.                               |
+| `strategy`          | `'balanced'`        | `'cheapest'`, `'fastest'`, `'reliable'`, `'priority'`, or custom weights.                                                                       |
+| `apiKey`            | none                | Project server key. Payments are reported to Privex Labs (dashboard, analytics, webhooks).                                                      |
+| `apiUrl`            | `AETHERPAY_API_URL` | Required when `apiKey` is set.                                                                                                                  |
+| `hosted`            | `false`             | Send verify/settle through Privex Labs' hosted router, which uses the facilitators configured for the project in the dashboard. Needs `apiKey`. |
+| `maxTimeoutSeconds` | x402 default        | How long a signed payment stays valid.                                                                                                          |
+| `logger`            | silent              | Any `{ debug, info, warn, error }` logger (pino works).                                                                                         |
 
 Prices are USD strings (`'$0.01'`, `'0.01'`), paid in USDC. To charge another token, pass
 an explicit `{ amount, asset }` price as in x402.
@@ -97,7 +97,7 @@ aether.install(app, {
 })
 ```
 
-With `AETHERPAY_SERVER_KEY` set (or `api_key=`), verify and settle go through AetherPay's
+With `AETHERPAY_SERVER_KEY` set (or `api_key=`), verify and settle go through Privex Labs'
 hosted facilitator router at `{api_url}/facilitator`, so routing, analytics and webhooks
 work exactly as they do for the TypeScript middleware. Without a key it talks to the
 x402.org testnet facilitator directly. See
@@ -106,11 +106,11 @@ x402.org testnet facilitator directly. See
 ## Reporting and the dashboard
 
 With an `apiKey`, every verify, settle and failure is sent to `POST /v1/events` in
-batches, in the background. This never slows down or blocks a paid request: if AetherPay
+batches, in the background. This never slows down or blocks a paid request: if Privex Labs
 is unreachable, events are retried and then dropped, and your API keeps taking payments.
 Call `await aether.flush()` on shutdown to send what is still queued.
 
-Facilitator latency and success data (no payment details) also go to AetherPay. This
+Facilitator latency and success data (no payment details) also go to Privex Labs. This
 improves the router's network-wide health view, which every project's router can use.
 
 ## Going to mainnet
@@ -128,4 +128,4 @@ Marketplace listing** in your desk. Endpoints that take USDC with the `exact` sc
 Arbitrum, Ethereum or Robinhood Chain are listed on `/services`, in `GET /v1/public/services` and
 in the MCP `x402_services` tool. The manifest is re-read every hour; a listing that stops
 answering is marked broken and hidden until it answers again. Payments go straight to your
-`payTo`; AetherPay takes no cut. Free projects can list one API, Pro projects 20.
+`payTo`; Privex Labs takes no cut. Free projects can list one API, Pro projects 20.

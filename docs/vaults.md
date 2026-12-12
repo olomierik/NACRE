@@ -96,13 +96,13 @@ COIN, against USDG (Uniswap v3 there; checked on chain 2026-12-12: the router an
 the documented factory, USDG has 6 decimals, and each stock has a USDG pool quoting within
 0.6% of Chainlink, COIN 1.9%). The agent wallet is the same address on both chains and needs
 the dollar token and a little ETH for gas on each. Robinhood stock tokens are not offered to
-US persons. Other markets stay refused in LIVE. AetherPay never holds keys or funds; switching back to PAPER stops new
+US persons. Other markets stay refused in LIVE. Privex Labs never holds keys or funds; switching back to PAPER stops new
 swaps immediately and leaves bought tokens in the wallet. Contract addresses and sources are
 in `packages/db/src/live.ts`; each was checked on Arbitrum One on 2026-12-11 (router and
 quoter name the documented factory and WETH, token symbols and decimals match, and every
 market has a USDC pool that quotes near the Chainlink price).
 
-Without a vault contract the limits bind orders that go through AetherPay; the agent wallet
+Without a vault contract the limits bind orders that go through Privex Labs; the agent wallet
 itself can still do anything with its funds.
 
 ### On-chain vault contract (unaudited)
@@ -128,12 +128,12 @@ dollar token instead of funding the agent wallet. It enforces on chain, for ever
   writes the vault's own seal end into the contract. Withdrawing is never blocked;
 - an optional swap fee (v2), fixed at deployment and at most 0.30% (`FEE_CAP_BPS`): taken on
   top of an agent buy or out of an agent sell's proceeds, after the oracle floor check, and
-  paid to AetherPay's treasury. Owner swaps pay none. Vaults deployed from the desk use 0.10%
+  paid to Privex Labs' treasury. Owner swaps pay none. Vaults deployed from the desk use 0.10%
   when the treasury address is configured, and none otherwise;
 - the owner (or the agent) can pause; only the owner resumes, changes the agent, the limits
   and the markets (within the seal), and withdraws, at any time, even while paused.
 
-The vault page fills the limits from the vault's rules. AetherPay checks a registered
+The vault page fills the limits from the vault's rules. Privex Labs checks a registered
 deployment on chain before using it: the creation code must be exactly the compiled
 contract, on that chain's router and dollar token, with the LIVE wallet as its agent. Then
 LIVE orders on that chain are built as `swap` calls to the contract, the fill is read from
@@ -166,7 +166,7 @@ pay on). With `Authorization: Bearer <agent key>` it adds the agent tools below.
 LIVE orders come back as transactions for the agent's own wallet.
 
 ```
-claude mcp add --transport http aetherpay https://api.ericacfo.com/mcp   --header "Authorization: Bearer ap_ak_…"
+claude mcp add --transport http privex https://api.ericacfo.com/mcp   --header "Authorization: Bearer ap_ak_…"
 ```
 
 Local: `packages/mcp` (`aetherpay-mcp`) exposes the same calls as MCP tools for Claude Code,
@@ -175,7 +175,7 @@ Cursor and Codex: `budget`, `vaults_list`, `vault_status`, `markets_list`, `mark
 `pay` (x402, checked by the API before the local wallet signs) when `AETHERPAY_WALLET_KEY` is set.
 
 ```
-claude mcp add aetherpay --env AETHERPAY_AGENT_KEY=ap_ak_… -- npx aetherpay-mcp
+claude mcp add privex --env AETHERPAY_AGENT_KEY=ap_ak_… -- npx aetherpay-mcp
 ```
 
 `AETHERPAY_API_URL` overrides the API (default `https://api.ericacfo.com`).

@@ -26,7 +26,7 @@ returns the response with `payment: null`. When the resource asks for payment:
 2. **Check locally.** It applies the hard cap (`maxPerRequestUsd`, default `"1"`) and the
    local `policy`. These cost nothing and need no network.
 3. **Authorize on the server.** With an `apiKey`, it calls `POST /v1/agent/authorize` with
-   the URL, network, asset, amount and `payTo`. AetherPay checks that the agent is active,
+   the URL, network, asset, amount and `payTo`. Privex Labs checks that the agent is active,
    that its budgets are not exceeded, and every project and agent policy. Authorizations
    are serialized per project (a row lock), so two parallel calls cannot both spend the
    last dollar of a budget.
@@ -36,7 +36,7 @@ returns the response with `payment: null`. When the resource asks for payment:
    status; latency) to `POST /v1/agent/payments/:id/complete`. If the authorization is
    never used, it expires after `AUTHORIZATION_TTL_SECONDS`.
 
-The private key is only used in step 4, in your process. AetherPay never receives it and
+The private key is only used in step 4, in your process. Privex Labs never receives it and
 has no way to sign for the agent.
 
 ## Options

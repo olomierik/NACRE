@@ -4,7 +4,7 @@ A policy is a small JSON rule set. The same pure engine (`evaluatePolicies` in
 `@aetherpay/core`) enforces it in three places:
 
 - **Agent SDK.** A fast local check before anything leaves the process.
-- **AetherPay API.** The authoritative check, run before an agent is allowed to sign.
+- **Privex Labs API.** The authoritative check, run before an agent is allowed to sign.
 - **Dashboard.** Previews what a compiled policy would allow.
 
 Policies attach to a **project** (they apply to every agent in it) or to a single

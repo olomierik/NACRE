@@ -1,3 +1,4 @@
+import { BRAND } from '@aetherpay/core';
 import type { Metadata } from 'next';
 import { PublicPage } from '@/components/public-page';
 
@@ -30,11 +31,11 @@ const RISKS: [string, string][] = [
   ],
   [
     'Wallet security',
-    'Whoever holds a wallet’s keys controls its funds. AetherPay cannot recover lost keys, reverse transactions or freeze stolen funds.',
+    `Whoever holds a wallet’s keys controls its funds. ${BRAND} cannot recover lost keys, reverse transactions or freeze stolen funds.`,
   ],
   [
     'Pay-per-call services',
-    'Marketplace services are run by their sellers. AetherPay checks their price lists, not their quality. Your spending policies decide what an agent may pay.',
+    `Marketplace services are run by their sellers. ${BRAND} checks their price lists, not their quality. Your spending policies decide what an agent may pay.`,
   ],
 ];
 

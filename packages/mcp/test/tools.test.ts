@@ -78,7 +78,7 @@ describe('mcp tools', () => {
     ]);
     const r = await f.tool('vault_status').run({ vaultId: 'nope' });
     expect(r.isError).toBe(true);
-    expect(r.content[0]?.text).toBe('AetherPay API error 404 NOT_FOUND: Vault not found');
+    expect(r.content[0]?.text).toBe('Privex Labs API error 404 NOT_FOUND: Vault not found');
     expect(f.calls).toHaveLength(1);
   });
 

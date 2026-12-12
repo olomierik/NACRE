@@ -169,7 +169,7 @@ export function WebhookForm({
             id="wh-url"
             name="url"
             type="url"
-            placeholder="https://example.com/webhooks/aetherpay"
+            placeholder="https://example.com/webhooks/privex"
             required
           />
         </div>

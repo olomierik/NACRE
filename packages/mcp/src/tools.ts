@@ -2,6 +2,7 @@
  * The MCP tools. Each one is a thin call to the AetherPay agent API: every rule is
  * enforced by the server, so a confused or manipulated model cannot get around a vault.
  */
+import { BRAND } from './brand.js';
 import { z } from 'zod';
 import { ApiError, type AetherPayClient } from './client.js';
 
@@ -37,8 +38,8 @@ function ok(data: unknown, summary?: string): ToolResult {
 function errorResult(err: unknown): ToolResult {
   const msg =
     err instanceof ApiError
-      ? `AetherPay API error ${String(err.status)} ${err.code}: ${err.message}`
-      : `AetherPay request failed: ${err instanceof Error ? err.message : String(err)}`;
+      ? `${BRAND} API error ${String(err.status)} ${err.code}: ${err.message}`
+      : `${BRAND} request failed: ${err instanceof Error ? err.message : String(err)}`;
   return { content: [{ type: 'text', text: msg }], isError: true };
 }
 
@@ -108,8 +109,7 @@ function payTool(payer: Payer): ToolDef {
   return {
     name: 'pay',
     title: 'Fetch a paid resource (x402)',
-    description:
-      "Fetches an https URL. If it answers 402 Payment Required, AetherPay checks the payment against this agent's policies and sealed spending vault on the server, then signs it with the agent wallet and retries. Returns the response and the payment receipt. Refused payments are not signed.",
+    description: `Fetches an https URL. If it answers 402 Payment Required, ${BRAND} checks the payment against this agent's policies and sealed spending vault on the server, then signs it with the agent wallet and retries. Returns the response and the payment receipt. Refused payments are not signed.`,
     input: {
       url: z.url().max(2000).describe('https URL of the resource'),
       method: z.enum(['GET', 'POST']).default('GET'),
@@ -231,8 +231,7 @@ export function buildTools(client: AetherPayClient, payer?: Payer): ToolDef[] {
     {
       name: 'order_confirm',
       title: 'Confirm a LIVE swap',
-      description:
-        "LIVE vaults only: after sending an order's transactions, report the swap transaction's hash. AetherPay checks on chain that the vault wallet sent exactly that swap and it succeeded, then records the fill from the real token transfers.",
+      description: `LIVE vaults only: after sending an order's transactions, report the swap transaction's hash. ${BRAND} checks on chain that the vault wallet sent exactly that swap and it succeeded, then records the fill from the real token transfers.`,
       input: {
         vaultId,
         orderId: z.string().min(1).max(64).describe('orderId from order_place'),
@@ -326,8 +325,7 @@ export function buildPublicTools(client: AetherPayClient): ToolDef[] {
     {
       name: 'x402_services',
       title: 'Payable x402 services',
-      description:
-        "Real pay-per-call (x402) APIs an AetherPay agent can pay for in USDC through its policies, read from each provider's own manifest: URL, method and price per network. Pay one with the `pay` tool (local server with a wallet key) or the agent SDK.",
+      description: `Real pay-per-call (x402) APIs a ${BRAND} agent can pay for in USDC through its policies, read from each provider's own manifest: URL, method and price per network. Pay one with the \`pay\` tool (local server with a wallet key) or the agent SDK.`,
       input: {},
       run: wrap(async () => {
         const list = await client.get<{ services: ServiceView[] }>('/v1/public/services');

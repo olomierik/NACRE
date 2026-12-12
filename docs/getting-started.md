@@ -3,7 +3,7 @@
 This guide takes you from zero to an agent paying a real (testnet) x402 endpoint. You
 need about ten minutes and a wallet with a little Base Sepolia USDC.
 
-## 1. Run AetherPay
+## 1. Run Privex Labs
 
 Follow the quick start in the [README](../README.md). You will have:
 
@@ -19,7 +19,7 @@ In the dashboard, create a project, then open **API keys**:
 - Open **Agents**, create an agent, give it a daily budget, and create an **agent key**
   (`ap_ak_…`) for it.
 
-Keys are shown once. AetherPay stores only a SHA-256 hash.
+Keys are shown once. Privex Labs stores only a SHA-256 hash.
 
 ## 3. Sell something
 
@@ -59,7 +59,7 @@ AGENT_PRIVATE_KEY=0x… AETHERPAY_AGENT_KEY=ap_ak_… AETHERPAY_API_URL=http://l
 1. Requests the URL and gets the 402.
 2. Picks a payment option the wallet supports (`preferredNetworks` first).
 3. Checks the local policy (`perRequest`, `daily`, `testnetOnly`).
-4. Asks the AetherPay API to authorize the payment. The server checks the agent's
+4. Asks the Privex Labs API to authorize the payment. The server checks the agent's
    status, budgets and every policy that applies.
 5. Signs an EIP-3009 USDC authorization locally and retries with `PAYMENT-SIGNATURE`.
 6. Reports the outcome (settled or failed, plus the transaction hash) back to the API.

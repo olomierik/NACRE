@@ -1,4 +1,4 @@
-import { PLAN_FEATURES, PRO_MONTHLY_MICROS } from '@aetherpay/core';
+import { BRAND, PLAN_FEATURES, PRO_MONTHLY_MICROS } from '@aetherpay/core';
 import { Check } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -31,7 +31,7 @@ export default function Pricing() {
       intro={
         <>
           Pro is paid in USDC from your own wallet, on Base or Arbitrum: no card, no subscription to
-          cancel. Each payment adds whole months. AetherPay never holds your trading funds.
+          cancel. Each payment adds whole months. {BRAND} never holds your trading funds.
         </>
       }
       width="max-w-5xl"

@@ -1,3 +1,4 @@
+import { BRAND } from '@aetherpay/core';
 import { CandlestickChart, Lock, Play } from 'lucide-react';
 import Link from 'next/link';
 import { Suspense } from 'react';
@@ -143,7 +144,7 @@ export default async function Home() {
           </div>
           <pre className="panel overflow-x-auto p-6 font-mono text-sm leading-relaxed">
             <span className="text-[var(--l-cyan)]">claude mcp add</span> --transport http \{'\n'}
-            {'  '}aetherpay https://api.ericacfo.com/mcp{'\n\n'}
+            {'  '}privex https://api.ericacfo.com/mcp{'\n\n'}
             <span className="text-[var(--l-violet)]">&gt;</span> backtest TSLA and show me
             {'\n'}
             {'  '}the best strategy
@@ -155,9 +156,9 @@ export default async function Home() {
         <div className="mx-auto max-w-7xl px-6 py-8 text-xs text-[var(--l-dim)]">
           <p>
             Prices are live Chainlink answers read on chain. LIVE mode makes real Uniswap swaps
-            (coins on Arbitrum, stock tokens on Robinhood Chain) signed by your own wallet;
-            AetherPay never holds funds or keys. Stock tokens are not available to US persons.
-            Backtests use past prices and do not predict future results. Not investment advice.
+            (coins on Arbitrum, stock tokens on Robinhood Chain) signed by your own wallet; {BRAND}{' '}
+            never holds funds or keys. Stock tokens are not available to US persons. Backtests use
+            past prices and do not predict future results. Not investment advice.
           </p>
           <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
             {[
@@ -172,7 +173,9 @@ export default async function Home() {
               </Link>
             ))}
           </p>
-          <p className="mt-2 font-mono">© {new Date().getFullYear()} AETHERPAY</p>
+          <p className="mt-2 font-mono">
+            © {new Date().getFullYear()} {BRAND.toUpperCase()}
+          </p>
         </div>
       </footer>
     </div>

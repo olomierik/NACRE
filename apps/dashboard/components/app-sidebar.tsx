@@ -1,5 +1,6 @@
 'use client';
 
+import { BRAND } from '@aetherpay/core/brand';
 import { DESK_SECTIONS, type DeskKey } from '@/lib/desk';
 import {
   Activity,
@@ -156,7 +157,7 @@ function Panel({ account, signOut }: SidebarProps) {
         <span className="flex size-7 items-center justify-center rounded-md border border-[#22d3ee]/40 bg-black/40">
           <Lock className="size-3.5 text-[#22d3ee]" aria-hidden />
         </span>
-        AETHERPAY
+        {BRAND.toUpperCase()}
       </Link>
 
       <div className="px-1">
@@ -271,7 +272,7 @@ export function AppSidebar(props: SidebarProps) {
       </aside>
       <div className="sticky top-0 z-40 flex items-center justify-between border-b border-white/[0.08] bg-[#060913] px-4 py-3 md:hidden">
         <Link href="/" className="font-mono text-sm font-semibold tracking-wider text-white">
-          AETHERPAY
+          {BRAND.toUpperCase()}
         </Link>
         <button
           type="button"

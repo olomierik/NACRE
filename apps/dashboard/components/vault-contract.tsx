@@ -5,6 +5,7 @@
  * funds it, and can pause it or withdraw at any time. The agent wallet can only swap inside it
  * within the limits written into the contract. AetherPay never holds the keys or the funds.
  */
+import { BRAND } from '@aetherpay/core/brand';
 import {
   AETHER_VAULT_MAX_SEAL_SEC,
   aetherVaultAbi,
@@ -368,7 +369,7 @@ function VenueRow({
               ? ` The contract is sealed like this vault, until ${new Date(defaults.sealUntilSec * 1000).toUTCString().slice(5, 22)} UTC: until then its limits can only get stricter. Withdrawing always works.`
               : ''}
             {defaults.fee
-              ? ` Agent swaps pay a ${(defaults.fee.bps / 100).toFixed(2)}% AetherPay fee, written into the contract.`
+              ? ` Agent swaps pay a ${(defaults.fee.bps / 100).toFixed(2)}% ${BRAND} fee, written into the contract.`
               : ''}
           </p>
           <Button size="sm" disabled={busy !== null} onClick={() => void deploy()}>

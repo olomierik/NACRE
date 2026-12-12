@@ -2,10 +2,10 @@
 
 ## Keys and custody
 
-- **AetherPay is non-custodial.** Agents sign with their own keys in their own process.
+- **Privex Labs is non-custodial.** Agents sign with their own keys in their own process.
   The API authorizes _intents_ (URL, network, asset, amount, recipient) and never sees a
   private key or a signature it could replay.
-- AetherPay API keys are random 32-byte secrets. Only their SHA-256 hash is stored, and a
+- Privex Labs API keys are random 32-byte secrets. Only their SHA-256 hash is stored, and a
   key is shown once when created. Revoking a key takes effect on its next request.
 - Webhook secrets and facilitator credentials are encrypted at rest with AES-256-GCM
   using `AETHERPAY_ENCRYPTION_KEY`. The dashboard never shows them again after creation.
@@ -16,7 +16,7 @@
 | Layer                                                    | What it enforces                                  | Can be bypassed by                     |
 | -------------------------------------------------------- | ------------------------------------------------- | -------------------------------------- |
 | Agent SDK hard cap (`maxPerRequestUsd`) and local policy | Per-request cap, every policy rule                | Someone who modifies the agent's code  |
-| **AetherPay API** (authoritative)                        | Agent paused, budgets, project and agent policies | Nothing that has to go through the API |
+| **Privex Labs API** (authoritative)                      | Agent paused, budgets, project and agent policies | Nothing that has to go through the API |
 | Wallet balance                                           | Total exposure                                    | Nothing                                |
 
 Server enforcement only applies if the agent asks the API before signing, which the SDK

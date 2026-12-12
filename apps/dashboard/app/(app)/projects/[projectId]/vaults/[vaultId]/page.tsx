@@ -1,4 +1,5 @@
 import {
+  BRAND,
   parseSpendVaultRules,
   parseTradeVaultRules,
   replaySpend,
@@ -239,7 +240,7 @@ POST /v1/agent/vaults/${vaultId}/orders
         Using Claude Code, Cursor or Codex? Add the remote MCP server with the agent key:
       </p>
       <pre className="mt-2 overflow-x-auto rounded bg-muted p-3 font-mono text-xs">
-        {`claude mcp add --transport http aetherpay https://api.ericacfo.com/mcp \
+        {`claude mcp add --transport http privex https://api.ericacfo.com/mcp \
   --header "Authorization: Bearer ap_ak_…"`}
       </pre>
     </Card>
@@ -360,7 +361,7 @@ async function TradeSection({
         <CardDescription>
           Optional. Deploy a vault contract from your own wallet and fund it instead of the agent
           wallet: the agent can then only swap inside it, near the Chainlink price and within the
-          caps written into the contract, even outside AetherPay. It can never withdraw.
+          caps written into the contract, even outside {BRAND}. It can never withdraw.
         </CardDescription>
         <div className="mt-4">
           {editable ? (

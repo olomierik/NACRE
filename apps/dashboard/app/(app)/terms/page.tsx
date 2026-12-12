@@ -1,3 +1,4 @@
+import { BRAND } from '@aetherpay/core';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PublicPage } from '@/components/public-page';
@@ -6,8 +7,8 @@ export const metadata: Metadata = { title: 'Terms of service' };
 
 const SECTIONS: { title: string; body: React.ReactNode }[] = [
   {
-    title: 'What AetherPay is',
-    body: 'AetherPay is software that checks what an AI agent may spend or trade against limits you set, and records what happened. It is non-custodial: we never hold your funds, private keys or recovery phrases. Payments and swaps are signed by wallets you control and settle on public blockchains.',
+    title: `What ${BRAND} is`,
+    body: `${BRAND} is software that checks what an AI agent may spend or trade against limits you set, and records what happened. It is non-custodial: we never hold your funds, private keys or recovery phrases. Payments and swaps are signed by wallets you control and settle on public blockchains.`,
   },
   {
     title: 'Your account',
@@ -19,7 +20,7 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
   },
   {
     title: 'No advice',
-    body: 'Nothing on AetherPay is investment, financial, legal or tax advice. Backtests and track records describe the past and do not predict results. You decide what your agents do.',
+    body: `Nothing on ${BRAND} is investment, financial, legal or tax advice. Backtests and track records describe the past and do not predict results. You decide what your agents do.`,
   },
   {
     title: 'Eligibility',
@@ -37,7 +38,7 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
   },
   {
     title: 'Acceptable use',
-    body: 'Do not use AetherPay to break the law, to launder money, to evade sanctions, to attack or overload our systems or anyone else’s, or to list services in the marketplace that you do not operate or that mislead buyers. We may remove listings and suspend accounts that do.',
+    body: `Do not use ${BRAND} to break the law, to launder money, to evade sanctions, to attack or overload our systems or anyone else’s, or to list services in the marketplace that you do not operate or that mislead buyers. We may remove listings and suspend accounts that do.`,
   },
   {
     title: 'Paid plans',
@@ -57,7 +58,7 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
   },
   {
     title: 'Changes',
-    body: 'We may update these terms. We will post the new version here with its date; continuing to use AetherPay after that means you accept it.',
+    body: `We may update these terms. We will post the new version here with its date; continuing to use ${BRAND} after that means you accept it.`,
   },
 ];
 

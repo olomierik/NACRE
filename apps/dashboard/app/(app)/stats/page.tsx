@@ -1,3 +1,4 @@
+import { BRAND } from '@aetherpay/core';
 import type { PlatformStats } from '@aetherpay/db';
 import type { Metadata } from 'next';
 import { PublicPage, Stat } from '@/components/public-page';
@@ -24,7 +25,7 @@ export default async function Stats() {
       title="Usage, in the open"
       intro={
         <>
-          Counted from AetherPay&rsquo;s append-only records, refreshed every 5 minutes. No account
+          Counted from {BRAND}&rsquo; append-only records, refreshed every 5 minutes. No account
           details, only totals.
         </>
       }

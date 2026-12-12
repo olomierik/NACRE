@@ -429,7 +429,7 @@ describe('on-chain vault contract', () => {
         42161,
         hash,
       ),
-    ).toMatchObject({ ok: false, reason: 'The contract is not the AetherPay vault contract' });
+    ).toMatchObject({ ok: false, reason: 'The contract is not the Privex Labs vault contract' });
     expect(
       await verifyVaultDeployment(
         live({

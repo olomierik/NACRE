@@ -1,3 +1,4 @@
+import { BRAND } from '@aetherpay/core';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { addFacilitator, removeFacilitator, setFacilitatorEnabled } from '@/actions/facilitators';
@@ -43,7 +44,7 @@ export default async function Facilitators({ params }: { params: Promise<{ proje
       <Card>
         <CardTitle>Network health (last hour)</CardTitle>
         <CardDescription>
-          Observed by AetherPay across all projects: what the router uses to pick a facilitator in
+          Observed by {BRAND} across all projects: what the router uses to pick a facilitator in
           real time.
         </CardDescription>
         {stats.length === 0 ? (
@@ -94,7 +95,7 @@ export default async function Facilitators({ params }: { params: Promise<{ proje
           <Link href={`/projects/${projectId}/settings`} className="underline">
             change
           </Link>
-          ). With none configured, AetherPay&apos;s defaults are used.
+          ). With none configured, {BRAND}&apos; defaults are used.
         </CardDescription>
         {facilitators.length > 0 ? (
           <Table className="mt-3">

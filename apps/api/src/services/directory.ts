@@ -10,7 +10,7 @@
  * normalizeX402Manifest in @aetherpay/core). Fetched with a timeout, cached for an hour; a
  * failed refresh keeps serving the last good copy.
  */
-import { normalizeX402Manifest, type X402Endpoint } from '@aetherpay/core';
+import { BRAND, normalizeX402Manifest, type X402Endpoint } from '@aetherpay/core';
 import type { Prisma, PrismaClient } from '@aetherpay/db';
 
 export type DirectoryEndpoint = X402Endpoint;
@@ -48,8 +48,7 @@ export interface DirectoryService {
   refreshedAt: string;
 }
 
-const LISTED_NOTE =
-  'Listed by its seller. AetherPay checks the manifest every hour, not the service itself: your agent policies decide what it may pay.';
+const LISTED_NOTE = `Listed by its seller. ${BRAND} checks the manifest every hour, not the service itself: your agent policies decide what it may pay.`;
 
 export function normalizeManifest(
   source: DirectorySource,

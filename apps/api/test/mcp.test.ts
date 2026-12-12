@@ -137,7 +137,7 @@ describe('remote MCP endpoint', () => {
       capabilities: {},
       clientInfo: { name: 'test', version: '1' },
     });
-    expect(init.result?.serverInfo).toMatchObject({ name: 'aetherpay' });
+    expect(init.result?.serverInfo).toMatchObject({ name: 'privex' });
 
     const anon = await names();
     expect(anon).toEqual(expect.arrayContaining(['live_prices', 'backtest', 'x402_services']));

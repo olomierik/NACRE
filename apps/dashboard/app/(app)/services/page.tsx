@@ -1,3 +1,4 @@
+import { BRAND } from '@aetherpay/core';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PublicPage } from '@/components/public-page';
@@ -32,9 +33,9 @@ export default async function Services() {
       intro={
         <>
           Real x402 services read from each provider&rsquo;s own price list (
-          <code>/.well-known/x402</code>). Only endpoints that take USDC on a network AetherPay
-          agents pay on are shown, so an agent can call any of them inside its spending limits.
-          Prices are what the provider quotes; AetherPay takes no cut.
+          <code>/.well-known/x402</code>). Only endpoints that take USDC on a network {BRAND} agents
+          pay on are shown, so an agent can call any of them inside its spending limits. Prices are
+          what the provider quotes; {BRAND} takes no cut.
         </>
       }
     >

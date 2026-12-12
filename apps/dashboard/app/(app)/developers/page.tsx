@@ -24,7 +24,7 @@ const SNIPPETS: { name: string; lang: string; code: string; note?: string }[] = 
   {
     name: 'Claude Code',
     lang: 'shell',
-    code: `claude mcp add --transport http aetherpay ${MCP} \\
+    code: `claude mcp add --transport http privex ${MCP} \\
   --header "Authorization: Bearer ap_ak_…"`,
   },
   {
@@ -34,12 +34,12 @@ const SNIPPETS: { name: string; lang: string; code: string; note?: string }[] = 
 from agents.mcp import MCPServerStreamableHttp
 
 async with MCPServerStreamableHttp(
-    name="aetherpay",
+    name="privex",
     params={"url": "${MCP}",
             "headers": {"Authorization": f"Bearer {AETHERPAY_AGENT_KEY}"}},
-) as aetherpay:
+) as privex:
     agent = Agent(name="Trader", instructions="Trade only inside the vault rules.",
-                  mcp_servers=[aetherpay])
+                  mcp_servers=[privex])
     result = await Runner.run(agent, "Backtest NVDA, then check my trading vault.")`,
   },
   {
@@ -47,11 +47,11 @@ async with MCPServerStreamableHttp(
     lang: 'ts',
     code: `import { Agent, run, MCPServerStreamableHttp } from '@openai/agents';
 
-const aetherpay = new MCPServerStreamableHttp({ url: '${MCP}', name: 'aetherpay' });
-await aetherpay.connect();
-const agent = new Agent({ name: 'Trader', mcpServers: [aetherpay] });
+const privex = new MCPServerStreamableHttp({ url: '${MCP}', name: 'privex' });
+await privex.connect();
+const agent = new Agent({ name: 'Trader', mcpServers: [privex] });
 const result = await run(agent, 'Show live prices for TSLA and ETH.');
-await aetherpay.close();`,
+await privex.close();`,
     note: 'Public tools need no key. For the agent tools, pass the Authorization header through the requestInit option (see the SDK docs).',
   },
   {
@@ -74,7 +74,7 @@ const tools = await mcp.tools(); // pass to generateText / streamText`,
     code: `from langchain_mcp_adapters.client import MultiServerMCPClient
 
 client = MultiServerMCPClient({
-    "aetherpay": {
+    "privex": {
         "transport": "http",
         "url": "${MCP}",
         "headers": {"Authorization": f"Bearer {AETHERPAY_AGENT_KEY}"},

@@ -14,7 +14,7 @@ export const DEFAULT_API_URL = 'https://api.ericacfo.com';
  * `opts.apiKey` is set, the agent's budget, vault and order tools.
  */
 export function createServer(opts: ClientOptions, payer?: Payer): McpServer {
-  const server = new McpServer({ name: 'aetherpay', version: '0.3.0' });
+  const server = new McpServer({ name: 'privex', version: '0.3.0' });
   const client = new AetherPayClient(opts);
   const tools = [...buildPublicTools(client), ...(opts.apiKey ? buildTools(client, payer) : [])];
   for (const t of tools) {

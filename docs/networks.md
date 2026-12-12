@@ -1,6 +1,6 @@
 # Networks (CAIP-2)
 
-AetherPay names every chain by its [CAIP-2](https://chainagnostic.org/CAIPs/caip-2)
+Privex Labs names every chain by its [CAIP-2](https://chainagnostic.org/CAIPs/caip-2)
 id, the same ids x402 v2 uses on the wire. Wherever a network is accepted you can also
 use a short slug, which is turned into the CAIP-2 id at startup.
 

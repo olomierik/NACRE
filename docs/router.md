@@ -81,6 +81,6 @@ variable (a JSON array) sets the facilitators used by projects that haven't conf
 ## Network-wide health
 
 Routers report anonymous observations (facilitator id, operation, network, ok, latency) to
-AetherPay. `GET /v1/facilitators/stats` and the dashboard's Facilitators page show success
+Privex Labs. `GET /v1/facilitators/stats` and the dashboard's Facilitators page show success
 rate and average and p95 latency for each facilitator and network over the last hour, across all
 projects.
