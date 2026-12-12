@@ -63,6 +63,10 @@ setTimeout(() => {
 setInterval(() => {
   void board.refresh();
 }, 60_000).unref();
+// Keep them fresh without a visitor paying for the re-read (stale ones are served meanwhile).
+setInterval(() => {
+  for (const s of FEATURED_SYMBOLS) void series.get(s);
+}, 30 * 60_000).unref();
 
 const live = viemLiveChain(prices.rpcUrls(LIVE_CHAIN_ID));
 const bots = env.RUN_BOTS ? startBots({ prisma, prices, series, live, logger }) : null;
