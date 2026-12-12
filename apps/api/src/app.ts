@@ -195,7 +195,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
     const pts = snap.points.map((x) => ({ t: x.t, p: Number(x.p) / 1e8 }));
     const params: Record<string, number> = {};
     for (const [k, v] of Object.entries(c.req.query())) {
-      if (/^p_[a-z]{1,20}$/.test(k) && /^d{1,4}$/.test(v)) params[k.slice(2)] = Number(v);
+      if (/^p_[a-z]{1,20}$/.test(k) && /^\d{1,4}$/.test(v)) params[k.slice(2)] = Number(v);
     }
     c.header('Cache-Control', 'public, max-age=300');
     return c.json({

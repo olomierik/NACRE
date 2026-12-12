@@ -4,6 +4,8 @@ import {
   CRYPTO_MARKETS,
   MARKET_SEEDS,
   MarketBoard,
+  SeriesCache,
+  type SeriesSnapshot,
   rpcFallbackFetch,
   runBacktest,
   walkForward,
@@ -790,5 +792,45 @@ describe('backtests', () => {
       expect(wf.outDays).toBe(25);
       expect(walkForward(pts.slice(0, 50))).toBeNull();
     });
+  });
+});
+
+describe('series cache', () => {
+  class Fake extends SeriesCache {
+    reads = 0;
+    release: (() => void) | null = null;
+    protected override async read(): Promise<SeriesSnapshot | null> {
+      this.reads += 1;
+      const n = this.reads;
+      if (n > 1) await new Promise<void>((r) => (this.release = r));
+      const snap: SeriesSnapshot = {
+        symbol: 'BTC',
+        name: 'Bitcoin',
+        kind: 'crypto',
+        priceChainId: 42161,
+        feed: '0x0000000000000000000000000000000000000000',
+        refreshedAt: new Date().toISOString(),
+        points: [{ t: n, p: String(n) }],
+      };
+      // Reach into the cache the way the real read does.
+      (this as unknown as { cache: Map<string, SeriesSnapshot> }).cache.set('BTC', snap);
+      return snap;
+    }
+  }
+
+  it('serves a stale series at once and refreshes it in the background', async () => {
+    const c = new Fake({ rpcUrls: () => ['https://x'], ttlMs: 0 });
+    expect((await c.get('btc'))?.points[0]?.p).toBe('1'); // cold: waits for the read
+    // Stale now (ttl 0): returned immediately while read #2 is still blocked.
+    expect((await c.get('BTC'))?.points[0]?.p).toBe('1');
+    await Promise.resolve();
+    expect(c.reads).toBe(2);
+    c.release?.();
+    await new Promise((r) => setTimeout(r, 0));
+    expect((await c.get('BTC'))?.points[0]?.p).toBe('2');
+  });
+
+  it('returns null for an unknown market', async () => {
+    expect(await new Fake({ rpcUrls: () => [] }).get('NOPE')).toBeNull();
   });
 });

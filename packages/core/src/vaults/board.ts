@@ -168,7 +168,9 @@ export interface SeriesCacheOptions {
 
 /**
  * Longer oracle histories for backtests, one market at a time (public RPCs rate-limit
- * bursts), cached in memory. A failed refresh keeps serving the last good series.
+ * bursts), cached in memory. A failed refresh keeps serving the last good series, and a
+ * stale one is served at once while it refreshes in the background (stale-while-
+ * revalidate), so a page never waits on a chain re-read once a market has been loaded.
  */
 export class SeriesCache {
   private cache = new Map<string, SeriesSnapshot>();
@@ -191,11 +193,12 @@ export class SeriesCache {
       this.queue = p.catch(() => null);
       this.inflight.set(m.symbol, p);
     }
-    const fresh = await p;
-    return fresh ?? have ?? null;
+    if (have) return have; // stale: serve it now, the refresh lands for the next caller
+    return await p;
   }
 
-  private async read(m: MarketSeed): Promise<SeriesSnapshot | null> {
+  /** One chain read of a market's history (a seam for tests). */
+  protected async read(m: MarketSeed): Promise<SeriesSnapshot | null> {
     const urls = this.opts.rpcUrls(m.priceChainId);
     const rpcUrl = urls[0];
     if (!rpcUrl) return null;
