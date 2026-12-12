@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AetherPayClient, buildTools } from '../src/index.js';
+import { AetherPayClient, buildPublicTools, buildTools } from '../src/index.js';
 
 interface Call {
   url: string;
@@ -154,5 +154,39 @@ describe('mcp tools', () => {
     expect(seen).toEqual(['https://data.test/q']);
     const insecure = await pay.run({ url: 'http://data.test/q', method: 'GET' });
     expect(insecure.isError).toBe(true);
+  });
+});
+
+describe('public tools', () => {
+  it('work without an API key and send no Authorization header', async () => {
+    const seen: Array<{ url: string; auth: string | null }> = [];
+    const fetchImpl = ((url: string, init?: RequestInit) => {
+      seen.push({ url, auth: new Headers(init?.headers).get('authorization') });
+      const body = url.includes('/services')
+        ? {
+            services: [
+              {
+                name: 'Svc',
+                live: true,
+                endpoints: [
+                  {
+                    url: 'https://svc.test/v1/x',
+                    method: 'POST',
+                    prices: [{ usd: '0.001', networkName: 'Base' }],
+                  },
+                ],
+              },
+            ],
+          }
+        : { markets: [{ symbol: 'BTC', priceE8: '4748689578895', updatedAt: 'x' }] };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    }) as typeof fetch;
+    const client = new AetherPayClient({ baseUrl: 'https://api.test', apiKey: '', fetchImpl });
+    const tools = new Map(buildPublicTools(client).map((t) => [t.name, t]));
+    const prices = await tools.get('live_prices')?.run({});
+    expect(prices?.content[0]?.text).toContain('BTC 47486.89578895');
+    const svc = await tools.get('x402_services')?.run({});
+    expect(svc?.content[0]?.text).toContain('POST https://svc.test/v1/x from $0.001 on Base');
+    expect(seen.every((s) => s.auth === null)).toBe(true);
   });
 });

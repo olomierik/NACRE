@@ -266,3 +266,83 @@ export function buildTools(client: AetherPayClient, payer?: Payer): ToolDef[] {
     ...(payer ? [payTool(payer)] : []),
   ];
 }
+
+interface BoardView {
+  markets: { symbol: string; priceE8: string; updatedAt: string }[];
+}
+interface BacktestView {
+  symbol: string;
+  results: { strategy: string; returnBps: number }[];
+}
+interface ServiceView {
+  name: string;
+  live: boolean;
+  endpoints: { url: string; method: string; prices: { usd: string; networkName: string }[] }[];
+}
+
+/** Tools that need no API key: live oracle prices, backtests, and payable x402 services. */
+export function buildPublicTools(client: AetherPayClient): ToolDef[] {
+  return [
+    {
+      name: 'live_prices',
+      title: 'Live oracle prices',
+      description:
+        'Latest Chainlink prices for the featured stock tokens and coins, read on chain, with when each last updated. Stock prices pause outside US market hours.',
+      input: {},
+      run: wrap(async () => {
+        const b = await client.get<BoardView>('/v1/public/board');
+        const line = b.markets
+          .slice(0, 20)
+          .map((m) => `${m.symbol} ${(Number(m.priceE8) / 1e8).toString()}`)
+          .join(', ');
+        return ok(b, line ? `Prices (USD): ${line}` : 'No prices right now.');
+      }),
+    },
+    {
+      name: 'backtest',
+      title: 'Backtest strategies',
+      description:
+        "Runs every built-in strategy (moving-average cross, breakout, momentum, RSI, Bollinger, buy and hold) on about six months of a market's real Chainlink history, with fees, and ranks them. Past results do not predict future ones; not investment advice.",
+      input: {
+        symbol,
+        feeBps: z.number().int().min(0).max(500).default(10).describe('Fee per trade in bps'),
+      },
+      run: wrap(async (a) => {
+        const sym = String(a.symbol).toUpperCase();
+        const fee = typeof a.feeBps === 'number' ? a.feeBps : 10;
+        const r = await client.get<BacktestView>(
+          `/v1/public/backtest?symbol=${encodeURIComponent(sym)}&feeBps=${String(fee)}`,
+        );
+        const top = r.results
+          .slice(0, 3)
+          .map((x) => `${x.strategy} ${(x.returnBps / 100).toFixed(1)}%`)
+          .join(', ');
+        return ok(
+          r,
+          `${sym} backtest, best first: ${top}. Past results do not predict future ones.`,
+        );
+      }),
+    },
+    {
+      name: 'x402_services',
+      title: 'Payable x402 services',
+      description:
+        "Real pay-per-call (x402) APIs an AetherPay agent can pay for in USDC through its policies, read from each provider's own manifest: URL, method and price per network. Pay one with the `pay` tool (local server with a wallet key) or the agent SDK.",
+      input: {},
+      run: wrap(async () => {
+        const list = await client.get<{ services: ServiceView[] }>('/v1/public/services');
+        const lines = list.services.map(
+          (s) =>
+            `${s.name}${s.live ? '' : ' (not live)'}: ${s.endpoints
+              .slice(0, 6)
+              .map(
+                (e) =>
+                  `${e.method} ${e.url} from $${e.prices[0]?.usd ?? '?'} on ${e.prices[0]?.networkName ?? '?'}`,
+              )
+              .join('; ')}`,
+        );
+        return ok(list, lines.join('\n') || 'No services right now.');
+      }),
+    },
+  ];
+}

@@ -1,5 +1,6 @@
 'use client';
 
+import { DESK_SECTIONS, type DeskKey } from '@/lib/desk';
 import {
   Activity,
   BadgeCheck,
@@ -39,18 +40,20 @@ const EXPLORE: Item[] = [
 ];
 
 /** Project sections; `key` is the path after /projects/<id>. */
-export const DESK: (Item & { key: string })[] = [
-  { key: '', href: '', label: 'Overview', icon: LayoutDashboard },
-  { key: 'vaults', href: '/vaults', label: 'Vaults', icon: Vault },
-  { key: 'agents', href: '/agents', label: 'Agents', icon: Bot },
-  { key: 'transactions', href: '/transactions', label: 'Transactions', icon: Activity },
-  { key: 'approvals', href: '/approvals', label: 'Approvals', icon: BadgeCheck },
-  { key: 'policies', href: '/policies', label: 'Policies', icon: ShieldCheck },
-  { key: 'keys', href: '/keys', label: 'API keys', icon: KeyRound },
-  { key: 'webhooks', href: '/webhooks', label: 'Webhooks', icon: Webhook },
-  { key: 'facilitators', href: '/facilitators', label: 'Facilitators', icon: Route },
-  { key: 'settings', href: '/settings', label: 'Settings', icon: Settings },
-];
+const ICONS: Record<DeskKey, Item['icon']> = {
+  '': LayoutDashboard,
+  vaults: Vault,
+  agents: Bot,
+  transactions: Activity,
+  approvals: BadgeCheck,
+  policies: ShieldCheck,
+  keys: KeyRound,
+  webhooks: Webhook,
+  facilitators: Route,
+  settings: Settings,
+};
+
+const DESK: (Item & { key: string })[] = DESK_SECTIONS.map((d) => ({ ...d, icon: ICONS[d.key] }));
 
 export interface SidebarProps {
   /** Checksummed wallet address (or dev email) when connected. */

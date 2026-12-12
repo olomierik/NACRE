@@ -24,7 +24,9 @@ import {
   type LiveChain,
   type PrismaClient,
 } from '@aetherpay/db';
+import { createServer as createMcpServer } from '@aetherpay/mcp';
 import { paymentKey } from '@aetherpay/router';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { PaymentPayloadSchema, PaymentRequirementsSchema } from '@x402/core/schemas';
 import {
   SettleError,
@@ -38,6 +40,7 @@ import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
+import { ServiceDirectory } from './services/directory.js';
 import { requireApiKey, type AppVariables } from './auth.js';
 import type { Logger } from './logger.js';
 import { RateLimiter } from './rate-limit.js';
@@ -66,6 +69,8 @@ export interface AppDeps {
   board?: MarketBoard;
   /** Long oracle histories for backtests. Default: built on `prices`. */
   series?: SeriesCache;
+  /** Directory of payable x402 services. Default: the curated list in services/directory. */
+  directory?: ServiceDirectory;
   /** Arbitrum + Robinhood Chain access for LIVE trade vaults. Default: viem over the public endpoints. */
   live?: LiveChain;
 }
@@ -125,6 +130,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
   const board = deps.board ?? new MarketBoard({ rpcUrls: (id) => prices.rpcUrls(id) });
   const series = deps.series ?? new SeriesCache({ rpcUrls: (id) => prices.rpcUrls(id) });
   const live = deps.live ?? viemLiveChain((id) => prices.rpcUrls(id));
+  const directory = deps.directory ?? new ServiceDirectory();
 
   app.use('*', async (c, next) => {
     const requestId = c.req.header('x-request-id')?.slice(0, 64) ?? randomUUID();
@@ -182,6 +188,42 @@ export function createApp(deps: AppDeps): Hono<Env> {
     if (!snap) throw new HTTPException(404, { message: 'No history for this market right now' });
     c.header('Cache-Control', 'public, max-age=300');
     return c.json(snap);
+  });
+
+  // Public: real pay-per-call (x402) services an agent can pay in USDC, from their manifests.
+  app.get('/v1/public/services', async (c) => {
+    c.header('Cache-Control', 'public, max-age=600');
+    return c.json({ services: await directory.list() });
+  });
+
+  // Remote MCP server (Streamable HTTP, stateless, JSON responses). Without a key it offers
+  // the public tools (prices, backtests, x402 services); with `Authorization: Bearer <agent
+  // key>` also the agent's budget, vault and order tools. Its API calls run in-process
+  // against this same app, so they pass the same auth, rules and rate limits as REST calls.
+  // It never signs anything: LIVE swaps come back as transactions for the agent's own wallet.
+  app.all('/mcp', bodyLimit({ maxSize: 64 * 1024 }), async (c) => {
+    if (c.req.method !== 'POST') {
+      return c.json(
+        {
+          jsonrpc: '2.0',
+          error: { code: -32000, message: 'Use POST (stateless server)' },
+          id: null,
+        },
+        405,
+      );
+    }
+    const auth = c.req.header('authorization') ?? '';
+    const apiKey = /^Bearer\s+(\S{8,200})$/i.exec(auth)?.[1] ?? '';
+    const server = createMcpServer({
+      baseUrl: 'http://in-process',
+      apiKey,
+      retries: 0,
+      fetchImpl: (input, init) => Promise.resolve(app.fetch(new Request(input, init))),
+    });
+    // No sessionIdGenerator: stateless, a fresh server per request.
+    const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+    await server.connect(transport);
+    return transport.handleRequest(c.req.raw);
   });
 
   // Public: backtest one strategy (or all of them) on that history.

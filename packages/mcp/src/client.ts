@@ -18,7 +18,7 @@ export class ApiError extends Error {
 
 export interface ClientOptions {
   baseUrl: string;
-  /** Agent API key (ap_ak_…). Sent only to `baseUrl`, never logged. */
+  /** Agent API key (ap_ak_…), or '' for the public tools only. Sent only to `baseUrl`, never logged. */
   apiKey: string;
   timeoutMs?: number;
   retries?: number;
@@ -55,7 +55,8 @@ export class AetherPayClient {
         const res = await f(`${this.base}${path}`, {
           method,
           headers: {
-            Authorization: `Bearer ${this.opts.apiKey}`,
+            // No key: only public endpoints (prices, backtests, the service directory).
+            ...(this.opts.apiKey ? { Authorization: `Bearer ${this.opts.apiKey}` } : {}),
             ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
           },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
