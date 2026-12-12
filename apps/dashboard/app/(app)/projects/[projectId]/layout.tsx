@@ -1,4 +1,4 @@
-import { AppShell } from '@/components/app-shell';
+import { OpenProject } from '@/components/desk-context';
 import { requireProject } from '@/lib/access';
 
 export default async function ProjectLayout({
@@ -11,10 +11,9 @@ export default async function ProjectLayout({
   const { projectId } = await params;
   const { project } = await requireProject(projectId);
   return (
-    <AppShell projectId={projectId} projectName={project.name}>
-      <div className="app-dark min-h-screen">
-        <main className="mx-auto max-w-6xl min-w-0 px-6 py-8">{children}</main>
-      </div>
-    </AppShell>
+    <div className="app-dark min-h-screen">
+      <OpenProject id={project.id} name={project.name} />
+      <main className="mx-auto max-w-6xl min-w-0 px-6 py-8">{children}</main>
+    </div>
   );
 }

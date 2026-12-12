@@ -274,11 +274,11 @@ export function ConnectWallet({
         <Wallet className="size-4" aria-hidden />
         {label}
       </button>
-      {/* In <body>: the sidebar's backdrop blur would otherwise trap a fixed element. */}
+      {/* In <body>, so the window covers the sidebar and the page alike. */}
       {open
         ? createPortal(
             <div
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
               role="dialog"
               aria-modal="true"
               aria-labelledby="connect-title"

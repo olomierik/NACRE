@@ -158,6 +158,34 @@ async function extensionWallet(context) {
   await page.getByRole('button', { name: 'Smoke Wallet' }).click();
   await page.waitForURL('**/projects**', { timeout: 30_000 });
   check(true, 'an extension wallet signs in through the connect window');
+  await clicksAnswerAtOnce(page);
+}
+
+/** With a server that takes 3 s, a click must still show something at once. */
+async function clicksAnswerAtOnce(page) {
+  const sidebar = page.locator('aside');
+  await sidebar.getByText('Connected', { exact: true }).waitFor({ timeout: 10_000 });
+  check(true, 'the sidebar knows the wallet is connected');
+  await page.waitForLoadState('networkidle');
+  await page.route('**/*', async (route) => {
+    const h = route.request().headers();
+    // Page data for a click (`rsc`), not the prefetches made before it.
+    if (h.rsc && !h['next-router-prefetch']) await new Promise((r) => setTimeout(r, 3_000));
+    await route.continue();
+  });
+  for (const [link, title] of [
+    ['Pricing', /./],
+    ['Projects', 'Projects'],
+  ]) {
+    const started = Date.now();
+    await sidebar.getByRole('link', { name: link, exact: true }).click();
+    await page.getByText('Loading…').waitFor({ state: 'attached', timeout: 10_000 });
+    const ms = Date.now() - started;
+    check(ms < 1_500, `${link} answers the click while the server is slow (${String(ms)} ms)`);
+    check(await sidebar.isVisible(), 'the sidebar stays while a page loads');
+    await page.getByRole('heading', { level: 1, name: title }).waitFor({ timeout: 15_000 });
+  }
+  await page.unroute('**/*');
 }
 
 /**

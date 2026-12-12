@@ -1,6 +1,4 @@
-import { AppShell } from '@/components/app-shell';
-
-/** Shell for public pages: sidebar, dark landing style, a label, title and intro. */
+/** Frame for public pages: dark landing style, a label, title and intro. */
 export function PublicPage({
   label,
   title,
@@ -15,16 +13,14 @@ export function PublicPage({
   width?: string;
 }) {
   return (
-    <AppShell>
-      <div className="landing min-h-screen">
-        <main className={`mx-auto ${width} px-6 py-10`}>
-          <p className="hud-label">{label}</p>
-          <h1 className="mt-2 text-3xl font-semibold">{title}</h1>
-          {intro ? <div className="mt-2 max-w-3xl text-[var(--l-dim)]">{intro}</div> : null}
-          <div className="mt-8">{children}</div>
-        </main>
-      </div>
-    </AppShell>
+    <div className="landing min-h-screen">
+      <main className={`mx-auto ${width} px-6 py-10`}>
+        <p className="hud-label">{label}</p>
+        <h1 className="mt-2 text-3xl font-semibold">{title}</h1>
+        {intro ? <div className="mt-2 max-w-3xl text-[var(--l-dim)]">{intro}</div> : null}
+        <div className="mt-8">{children}</div>
+      </main>
+    </div>
   );
 }
 

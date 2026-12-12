@@ -1,30 +1,27 @@
-import { auth, signOut } from '@/auth';
+import { signOut } from '@/auth';
 import { AppSidebar } from '@/components/app-sidebar';
+import { DeskProvider } from '@/components/desk-context';
+import { currentSession } from '@/lib/access';
 
-/** Left sidebar + content. Every page uses it, signed in or not. */
-export async function AppShell({
-  children,
-  projectId,
-  projectName,
-}: {
-  children: React.ReactNode;
-  projectId?: string;
-  projectName?: string;
-}) {
-  const session = await auth();
+/**
+ * Left sidebar + content, signed in or not. Used once, by the (app) layout, so the sidebar
+ * stays on screen while a page loads.
+ */
+export async function AppShell({ children }: { children: React.ReactNode }) {
+  const session = await currentSession();
   const account = session?.user.id ? (session.user.name ?? session.user.email ?? null) : null;
   return (
-    <div className="min-h-screen bg-[#04060c]">
-      <AppSidebar
-        account={account}
-        projectId={projectId}
-        projectName={projectName}
-        signOut={async () => {
-          'use server';
-          await signOut({ redirectTo: '/' });
-        }}
-      />
-      <div className="md:pl-60">{children}</div>
-    </div>
+    <DeskProvider account={account}>
+      <div className="min-h-screen bg-[#04060c]">
+        <AppSidebar
+          account={account}
+          signOut={async () => {
+            'use server';
+            await signOut({ redirectTo: '/' });
+          }}
+        />
+        <div className="md:pl-60">{children}</div>
+      </div>
+    </DeskProvider>
   );
 }
