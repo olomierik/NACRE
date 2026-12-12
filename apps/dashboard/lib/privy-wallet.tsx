@@ -46,8 +46,9 @@ function Bridge({ request }: { request: Request }) {
   const { wallets } = useWallets();
   const { login } = useLogin({
     onError: (code) => {
+      const reason: string = code;
       request.reject(
-        String(code) === 'exited_auth_flow'
+        reason === 'exited_auth_flow'
           ? Object.assign(new Error('You closed the Privy window.'), { code: 4001 })
           : new Error('Privy could not sign you in. Please try again.'),
       );
