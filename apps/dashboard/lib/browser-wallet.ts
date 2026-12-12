@@ -61,9 +61,9 @@ function phoneProvider(): Promise<PhoneProvider> {
 async function pair(p: PhoneProvider): Promise<void> {
   // Without a code after 20 s the relay is down or refuses this site's address (the
   // project's allowed domains at dashboard.reown.com), and the window would stay empty.
-  let unreachable = false;
+  const relay = { unreachable: false };
   const timer = window.setTimeout(() => {
-    unreachable = true;
+    relay.unreachable = true;
     void (p.modal as { close(): Promise<void> } | undefined)?.close();
   }, 20_000);
   const ready = () => {
@@ -73,7 +73,7 @@ async function pair(p: PhoneProvider): Promise<void> {
   try {
     await p.connect();
   } catch (e) {
-    if (unreachable) {
+    if (relay.unreachable) {
       throw new Error('Phone wallets cannot connect right now. Please use another wallet.');
     }
     // The provider's only sign that the user closed the QR window is this message.
