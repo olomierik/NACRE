@@ -53,6 +53,19 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
     body: 'Wallets, blockchains, oracles, decentralized exchanges and marketplace services are run by others. We do not control them and are not responsible for their availability, fees or conduct.',
   },
   {
+    title: 'Software credits',
+    body: (
+      <>
+        Phone wallets connect through WalletConnect. Portions © 2025 Reown, Inc. All Rights
+        Reserved.{' '}
+        <a href="/licenses/walletconnect.txt" className="text-[var(--l-cyan)] hover:underline">
+          Licence
+        </a>
+        .
+      </>
+    ),
+  },
+  {
     title: 'Liability',
     body: 'The service is provided as is. To the extent the law allows, we are not liable for indirect or consequential losses, lost profits, or losses from market moves, oracle errors, smart-contract behaviour or the actions of your agents, and our total liability is limited to what you paid us in the 12 months before the claim.',
   },

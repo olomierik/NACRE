@@ -2,13 +2,15 @@
 
 /**
  * Trade vault controls: PAPER/LIVE switch and signing a pending
- * LIVE swap with the browser wallet (when it is the vault wallet). Keys never leave the
+ * LIVE swap with the connected wallet (when it is the vault wallet). Keys never leave the
  * wallet: the page only asks the wallet to send the exact transactions the server built.
  */
 import { Loader2 } from 'lucide-react';
 import { useActionState, useState } from 'react';
 import type { ActionState } from '@/actions/state';
 import { Button, FormMessage, Input, Label } from '@/components/ui';
+import { getWallet } from '@/lib/browser-wallet';
+import { LIVE_CHAINS } from '@/lib/live-chains';
 
 type Action = (prev: ActionState, form: FormData) => Promise<ActionState>;
 
@@ -139,28 +141,9 @@ interface PendingTx {
   description: string;
 }
 
-/** Wallet parameters for the LIVE chains (wallet_addEthereumChain, EIP-3085). */
-const CHAINS: Record<number, { name: string; rpc: string; explorer: string }> = {
-  8453: {
-    name: 'Base',
-    rpc: 'https://mainnet.base.org',
-    explorer: 'https://basescan.org',
-  },
-  42161: {
-    name: 'Arbitrum One',
-    rpc: 'https://arb1.arbitrum.io/rpc',
-    explorer: 'https://arbiscan.io',
-  },
-  4663: {
-    name: 'Robinhood Chain',
-    rpc: 'https://rpc.mainnet.chain.robinhood.com',
-    explorer: 'https://robinhoodchain.blockscout.com',
-  },
-};
-
 export async function switchChain(eth: Eip1193, chainId: number) {
   const hex = `0x${chainId.toString(16)}`;
-  const c = CHAINS[chainId];
+  const c = LIVE_CHAINS[chainId];
   try {
     await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: hex }] });
   } catch (e) {
@@ -208,13 +191,9 @@ export function LiveSigner({
   const [msg, setMsg] = useState<{ ok?: string; error?: string }>({});
   async function run() {
     setMsg({});
-    const eth = (window as unknown as { ethereum?: Eip1193 }).ethereum;
-    if (!eth) {
-      setMsg({ error: 'No browser wallet found. Sign with the agent instead.' });
-      return;
-    }
     try {
       setBusy('Connecting wallet…');
+      const eth = await getWallet('browser');
       const [account] = (await eth.request({ method: 'eth_requestAccounts' })) as string[];
       if (account?.toLowerCase() !== wallet.toLowerCase()) {
         throw new Error(
@@ -225,7 +204,7 @@ export function LiveSigner({
         await switchChain(eth, chainId);
       } catch {
         throw new Error(
-          `Switch your wallet to ${CHAINS[chainId]?.name ?? `chain ${String(chainId)}`}`,
+          `Switch your wallet to ${LIVE_CHAINS[chainId]?.name ?? `chain ${String(chainId)}`}`,
         );
       }
       let last = '';

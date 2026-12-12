@@ -23,8 +23,9 @@ import {
   zeroAddress,
 } from 'viem';
 import { arbitrum, robinhood } from 'viem/chains';
-import { switchChain, type Eip1193 } from '@/components/live-trading';
+import { switchChain } from '@/components/live-trading';
 import { Button, Input, Label } from '@/components/ui';
+import { getWallet } from '@/lib/browser-wallet';
 
 export interface VenueProps {
   chainId: number;
@@ -45,14 +46,8 @@ const micros = (usd: string) => {
   return BigInt(Math.round(n * 1_000_000));
 };
 
-function wallet(): Eip1193 {
-  const eth = (window as unknown as { ethereum?: Eip1193 }).ethereum;
-  if (!eth) throw new Error('No browser wallet found. Install or unlock one (MetaMask, Rabby…).');
-  return eth;
-}
-
 async function clients(chainId: number) {
-  const eth = wallet();
+  const eth = await getWallet('browser');
   const [account] = (await eth.request({ method: 'eth_requestAccounts' })) as `0x${string}`[];
   if (!account) throw new Error('Connect a wallet account');
   await switchChain(eth, chainId);

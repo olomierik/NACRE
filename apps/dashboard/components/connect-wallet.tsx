@@ -7,19 +7,21 @@
  *   signature is ERC-6492, checked on chain by lib/siwe.ts.
  * - browser wallets through EIP-6963 (each wallet announces its own name and icon,
  *   https://eips.ethereum.org/EIPS/eip-6963);
- * - Privy (email/Google with a created wallet, and WalletConnect) when configured.
+ * - phone wallets over WalletConnect (a QR code), when configured;
+ * - Privy (email/Google with a created wallet) when configured.
  * The old built-in browser wallet can still be unlocked so existing users keep access, but
  * no new one can be created. Every path ends the same way: the wallet signs a Sign-In with
  * Ethereum message, checked on the server. Signing is free and grants no access to funds.
  */
 import { BRAND } from '@aetherpay/core/brand';
-import { Fingerprint, KeyRound, Loader2, Wallet, X } from 'lucide-react';
+import { Fingerprint, KeyRound, Loader2, Smartphone, Wallet, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { createPortal } from 'react-dom';
 import { toHex } from 'viem';
 import { createSiweMessage } from 'viem/siwe';
 import { getSignInNonce, signInWithWallet } from '@/actions/wallet';
+import { connectPhoneWallet, PHONE_WALLETS, rememberPhoneWallet } from '@/lib/browser-wallet';
 import { forgetWallet, storedWallet, unlockWallet } from '@/lib/local-wallet';
 
 const PRIVY = Boolean(process.env.NEXT_PUBLIC_PRIVY_APP_ID);
@@ -199,8 +201,10 @@ export function ConnectWallet({
     }
   }, []);
 
-  function viaProvider(id: string, provider: Eip1193, known?: string) {
+  function viaProvider(id: string, wallet: Eip1193 | (() => Promise<Eip1193>), known?: string) {
     return run(id, async (current) => {
+      const provider = typeof wallet === 'function' ? await wallet() : wallet;
+      if (!current()) return;
       const address =
         known ?? ((await provider.request({ method: 'eth_requestAccounts' })) as string[])[0];
       if (!address) throw new Error('The wallet returned no account.');
@@ -208,7 +212,9 @@ export function ConnectWallet({
       const message = await signInMessage(address, chainId);
       if (!current()) return;
       const signature = await personalSign(provider, message, address);
-      if (current()) submit(message, signature);
+      if (!current()) return;
+      rememberPhoneWallet(id === 'phone');
+      submit(message, signature);
     });
   }
 
@@ -397,6 +403,31 @@ export function ConnectWallet({
                           </button>
                         </li>
                       ))}
+                      {PHONE_WALLETS ? (
+                        <li>
+                          <button
+                            type="button"
+                            disabled={busy !== null}
+                            onClick={() => {
+                              void viaProvider('phone', connectPhoneWallet);
+                            }}
+                            className={row}
+                          >
+                            <Smartphone className="size-7 p-1 text-[#22d3ee]" aria-hidden />
+                            <span className="flex-1">
+                              <span className="block font-medium">Phone wallet</span>
+                              <span className="block text-xs text-[#8a93b2]">
+                                {busy === 'phone'
+                                  ? 'Approve twice on your phone: connect, then sign in.'
+                                  : 'Scan a QR code with MetaMask, Trust Wallet, Rainbow or others.'}
+                              </span>
+                            </span>
+                            {busy === 'phone' ? (
+                              <Loader2 className="size-4 animate-spin text-[#22d3ee]" aria-hidden />
+                            ) : null}
+                          </button>
+                        </li>
+                      ) : null}
                       {PrivyConnect ? (
                         <li>
                           <PrivyConnect
@@ -429,7 +460,7 @@ export function ConnectWallet({
                         </li>
                       ) : null}
                     </ul>
-                    {wallets.length === 0 && !PrivyConnect ? (
+                    {wallets.length === 0 && !PrivyConnect && !PHONE_WALLETS ? (
                       <p className="mt-3 text-xs text-[#8a93b2]">
                         Already use crypto? Install{' '}
                         <a
