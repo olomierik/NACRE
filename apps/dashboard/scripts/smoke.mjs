@@ -1,5 +1,5 @@
 /* eslint-disable no-console -- a command-line script; its output is the report */
-/* global window -- inside the functions that run in the test browser */
+/* global caches, getComputedStyle, window -- inside the functions that run in the test browser */
 /**
  * Smoke test of the built dashboard: signs in with a throwaway wallet (real Sign-In with
  * Ethereum), then opens every page and fails on any error.
@@ -12,6 +12,7 @@
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createPrisma } from '@aetherpay/db';
 import { chromium } from 'playwright-core';
@@ -239,6 +240,110 @@ async function passkeyWallet(context) {
   check(await passkey.isEnabled(), 'closing the window halfway lets you start again');
 }
 
+/**
+ * Every page on a small and a usual phone: nothing wider than the screen, no field that makes
+ * Safari zoom, and the tab bar works. SMOKE_SHOTS=<folder> also saves a picture of each page.
+ */
+async function phones(session, paths) {
+  const shots = process.env.SMOKE_SHOTS;
+  if (shots) mkdirSync(shots, { recursive: true });
+  const browser = await chromium.launch({ channel: 'chrome' });
+  try {
+    for (const width of [320, 390]) {
+      const context = await browser.newContext({
+        viewport: { width, height: 800 },
+        isMobile: true,
+        hasTouch: true,
+      });
+      await context.addCookies(
+        [...session.cookies].map(([name, value]) => ({ name, value, url: ORIGIN })),
+      );
+      const page = await context.newPage();
+      for (const path of paths) {
+        await page.goto(`${ORIGIN}${path}`, { waitUntil: 'load' });
+        // The loading skeleton has no title: wait for the page itself, then its late parts.
+        await page.locator('h1').first().waitFor({ timeout: 30_000 });
+        await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
+        const found = await page.evaluate(() => {
+          const { scrollWidth, clientWidth } = window.document.documentElement;
+          const fields = [...window.document.querySelectorAll('input, select, textarea')].filter(
+            (f) =>
+              !['checkbox', 'radio', 'hidden'].includes(f.type) &&
+              parseFloat(getComputedStyle(f).fontSize) < 16,
+          );
+          return { scrollWidth, clientWidth, small: fields.length };
+        });
+        const fits = found.scrollWidth <= found.clientWidth + 1;
+        check(
+          fits && found.small === 0,
+          `${path} on a ${width} px phone (${found.scrollWidth} px wide, ${found.small} small fields)`,
+        );
+        if (shots && width === 390) {
+          const name = path.replace(/[^a-z]+/gi, '-').replace(/^-|-$/g, '') || 'home';
+          await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true });
+        }
+      }
+      if (width === 390) await worksLikeAnApp(page, shots);
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+async function worksLikeAnApp(page, shots) {
+  await page.goto(ORIGIN);
+  const tabs = page.getByRole('navigation', { name: 'Main' });
+  await tabs.getByRole('link', { name: 'Vaults' }).tap();
+  await page.waitForURL('**/vaults', { timeout: 30_000 });
+  check(true, 'the Vaults tab opens the vaults');
+  await tabs.getByRole('button', { name: 'Menu' }).tap();
+  const pricing = page.locator('aside:visible').getByRole('link', { name: 'Pricing' });
+  await pricing.waitFor({ timeout: 10_000 });
+  if (shots) await page.screenshot({ path: `${shots}/app-menu.png` });
+  await pricing.tap();
+  await page.waitForURL('**/pricing', { timeout: 30_000 });
+  await page.locator('aside:visible').waitFor({ state: 'detached', timeout: 10_000 });
+  check(true, 'the menu opens a page and closes');
+
+  const manifest = await (await fetch(`${ORIGIN}/manifest.webmanifest`)).json();
+  check(manifest.display === 'standalone', 'the app manifest opens without browser bars');
+  for (const src of [...manifest.icons.map((i) => i.src), '/apple-icon.png']) {
+    const type = (await fetch(`${ORIGIN}${src}`)).headers.get('content-type');
+    check(type === 'image/png', `${src} is a picture`);
+  }
+  await page.goto(ORIGIN);
+  for (const tag of [
+    'link[rel="manifest"]',
+    'link[rel="apple-touch-icon"]',
+    'meta[name="mobile-web-app-capable"]',
+  ]) {
+    check((await page.locator(`head ${tag}`).count()) > 0, `phones find ${tag} in the head`);
+  }
+}
+
+/** Last: stops the server, because a browser's offline switch does not reach its worker. */
+async function withoutConnection() {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${ORIGIN}/terms`);
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      while (!(await caches.match('/offline.html'))) await new Promise((r) => setTimeout(r, 100));
+    });
+    const stopped = new Promise((done) => server.once('exit', done));
+    server.kill();
+    await stopped;
+    await page.goto(`${ORIGIN}/markets`);
+    const title = page.getByRole('heading', { name: 'You are offline' });
+    await title.waitFor({ timeout: 10_000 });
+    check(true, 'without a connection the app says so');
+  } finally {
+    await browser.close();
+  }
+}
+
 async function seed(userId) {
   const project = await prisma.project.create({
     data: { name: 'Smoke project', members: { create: { userId, role: 'OWNER' } } },
@@ -307,6 +412,14 @@ try {
   for (const path of DESK) await opens(owner, `${base}${path}`);
   await opens(owner, `${base}/agents/${agent.id}`);
   for (const v of vaults) await opens(owner, `${base}/vaults/${v.id}`);
+  await phones(owner, [
+    ...PUBLIC.filter((p) => p !== '/signin'),
+    '/backtest',
+    '/projects',
+    ...DESK.map((p) => `${base}${p}`),
+    `${base}/agents/${agent.id}`,
+    ...vaults.map((v) => `${base}/vaults/${v.id}`),
+  ]);
   const go = await owner.request('/go/vaults');
   check(
     go.headers.get('location')?.endsWith(`${base}/vaults`) === true,
@@ -324,6 +437,7 @@ try {
   check(!peeked.includes('Smoke project'), "another wallet cannot open someone's project");
 
   await browserSignIn();
+  await withoutConnection();
 } catch (e) {
   check(false, e instanceof Error ? e.message : String(e));
 } finally {

@@ -120,6 +120,9 @@ importers:
       '@privy-io/react-auth':
         specifier: 3.53.1
         version: 3.53.1(@solana-program/system@0.16.0(@solana/kit@8.6.0(typescript@6.0.3)))(@solana-program/token@0.16.1(@solana/kit@8.6.0(typescript@6.0.3)))(@solana/kit@8.6.0(typescript@6.0.3))(@stripe/stripe-js@1.54.2)(@types/react@19.3.3)(@x402/extensions@2.34.0(typescript@6.0.3))(@x402/svm@2.34.0(@solana/kit@8.6.0(typescript@6.0.3))(@solana/sysvars@8.6.0(typescript@6.0.3))(typescript@6.0.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(zod@4.6.7)
+      '@walletconnect/ethereum-provider':
+        specifier: 2.26.0
+        version: 2.26.0(@types/react@19.3.3)(@x402/core@2.34.0)(@x402/evm@2.34.0(typescript@6.0.3))(@x402/extensions@2.34.0(typescript@6.0.3))(@x402/svm@2.34.0(@solana/kit@8.6.0(typescript@6.0.3))(@solana/sysvars@8.6.0(typescript@6.0.3))(typescript@6.0.3))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(zod@4.6.7)
       class-variance-authority:
         specifier: 0.7.1
         version: 0.7.1

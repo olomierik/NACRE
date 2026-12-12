@@ -52,10 +52,48 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-feature-settings: 'tnum' 1;
+  /* Long addresses and links break instead of running off a phone's screen. */
+  overflow-wrap: break-word;
 }
 
 * {
   border-color: var(--border);
+}
+
+/* Grid items shrink below their content, so long text scrolls or wraps inside its own box
+   instead of widening the page. In the base layer, so min-w-* classes still win. */
+@layer base {
+  .grid > * {
+    min-width: 0;
+  }
+}
+
+/* A tap answers at once: no double-tap zoom wait, no grey flash. */
+a,
+button,
+summary,
+label,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Phones. Safari zooms the page when a field's text is smaller than 16px. */
+@media (max-width: 767px) {
+  input:not([type='checkbox'], [type='radio']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Opened from the home screen: no browser bars, so no rubber-band around the app. */
+@media (display-mode: standalone) {
+  html {
+    overscroll-behavior: none;
+  }
 }
 
 /* ---------------------------------------------------------------------------

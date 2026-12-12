@@ -53,6 +53,15 @@ jobs:
         run: pnpm --filter ./apps/dashboard smoke
         env:
           SMOKE_DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+          SMOKE_SHOTS: ${{ runner.temp }}/phone-pages
+      - name: Keep the phone pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-pages
+          path: ${{ runner.temp }}/phone-pages
+          retention-days: 7
+          if-no-files-found: ignore
 
   python:
     name: Python (aetherpay-fastapi)

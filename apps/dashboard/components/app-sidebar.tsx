@@ -34,7 +34,9 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { ConnectWallet } from '@/components/connect-wallet';
 import { useDeskProject } from '@/components/desk-context';
+import { InstallApp } from '@/components/install-app';
 import { LinkPending } from '@/components/link-pending';
+import { LogoMark } from '@/components/logo-mark';
 import { cn } from '@/lib/utils';
 
 interface Item {
@@ -123,14 +125,14 @@ function NavLink({
   );
 }
 
-function Panel({ account, signOut }: SidebarProps) {
+/** Links into the project that is open, or the last one, or sign-in. */
+function useDeskLinks(signedIn: boolean) {
   const pathname = usePathname();
   const desk = useDeskProject();
   const openId = /^\/projects\/([^/]+)/.exec(pathname)?.[1];
   // Outside a project, the desk links keep pointing at the last one opened.
   const projectId = openId ?? desk?.id;
   const projectName = desk?.id === projectId ? desk?.name : undefined;
-  const signedIn = account !== null;
   const deskHref = (key: string) => {
     const target = projectId
       ? `/projects/${projectId}${key ? `/${key}` : ''}`
@@ -142,6 +144,12 @@ function Panel({ account, signOut }: SidebarProps) {
     const base = `/projects/${projectId}`;
     return key === '' ? pathname === base : pathname.startsWith(`${base}/${key}`);
   };
+  return { pathname, projectName, deskHref, deskActive };
+}
+
+function Panel({ account, signOut }: SidebarProps) {
+  const signedIn = account !== null;
+  const { pathname, projectName, deskHref, deskActive } = useDeskLinks(signedIn);
   const inDev = DEV.some((d) => deskActive(d.key));
   const [devOpen, setDevOpen] = useState(inDev);
   useEffect(() => {
@@ -149,13 +157,13 @@ function Panel({ account, signOut }: SidebarProps) {
   }, [inDev]);
 
   return (
-    <div className="flex h-full flex-col gap-6 overflow-y-auto px-3 py-5">
+    <div className="flex h-full flex-col gap-6 overflow-y-auto overscroll-contain px-3 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
       <Link
         href="/"
         className="flex items-center gap-2 px-2 font-mono text-sm font-semibold tracking-wider text-white"
       >
         <span className="flex size-7 items-center justify-center rounded-md border border-[#22d3ee]/40 bg-black/40">
-          <Lock className="size-3.5 text-[#22d3ee]" aria-hidden />
+          <LogoMark className="size-4 text-[#22d3ee]" aria-hidden />
         </span>
         {BRAND.toUpperCase()}
       </Link>
@@ -242,7 +250,10 @@ function Panel({ account, signOut }: SidebarProps) {
           : null}
       </nav>
 
-      <div className="mt-auto space-y-2 px-3">
+      <div className="mt-auto">
+        <InstallApp variant="row" />
+      </div>
+      <div className="space-y-2 px-3">
         <p className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#8a93b2]">
           {FOOTER.map((f) => (
             <Link key={f.href} href={f.href} className="hover:text-white">
@@ -258,34 +269,89 @@ function Panel({ account, signOut }: SidebarProps) {
   );
 }
 
-/** The site-wide left sidebar (drawer on small screens). Visible before connecting. */
+const tab =
+  'relative flex h-16 min-w-0 flex-col items-center justify-center gap-1 text-[11px] text-[#8a93b2]';
+
+/** The app's main places, under the thumb on phones. Everything else is in the menu. */
+function TabBar({ signedIn, onMenu }: { signedIn: boolean; onMenu: () => void }) {
+  const { pathname, deskHref, deskActive } = useDeskLinks(signedIn);
+  const tabs = [
+    { label: 'Home', icon: Home, href: '/', active: pathname === '/' },
+    {
+      label: 'Markets',
+      icon: CandlestickChart,
+      href: '/markets',
+      active: pathname.startsWith('/markets') || pathname.startsWith('/backtest'),
+    },
+    { label: 'Vaults', icon: Vault, href: deskHref('vaults'), active: deskActive('vaults') },
+    {
+      label: 'Approvals',
+      icon: BadgeCheck,
+      href: deskHref('approvals'),
+      active: deskActive('approvals'),
+    },
+  ];
+  return (
+    <nav
+      aria-label="Main"
+      className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-white/[0.08] bg-[#060913] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:hidden"
+    >
+      {tabs.map((t) => (
+        <Link
+          key={t.label}
+          href={t.href}
+          aria-current={t.active ? 'page' : undefined}
+          className={cn(tab, t.active && 'font-medium text-[#22d3ee]')}
+        >
+          <t.icon className="size-5" aria-hidden />
+          {t.label}
+          <LinkPending className="absolute top-1.5 right-1/4 text-[#22d3ee]" />
+        </Link>
+      ))}
+      <button type="button" onClick={onMenu} className={tab}>
+        <Menu className="size-5" aria-hidden />
+        Menu
+      </button>
+    </nav>
+  );
+}
+
+/** The site-wide left sidebar (on phones: tab bar and drawer). Visible before connecting. */
 export function AppSidebar(props: SidebarProps) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   useEffect(() => {
     setOpen(false);
   }, [pathname]);
+  // The page behind the drawer stays where it is while the drawer scrolls.
+  useEffect(() => {
+    if (!open) return;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [open]);
   return (
     <>
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 border-r border-white/[0.08] bg-[#060913] md:block">
         <Panel {...props} />
       </aside>
-      <div className="sticky top-0 z-40 flex items-center justify-between border-b border-white/[0.08] bg-[#060913] px-4 py-3 md:hidden">
-        <Link href="/" className="font-mono text-sm font-semibold tracking-wider text-white">
+      <div className="sticky top-0 z-40 flex justify-center border-b border-white/[0.08] bg-[#060913] px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 md:hidden">
+        <Link
+          href="/"
+          className="flex items-center gap-2 font-mono text-sm font-semibold tracking-wider text-white"
+        >
+          <LogoMark className="size-5 text-[#22d3ee]" aria-hidden />
           {BRAND.toUpperCase()}
         </Link>
-        <button
-          type="button"
-          aria-label="Open menu"
-          aria-expanded={open}
-          onClick={() => {
-            setOpen(true);
-          }}
-          className="rounded-md border border-white/15 p-1.5 text-white"
-        >
-          <Menu className="size-5" />
-        </button>
       </div>
+      <InstallApp variant="card" />
+      <TabBar
+        signedIn={props.account !== null}
+        onMenu={() => {
+          setOpen(true);
+        }}
+      />
       {open ? (
         <div className="fixed inset-0 z-50 md:hidden">
           <button
@@ -296,14 +362,14 @@ export function AppSidebar(props: SidebarProps) {
               setOpen(false);
             }}
           />
-          <aside className="absolute inset-y-0 left-0 w-72 border-r border-white/10 bg-[#060913]">
+          <aside className="absolute inset-y-0 left-0 w-72 max-w-[85vw] border-r border-white/10 bg-[#060913]">
             <button
               type="button"
               aria-label="Close menu"
               onClick={() => {
                 setOpen(false);
               }}
-              className="absolute top-4 right-3 rounded-md p-1 text-[#8a93b2] hover:text-white"
+              className="absolute top-[calc(0.75rem+env(safe-area-inset-top))] right-2 z-10 rounded-md p-2 text-[#8a93b2] hover:text-white"
             >
               <X className="size-5" />
             </button>

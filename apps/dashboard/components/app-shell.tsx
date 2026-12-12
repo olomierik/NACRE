@@ -20,7 +20,10 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
             await signOut({ redirectTo: '/' });
           }}
         />
-        <div className="md:pl-60">{children}</div>
+        {/* Room for the tab bar on phones, and for the notch when held sideways. */}
+        <div className="pr-[env(safe-area-inset-right)] pb-[calc(4rem+env(safe-area-inset-bottom))] pl-[env(safe-area-inset-left)] md:pb-0 md:pl-60">
+          {children}
+        </div>
       </div>
     </DeskProvider>
   );

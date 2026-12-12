@@ -92,7 +92,7 @@ export default async function Vaults({ params }: { params: Promise<{ projectId: 
                         </Badge>
                       ) : null}
                     </Td>
-                    <Td className="tabular-nums text-muted-foreground">
+                    <Td className="whitespace-nowrap tabular-nums text-muted-foreground">
                       {v.sealedUntil ? v.sealedUntil.toUTCString().replace(' GMT', ' UTC') : '—'}
                     </Td>
                     <Td className="text-muted-foreground">{timeAgo(v.createdAt, now)}</Td>

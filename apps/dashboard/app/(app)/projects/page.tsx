@@ -18,7 +18,7 @@ export default async function Projects() {
 
   return (
     <div className="app-dark min-h-screen">
-      <main className="mx-auto max-w-4xl px-6 py-10">
+      <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-10">
         <div className="mb-8 flex items-center justify-between">
           <h1 className="text-xl font-semibold">Projects</h1>
         </div>

@@ -48,7 +48,7 @@ export default async function Transactions({
   };
   const pill = (active: boolean) =>
     cn(
-      'rounded-full border px-3 py-1 text-xs',
+      'rounded-full border px-3 py-1 text-xs whitespace-nowrap',
       active ? 'border-foreground font-medium' : 'text-muted-foreground hover:bg-muted',
     );
 
@@ -70,7 +70,7 @@ export default async function Transactions({
             </Link>
           ))}
         </div>
-        <div className="flex gap-1.5" role="group" aria-label="Status">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Status">
           {STATUSES.map((s) => (
             <Link
               key={s ?? 'any'}

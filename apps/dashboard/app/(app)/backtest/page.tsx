@@ -65,7 +65,7 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
 
   return (
     <div className="landing min-h-screen">
-      <main className="mx-auto max-w-7xl px-6 py-10">
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
         <p className="hud-label">Backtest</p>
         <h1 className="mt-2 text-3xl font-semibold">Test a strategy on real oracle history</h1>
         <p className="mt-2 max-w-3xl text-[var(--l-dim)]">
@@ -106,13 +106,13 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
               </div>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full text-sm whitespace-nowrap [&_td+td]:pl-4 [&_th+th]:pl-4">
                 <thead className="text-left text-[var(--l-dim)]">
                   <tr>
                     <th className="px-5 py-2 font-normal">Market</th>
-                    <th className="py-2 font-normal">Picked strategy</th>
-                    <th className="py-2 text-right font-normal">Unseen period</th>
-                    <th className="py-2 text-right font-normal">Buy and hold</th>
+                    <th className="hidden py-2 font-normal sm:table-cell">Picked strategy</th>
+                    <th className="py-2 text-right font-normal">Unseen</th>
+                    <th className="py-2 text-right font-normal">Buy &amp; hold</th>
                     <th className="py-2 pr-5 text-right font-normal">Edge</th>
                   </tr>
                 </thead>
@@ -140,7 +140,7 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
                               {b.symbol}
                             </Link>
                           </td>
-                          <td className="py-2 text-[var(--l-dim)]">
+                          <td className="hidden py-2 text-[var(--l-dim)] sm:table-cell">
                             {STRATEGIES.find((x) => x.id === b.wf.pick)?.name}
                           </td>
                           <td className={`py-2 text-right font-mono ${tone(b.wf.outSampleBps)}`}>
