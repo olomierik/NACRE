@@ -1,10 +1,10 @@
 import { BRAND } from '@aetherpay/core';
-import { Lock } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { auth, devLoginEnabled, signIn } from '@/auth';
 import { ConnectWallet } from '@/components/connect-wallet';
+import { LogoMark } from '@/components/logo-mark';
 import { safeNext } from '@/lib/next-path';
 
 export const metadata: Metadata = { title: 'Connect wallet' };
@@ -27,7 +27,7 @@ export default async function SignIn({
       <main className="panel relative z-10 w-full max-w-sm p-8 text-center">
         <Link href="/" className="inline-flex items-center gap-2 font-mono text-sm tracking-wider">
           <span className="flex size-7 items-center justify-center rounded-md border border-[var(--l-line)] bg-black/40">
-            <Lock className="size-3.5 text-[var(--l-cyan)]" aria-hidden />
+            <LogoMark className="size-4 text-[var(--l-cyan)]" aria-hidden />
           </span>
           {BRAND.toUpperCase()}
         </Link>

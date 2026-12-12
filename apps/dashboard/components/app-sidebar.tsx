@@ -35,6 +35,7 @@ import { useEffect, useState } from 'react';
 import { ConnectWallet } from '@/components/connect-wallet';
 import { useDeskProject } from '@/components/desk-context';
 import { LinkPending } from '@/components/link-pending';
+import { LogoMark } from '@/components/logo-mark';
 import { cn } from '@/lib/utils';
 
 interface Item {
@@ -155,7 +156,7 @@ function Panel({ account, signOut }: SidebarProps) {
         className="flex items-center gap-2 px-2 font-mono text-sm font-semibold tracking-wider text-white"
       >
         <span className="flex size-7 items-center justify-center rounded-md border border-[#22d3ee]/40 bg-black/40">
-          <Lock className="size-3.5 text-[#22d3ee]" aria-hidden />
+          <LogoMark className="size-4 text-[#22d3ee]" aria-hidden />
         </span>
         {BRAND.toUpperCase()}
       </Link>
