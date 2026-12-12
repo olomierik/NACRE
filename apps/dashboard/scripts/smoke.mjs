@@ -1,0 +1,217 @@
+/* eslint-disable no-console -- a command-line script; its output is the report */
+/**
+ * Smoke test of the built dashboard: signs in with a throwaway wallet (real Sign-In with
+ * Ethereum), then opens every page and fails on any error.
+ *
+ * Needs a test database with migrations applied, and `next build` output:
+ *   SMOKE_DATABASE_URL=postgresql://… AETHERPAY_ENCRYPTION_KEY=… AUTH_SECRET=… pnpm smoke
+ *
+ * SMOKE_DATABASE_URL (not DATABASE_URL) so it can never run against a real database by
+ * accident; only a local host is accepted.
+ */
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { createPrisma } from '@aetherpay/db';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { createSiweMessage } from 'viem/siwe';
+
+const PORT = 3199;
+const ORIGIN = `http://localhost:${PORT}`;
+const dbUrl = process.env.SMOKE_DATABASE_URL;
+if (!dbUrl) throw new Error('SMOKE_DATABASE_URL is not set');
+if (!['localhost', '127.0.0.1'].includes(new URL(dbUrl).hostname)) {
+  throw new Error('SMOKE_DATABASE_URL must point at a local test database');
+}
+const prisma = createPrisma({ connectionString: dbUrl, max: 4 });
+
+const nextBin = createRequire(import.meta.url).resolve('next/dist/bin/next');
+const server = spawn(process.execPath, [nextBin, 'start', '-p', String(PORT)], {
+  env: { ...process.env, DATABASE_URL: dbUrl, AUTH_URL: ORIGIN, NODE_ENV: 'production' },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+let log = '';
+for (const stream of [server.stdout, server.stderr]) {
+  stream.on('data', (chunk) => {
+    log += String(chunk);
+  });
+}
+
+const failures = [];
+function check(ok, what) {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);
+  if (!ok) failures.push(what);
+}
+
+async function waitForServer() {
+  for (let i = 0; i < 60; i++) {
+    try {
+      if ((await fetch(`${ORIGIN}/terms`)).ok) return;
+    } catch {
+      // not listening yet
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error('next start did not answer within 60 s');
+}
+
+/** One browser session: keeps cookies, never follows redirects. */
+class Session {
+  cookies = new Map();
+
+  async request(path, init = {}) {
+    const res = await fetch(new URL(path, ORIGIN), {
+      ...init,
+      redirect: 'manual',
+      headers: {
+        ...init.headers,
+        cookie: [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; '),
+      },
+      signal: AbortSignal.timeout(60_000),
+    });
+    for (const line of res.headers.getSetCookie()) {
+      const pair = line.split(';', 1)[0];
+      const eq = pair.indexOf('=');
+      this.cookies.set(pair.slice(0, eq), pair.slice(eq + 1));
+    }
+    return res;
+  }
+
+  /** Signs in as a new throwaway wallet. Returns the callback response. */
+  async signIn(account, signer = account) {
+    const nonce = randomBytes(16).toString('hex');
+    await prisma.verificationToken.create({
+      data: { identifier: 'siwe', token: nonce, expires: new Date(Date.now() + 600_000) },
+    });
+    const message = createSiweMessage({
+      domain: new URL(ORIGIN).host,
+      address: account.address,
+      uri: ORIGIN,
+      version: '1',
+      chainId: 8453,
+      nonce,
+      issuedAt: new Date(),
+    });
+    const { csrfToken } = await (await this.request('/api/auth/csrf')).json();
+    const signature = await signer.signMessage({ message });
+    await this.request('/api/auth/callback/wallet', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ csrfToken, message, signature }),
+    });
+    const session = await (await this.request('/api/auth/session')).json();
+    return session?.user?.id ?? null;
+  }
+}
+
+/** Server-render errors leave a digest in the HTML even when the status is 200. */
+function renderError(html) {
+  const digests = [...html.matchAll(/data-dgst="([^"]+)"/g)].map((m) => m[1]);
+  const real = digests.filter((d) => d !== 'BAILOUT_TO_CLIENT_SIDE_RENDERING');
+  if (real.length) return `digest ${real.join(', ')}`;
+  return html.includes('Application error') ? 'Application error' : null;
+}
+
+async function opens(session, path) {
+  const res = await session.request(path);
+  const html = await res.text();
+  const error = renderError(html);
+  check(res.status === 200 && !error, `${path} → ${res.status}${error ? ` (${error})` : ''}`);
+}
+
+async function seed(userId) {
+  const project = await prisma.project.create({
+    data: { name: 'Smoke project', members: { create: { userId, role: 'OWNER' } } },
+  });
+  const agent = await prisma.agent.create({ data: { projectId: project.id, name: 'smoke-bot' } });
+  const vault = (data) =>
+    prisma.vault.create({ data: { projectId: project.id, agentId: agent.id, ...data } });
+  const spend = await vault({ name: 'Spend', kind: 'SPEND', rules: { approvalAbove: '5' } });
+  const tradeRules = { maxSessionLoss: '50', maxOrder: '100', maxExposure: '500' };
+  const draft = await vault({ name: 'Draft', kind: 'TRADE', rules: tradeRules });
+  const sealed = await vault({
+    name: 'Sealed',
+    kind: 'TRADE',
+    rules: tradeRules,
+    startingCashMicros: 1_000_000_000n,
+    sealedAt: new Date(Date.now() - 1000),
+    sealedUntil: new Date(Date.now() + 86_400_000),
+  });
+  return { project, agent, vaults: [spend, draft, sealed] };
+}
+
+const DESK = [
+  '',
+  '/agents',
+  '/vaults',
+  '/approvals',
+  '/alerts',
+  '/plan',
+  '/listings',
+  '/transactions',
+  '/policies',
+  '/keys',
+  '/webhooks',
+  '/facilitators',
+  '/settings',
+];
+const PUBLIC = [
+  '/',
+  '/markets',
+  '/services',
+  '/leaderboard',
+  '/developers',
+  '/pricing',
+  '/status',
+  '/stats',
+  '/terms',
+  '/risk',
+  '/signin',
+];
+
+try {
+  await waitForServer();
+  const visitor = new Session();
+  for (const path of PUBLIC) await opens(visitor, path);
+  const gate = await visitor.request('/go/vaults');
+  check(gate.headers.get('location')?.includes('/signin') === true, 'visitors are sent to sign in');
+
+  const owner = new Session();
+  const userId = await owner.signIn(privateKeyToAccount(generatePrivateKey()));
+  check(Boolean(userId), 'a wallet signature signs in');
+  if (!userId) throw new Error('cannot continue without a session');
+
+  await opens(owner, '/projects');
+  const { project, agent, vaults } = await seed(userId);
+  const base = `/projects/${project.id}`;
+  for (const path of DESK) await opens(owner, `${base}${path}`);
+  await opens(owner, `${base}/agents/${agent.id}`);
+  for (const v of vaults) await opens(owner, `${base}/vaults/${v.id}`);
+  const go = await owner.request('/go/vaults');
+  check(
+    go.headers.get('location')?.endsWith(`${base}/vaults`) === true,
+    '/go/vaults opens the desk',
+  );
+
+  const victim = privateKeyToAccount(generatePrivateKey());
+  const forger = privateKeyToAccount(generatePrivateKey());
+  check((await new Session().signIn(victim, forger)) === null, 'a forged signature is refused');
+
+  const stranger = new Session();
+  await stranger.signIn(forger);
+  const peek = await stranger.request(`${base}/vaults`);
+  const peeked = await peek.text();
+  check(!peeked.includes('Smoke project'), "another wallet cannot open someone's project");
+} catch (e) {
+  check(false, e instanceof Error ? e.message : String(e));
+} finally {
+  server.kill();
+  await prisma.$disconnect();
+}
+
+if (failures.length) {
+  console.error(`\n${failures.length} failed. Server log:\n${log.slice(-6000)}`);
+  process.exit(1);
+}
+console.log('\nAll pages work.');
+process.exit(0);
