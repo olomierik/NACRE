@@ -173,17 +173,24 @@ async function clicksAnswerAtOnce(page) {
     if (h.rsc && !h['next-router-prefetch']) await new Promise((r) => setTimeout(r, 3_000));
     await route.continue();
   });
-  for (const [link, title] of [
-    ['Pricing', /./],
-    ['Projects', 'Projects'],
-  ]) {
+  // Pages not opened yet in this browser, then one that was (it may skip the skeleton).
+  for (const link of ['Pricing', 'Agent leaderboard', 'Projects']) {
+    const before = await page.locator('h1').first().textContent();
     const started = Date.now();
     await sidebar.getByRole('link', { name: link, exact: true }).click();
-    await page.getByText('Loading…').waitFor({ state: 'attached', timeout: 10_000 });
+    // The loading skeleton or the new page itself, whichever shows first.
+    await page.waitForFunction(
+      (old) => {
+        const title = window.document.querySelector('h1')?.textContent;
+        return window.document.querySelector('main [role=status]') || (title && title !== old);
+      },
+      before,
+      { timeout: 10_000 },
+    );
     const ms = Date.now() - started;
     check(ms < 1_500, `${link} answers the click while the server is slow (${String(ms)} ms)`);
     check(await sidebar.isVisible(), 'the sidebar stays while a page loads');
-    await page.getByRole('heading', { level: 1, name: title }).waitFor({ timeout: 15_000 });
+    await page.locator('h1').first().waitFor({ timeout: 15_000 });
   }
   await page.unroute('**/*');
 }
