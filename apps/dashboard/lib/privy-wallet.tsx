@@ -32,13 +32,16 @@ interface Request {
   reject: (e: unknown) => void;
 }
 
+/** viem's chains, typed for Privy: its optional fields do not allow an explicit undefined. */
+type PrivyChain = NonNullable<PrivyClientConfig['defaultChain']>;
+
 const CONFIG: PrivyClientConfig = {
   // Extension and phone wallets have their own buttons in the connect window.
   loginMethods: ['email', 'google'],
   appearance: { theme: 'dark', accentColor: '#22d3ee' },
   embeddedWallets: { ethereum: { createOnLogin: 'users-without-wallets' } },
-  defaultChain: base,
-  supportedChains: [base, arbitrum, robinhood, mainnet],
+  defaultChain: base as PrivyChain,
+  supportedChains: [base, arbitrum, robinhood, mainnet] as PrivyChain[],
 };
 
 function Bridge({ request }: { request: Request }) {
