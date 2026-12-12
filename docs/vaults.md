@@ -90,16 +90,51 @@ apply to that budget). Then:
 One swap can be pending at a time. `GET /v1/agent/vaults/:id/orders/pending` lists swaps
 waiting for a signature (including ones the trading bot placed). The owner can also sign a
 pending swap on the vault page if their connected browser wallet is the vault wallet.
-LIVE markets: BTC (WBTC), ETH (WETH), LINK, UNI and AAVE, against native USDC. Other markets
-stay refused in LIVE. AetherPay never holds keys or funds; switching back to PAPER stops new
+LIVE markets on Arbitrum One: BTC (WBTC), ETH (WETH), LINK, UNI and AAVE, against native USDC.
+LIVE stock tokens on Robinhood Chain (4663): TSLA, NVDA, AAPL, MSFT, GOOGL, AMZN, META, PLTR and
+COIN, against USDG (Uniswap v3 there; checked on chain 2026-12-12: the router and quoter name
+the documented factory, USDG has 6 decimals, and each stock has a USDG pool quoting within
+0.6% of Chainlink, COIN 1.9%). The agent wallet is the same address on both chains and needs
+the dollar token and a little ETH for gas on each. Robinhood stock tokens are not offered to
+US persons. Other markets stay refused in LIVE. AetherPay never holds keys or funds; switching back to PAPER stops new
 swaps immediately and leaves bought tokens in the wallet. Contract addresses and sources are
 in `packages/db/src/live.ts`; each was checked on Arbitrum One on 2026-12-11 (router and
 quoter name the documented factory and WETH, token symbols and decimals match, and every
 market has a USDC pool that quotes near the Chainlink price).
 
-The limits are enforced for orders that go through AetherPay. An on-chain vault contract
-that enforces them for every transaction from the wallet would need an independent audit
-first.
+Without a vault contract the limits bind orders that go through AetherPay; the agent wallet
+itself can still do anything with its funds.
+
+### On-chain vault contract (unaudited)
+
+`packages/contracts/contracts/AetherVault.sol` (Solidity 0.8.28, OpenZeppelin 5.6.1) is an
+optional per-vault contract. The owner deploys it from their own browser wallet on the vault
+page, one per chain (Arbitrum for crypto, Robinhood Chain for stocks), and funds it with the
+dollar token instead of funding the agent wallet. It enforces on chain, for every transaction:
+
+- only the agent (or the owner) may call `swap`; the agent can never withdraw;
+- only the dollar token against owner-listed tokens, on that chain's Uniswap SwapRouter02,
+  with the output always paid back to the contract and the router approval reset to zero;
+- a fill no worse than the Chainlink price minus the slippage limit (at most 10%), with a
+  freshness limit per feed; the agent's `minOut` can only tighten it;
+- a cap per buy, a cap on everything held (valued at Chainlink), a daily volume cap, and
+  the vault's "agent may sell" rule;
+- the owner (or the agent) can pause; only the owner resumes, changes the agent, the limits
+  and the markets, and withdraws, at any time, even while paused.
+
+The vault page fills the limits from the vault's rules. AetherPay checks a registered
+deployment on chain before using it: the creation code must be exactly the compiled
+contract, on that chain's router and dollar token, with the LIVE wallet as its agent. Then
+LIVE orders on that chain are built as `swap` calls to the contract, the fill is read from
+the contract's token transfers, and its balance counts as the LIVE cash on that chain.
+
+**Not audited.** It has unit tests (`pnpm --filter @aetherpay/contracts test`) but no
+independent security review; deposit only what you can afford to lose until it has one.
+Known limits: the dollar token is assumed to be worth $1; a stock split changes a stock
+token's multiplier, which the Chainlink feed already includes; fee-on-transfer tokens are not
+supported. Chainlink feeds for the contract are on its own chain: Arbitrum ETH, BTC, LINK,
+UNI and AAVE standard proxies from Chainlink's feed directory, and the Robinhood Chain stock
+feeds.
 
 ### Trading bots and backtests
 
@@ -162,6 +197,5 @@ vars and is tried first.
 
 ## Not yet
 
-- An audited on-chain vault contract that enforces the rules for every transaction from
-  the LIVE wallet (today they bind orders placed through AetherPay).
-- LIVE stock tokens: no verified on-chain venue yet, so stocks stay PAPER.
+- An independent audit of the vault contract.
+- LIVE for the other stock tokens (no Uniswap pool deep enough on Robinhood Chain yet).

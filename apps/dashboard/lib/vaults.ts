@@ -7,7 +7,7 @@ import {
   type SpendVaultRules,
   type TradeVaultRules,
 } from '@aetherpay/core';
-import { LIVE_CHAIN_ID, PriceSource, viemLiveChain, type LiveChain } from '@aetherpay/db';
+import { PriceSource, viemLiveChain, type LiveChain } from '@aetherpay/db';
 import type { z } from 'zod';
 
 const g = globalThis as unknown as {
@@ -29,9 +29,9 @@ export function prices(): PriceSource {
   }));
 }
 
-/** Arbitrum access for LIVE trade vaults (Uniswap quotes, balances, receipts). */
+/** Arbitrum + Robinhood Chain access for LIVE trade vaults (Uniswap quotes, balances, receipts). */
 export function liveChain(): LiveChain {
-  return (g.__aetherpayLive ??= viemLiveChain(prices().rpcUrls(LIVE_CHAIN_ID)));
+  return (g.__aetherpayLive ??= viemLiveChain((id) => prices().rpcUrls(id)));
 }
 
 function val(form: FormData, key: string): string {

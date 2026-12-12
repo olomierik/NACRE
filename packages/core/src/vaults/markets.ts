@@ -281,7 +281,7 @@ export const MARKET_SEEDS: readonly MarketSeed[] = [...ROBINHOOD_STOCK_MARKETS, 
  * 2026-12-11 (median of 5 eth_blockNumber calls, plus a 30-call JSON-RPC batch, which the
  * history reads need): Arbitrum publicnode 216 ms, official arb1 283 ms; Robinhood official
  * 299 ms, publicnode 600 ms. dRPC's free tier rejects batches; Ankr now needs a key.
- * See docs/DECISIONS.md. An env URL (ROBINHOOD_RPC_URL / ARBITRUM_RPC_URL) goes first.
+ * See docs/vaults.md. An env URL (ROBINHOOD_RPC_URL / ARBITRUM_RPC_URL) goes first.
  */
 export const PUBLIC_RPCS_BY_CHAIN: Readonly<Record<number, readonly string[]>> = {
   [ROBINHOOD_CHAIN_ID]: [ROBINHOOD_PUBLIC_RPC, 'https://robinhood-rpc.publicnode.com'],

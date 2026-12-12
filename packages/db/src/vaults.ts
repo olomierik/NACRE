@@ -36,8 +36,11 @@ import {
   fromTokenUnits,
   impliedPriceE8,
   isLiveSymbol,
+  liveCash,
+  LIVE_VENUES,
+  venueFor,
+  verifyVaultDeployment,
   LIVE_TOKENS,
-  LIVE_USDC,
   normalizeWallet,
   planLiveSwap,
   verifyLiveSwap,
@@ -151,6 +154,22 @@ interface VaultRow {
   liveWallet: string | null;
   liveStartingCashMicros: bigint;
   liveSince: Date | null;
+  liveContracts?: Prisma.JsonValue;
+}
+
+/** Registered on-chain vault contracts by chain id. */
+export function vaultContracts(v: {
+  liveContracts?: Prisma.JsonValue;
+}): Record<number, `0x${string}`> {
+  const out: Record<number, `0x${string}`> = {};
+  const raw = v.liveContracts;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const [k, a] of Object.entries(raw)) {
+      const addr = typeof a === 'string' ? normalizeWallet(a) : null;
+      if (addr && /^\d+$/.test(k)) out[Number(k)] = addr;
+    }
+  }
+  return out;
 }
 
 type ModeRow = Pick<VaultRow, 'id' | 'mode' | 'liveSince'>;
@@ -372,6 +391,12 @@ export async function placeOrder(
     return { v, rules, account, phase, outcome };
   };
 
+  const contractFor = (v: VaultRow, sym: string): { contract?: `0x${string}` } => {
+    const venue = venueFor(sym);
+    const c = venue ? vaultContracts(v)[venue.chainId] : undefined;
+    return c ? { contract: c } : {};
+  };
+
   const liveExtra = (v: VaultRow): Check[] => {
     if (v.mode !== 'LIVE') return [];
     return [
@@ -380,7 +405,7 @@ export async function placeOrder(
             code: 'NO_MARKET',
             label: 'Live venue',
             pass: true,
-            detail: `${symbol} on Uniswap (Arbitrum)`,
+            detail: `${symbol} on Uniswap (${venueFor(symbol)?.name ?? 'Arbitrum'})`,
           }
         : {
             code: 'NO_MARKET',
@@ -438,6 +463,7 @@ export async function placeOrder(
               ...(input.side === 'buy' ? { micros: e.outcome.micros } : { qty18: e.outcome.qty }),
               oraclePriceE8: quote.priceE8,
               now,
+              ...contractFor(e.v, symbol),
             })
           : ({ ok: false, code: 'LIVE_VENUE', reason: 'The vault wallet is invalid' } as const);
         const checks = [...e.outcome.checks, ...extra];
@@ -708,7 +734,7 @@ export async function confirmLiveOrder(
 
 /**
  * Switches a trade vault between PAPER and LIVE (owner only). Going LIVE needs the agent's
- * Arbitrum wallet and a USDC budget the wallet actually holds; each LIVE period starts a
+ * wallet and a dollar budget it actually holds (USDC on Arbitrum + USDG on Robinhood Chain); each LIVE period starts a
  * fresh book. Going back to PAPER is always allowed (open LIVE tokens stay in the wallet).
  */
 export async function setTradeMode(
@@ -750,17 +776,36 @@ export async function setTradeMode(
   if (!wallet)
     throw new VaultError(400, 'Enter the agent wallet address (0x…) that will sign swaps');
   const budget = input.budgetMicros ?? 0n;
-  if (budget <= 0n) throw new VaultError(400, 'Enter the USDC budget for LIVE trading');
+  if (budget <= 0n) throw new VaultError(400, 'Enter the dollar budget for LIVE trading');
+  const contracts = vaultContracts(v);
   let held: bigint;
+  let parts: string;
   try {
-    held = await live.balance(LIVE_USDC.address, wallet);
-  } catch {
-    throw new VaultError(409, 'Could not read the wallet balance on Arbitrum; try again');
+    for (const [chainId, address] of Object.entries(contracts)) {
+      const state = await live.readVault(Number(chainId), address);
+      if (!state) throw new VaultError(409, 'Could not read the vault contract; try again');
+      if (state.agent.toLowerCase() !== wallet.toLowerCase())
+        throw new VaultError(
+          400,
+          `The vault contract ${address} lets ${state.agent} trade, not ${wallet}; change its agent first`,
+        );
+    }
+    const cash = await liveCash(live, wallet, contracts);
+    held = cash.totalMicros;
+    parts = cash.byVenue
+      .map(
+        (c) =>
+          `${microsToDecimal(c.micros)} ${c.venue.cashSymbol} on ${c.venue.name}${contracts[c.venue.chainId] ? ' (vault contract)' : ''}`,
+      )
+      .join(' + ');
+  } catch (e) {
+    if (e instanceof VaultError) throw e;
+    throw new VaultError(409, 'Could not read the wallet balances; try again');
   }
   if (held < budget) {
     throw new VaultError(
       400,
-      `The wallet holds ${microsToDecimal(held)} USDC on Arbitrum, less than the ${microsToDecimal(budget)} budget`,
+      `The wallet holds ${parts}, less than the ${microsToDecimal(budget)} budget`,
     );
   }
   await prisma.$transaction([
@@ -773,10 +818,75 @@ export async function setTradeMode(
         vaultId: v.id,
         actor: input.userId,
         type: 'MODE_LIVE',
-        data: { wallet, budgetUsd: microsToDecimal(budget), walletUsdc: microsToDecimal(held) },
+        data: { wallet, budgetUsd: microsToDecimal(budget), walletUsd: microsToDecimal(held) },
       },
     }),
   ]);
+}
+
+/**
+ * Registers (or with `txHash: null`, removes) the vault's on-chain AetherVault on a chain
+ * (owner only). The deployment is checked on chain: unmodified AetherVault creation code, that
+ * chain's Uniswap router and dollar token, and, once a LIVE wallet is set, that wallet as its
+ * agent. From then on LIVE orders on that chain swap through the contract.
+ */
+export async function setVaultContract(
+  prisma: PrismaClient,
+  live: LiveChain,
+  input: {
+    vaultId: string;
+    projectId: string;
+    userId: string;
+    chainId: number;
+    txHash: string | null;
+    now?: Date;
+  },
+): Promise<{ address: string | null }> {
+  const now = input.now ?? new Date();
+  const v = await prisma.vault.findFirst({
+    where: { id: input.vaultId, projectId: input.projectId },
+  });
+  if (!v) throw new VaultError(404, 'Vault not found');
+  if (v.kind !== 'TRADE') throw new VaultError(400, 'Only trading vaults trade on chain');
+  if (!LIVE_VENUES[input.chainId]) throw new VaultError(400, 'No LIVE venue on that chain');
+  const pending = await prisma.tradeOrder.count({
+    where: { vaultId: v.id, result: 'PENDING', expiresAt: { gt: now } },
+  });
+  if (pending > 0)
+    throw new VaultError(409, 'A LIVE swap is still pending; wait for it to fill or expire');
+  const contracts = new Map(Object.entries(vaultContracts(v)));
+  let address: `0x${string}` | null = null;
+  if (input.txHash !== null) {
+    if (!/^0x[0-9a-fA-F]{64}$/.test(input.txHash))
+      throw new VaultError(400, 'txHash must be a 32-byte hex hash');
+    const d = await verifyVaultDeployment(live, input.chainId, input.txHash as `0x${string}`);
+    if (!d.ok) throw new VaultError(400, d.reason);
+    if (v.liveWallet && d.state.agent.toLowerCase() !== v.liveWallet.toLowerCase())
+      throw new VaultError(
+        400,
+        `The contract's agent is ${d.state.agent}, not this vault's LIVE wallet ${v.liveWallet}`,
+      );
+    address = d.address;
+    contracts.set(String(input.chainId), address);
+  } else {
+    contracts.delete(String(input.chainId));
+  }
+  const json: Record<string, string> = Object.fromEntries(contracts);
+  await prisma.$transaction([
+    prisma.vault.update({
+      where: { id: v.id },
+      data: { liveContracts: Object.keys(json).length ? json : Prisma.DbNull },
+    }),
+    prisma.vaultEvent.create({
+      data: {
+        vaultId: v.id,
+        actor: input.userId,
+        type: address ? 'CONTRACT_SET' : 'CONTRACT_REMOVED',
+        data: { chainId: input.chainId, address, txHash: input.txHash },
+      },
+    }),
+  ]);
+  return { address };
 }
 
 async function halt(tx: Db, vaultId: string, reason: string, actor: string, now: Date) {
@@ -800,6 +910,8 @@ export interface PositionView {
 export interface TradeStatusView {
   mode: 'paper' | 'live';
   liveWallet: string | null;
+  /** On-chain vault contracts: chain id -> address. */
+  liveContracts: Record<number, string>;
   phase: VaultPhase;
   sealedUntil: string | null;
   startingCashUsd: string;
@@ -835,6 +947,7 @@ export async function tradeVaultStatus(
   return {
     mode: vault.mode === 'LIVE' ? 'live' : 'paper',
     liveWallet: vault.liveWallet,
+    liveContracts: vaultContracts(vault),
     phase: vaultPhase(vault, now),
     sealedUntil: vault.sealedUntil?.toISOString() ?? null,
     startingCashUsd: microsToDecimal(startingCash(vault)),

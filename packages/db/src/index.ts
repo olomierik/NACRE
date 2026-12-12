@@ -10,7 +10,9 @@ export {
   placeOrder,
   PriceSource,
   setTradeMode,
+  setVaultContract,
   tradeVaultStatus,
+  vaultContracts,
   VaultError,
 } from './vaults.js';
 export type {

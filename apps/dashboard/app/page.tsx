@@ -337,11 +337,11 @@ export default async function Home() {
           <div className="mx-auto max-w-7xl px-6 py-8 text-xs text-[var(--l-dim)]">
             <p>
               Prices are live Chainlink answers read on chain. Trading vaults run on paper balances
-              by default; in LIVE mode, swaps are real Uniswap trades on Arbitrum signed by the
-              agent’s own wallet, and AetherPay never holds funds or keys. Backtests use past oracle
-              prices and do not predict future results. Logos belong to their owners and identify
-              the assets only. AetherPay does not give investment advice and does not recommend any
-              asset.
+              by default; in LIVE mode, swaps are real Uniswap trades (crypto on Arbitrum, stock
+              tokens on Robinhood Chain) signed by the agent’s own wallet, and AetherPay never holds
+              funds or keys. Backtests use past oracle prices and do not predict future results.
+              Logos belong to their owners and identify the assets only. AetherPay does not give
+              investment advice and does not recommend any asset.
             </p>
             <p className="mt-2 font-mono">© {new Date().getFullYear()} AETHERPAY</p>
           </div>

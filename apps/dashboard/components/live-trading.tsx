@@ -56,13 +56,15 @@ export function ModeForm({
       {mode === 'paper' ? (
         <>
           <p className="text-sm text-muted-foreground">
-            LIVE swaps real USDC on Uniswap (Arbitrum) for {liveSymbols.join(', ')}. Every order
-            still passes the sealed rules first; the agent&apos;s own wallet signs each swap, and
-            the fill is recorded from the chain. Other markets stay refused in LIVE.
+            LIVE makes real Uniswap swaps: crypto with USDC on Arbitrum, stock tokens with USDG on
+            Robinhood Chain ({liveSymbols.join(', ')}). Every order still passes the sealed rules
+            first; the agent&apos;s own wallet signs each swap, and the fill is recorded from the
+            chain. Other markets stay refused in LIVE. Robinhood stock tokens are not offered to US
+            persons; check you are eligible where you live.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="wallet">Agent wallet on Arbitrum</Label>
+              <Label htmlFor="wallet">Agent wallet (same address on both chains)</Label>
               <Input
                 id="wallet"
                 name="wallet"
@@ -72,7 +74,7 @@ export function ModeForm({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="budget">USDC budget for the rules</Label>
+              <Label htmlFor="budget">Dollar budget for the rules</Label>
               <Input id="budget" name="budget" placeholder="500" inputMode="decimal" required />
             </div>
           </div>
@@ -81,8 +83,10 @@ export function ModeForm({
             <Input id="confirm" name="confirm" autoComplete="off" required />
           </div>
           <p className="text-xs text-muted-foreground">
-            We check the wallet holds at least the budget in USDC on Arbitrum. Not investment
-            advice; trading can lose money.
+            We check the wallet holds at least the budget in USDC on Arbitrum plus USDG on Robinhood
+            Chain, and each swap is refused if that chain&apos;s balance cannot cover it. The wallet
+            also needs a little ETH on each chain for gas. Not investment advice; trading can lose
+            money.
           </p>
           <Button
             disabled={pending}
@@ -215,7 +219,7 @@ export function BotForm({
   );
 }
 
-interface Eip1193 {
+export interface Eip1193 {
   request(args: { method: string; params?: unknown[] }): Promise<unknown>;
 }
 
@@ -223,6 +227,43 @@ interface PendingTx {
   to: string;
   data: string;
   description: string;
+}
+
+/** Wallet parameters for the LIVE chains (wallet_addEthereumChain, EIP-3085). */
+const CHAINS: Record<number, { name: string; rpc: string; explorer: string }> = {
+  42161: {
+    name: 'Arbitrum One',
+    rpc: 'https://arb1.arbitrum.io/rpc',
+    explorer: 'https://arbiscan.io',
+  },
+  4663: {
+    name: 'Robinhood Chain',
+    rpc: 'https://rpc.mainnet.chain.robinhood.com',
+    explorer: 'https://robinhoodchain.blockscout.com',
+  },
+};
+
+export async function switchChain(eth: Eip1193, chainId: number) {
+  const hex = `0x${chainId.toString(16)}`;
+  const c = CHAINS[chainId];
+  try {
+    await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: hex }] });
+  } catch (e) {
+    // 4902: the wallet does not know this chain yet.
+    if ((e as { code?: number }).code !== 4902 || !c) throw e;
+    await eth.request({
+      method: 'wallet_addEthereumChain',
+      params: [
+        {
+          chainId: hex,
+          chainName: c.name,
+          nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+          rpcUrls: [c.rpc],
+          blockExplorerUrls: [c.explorer],
+        },
+      ],
+    });
+  }
 }
 
 async function waitForReceipt(p: Eip1193, hash: string): Promise<boolean> {
@@ -239,10 +280,12 @@ async function waitForReceipt(p: Eip1193, hash: string): Promise<boolean> {
 /** Sends the pending order's transactions from the browser wallet, then confirms the swap. */
 export function LiveSigner({
   wallet,
+  chainId,
   transactions,
   confirm,
 }: {
   wallet: string;
+  chainId: number;
   transactions: PendingTx[];
   confirm: (txHash: string) => Promise<{ ok?: string; error?: string }>;
 }) {
@@ -264,12 +307,11 @@ export function LiveSigner({
         );
       }
       try {
-        await eth.request({
-          method: 'wallet_switchEthereumChain',
-          params: [{ chainId: '0xa4b1' }],
-        });
+        await switchChain(eth, chainId);
       } catch {
-        throw new Error('Switch your wallet to Arbitrum One');
+        throw new Error(
+          `Switch your wallet to ${CHAINS[chainId]?.name ?? `chain ${String(chainId)}`}`,
+        );
       }
       let last = '';
       for (const [i, tx] of transactions.entries()) {

@@ -9,7 +9,15 @@ import {
   type Check,
   marketLogo,
 } from '@aetherpay/core';
-import { getUsage, LIVE_SYMBOLS, tradeVaultStatus, type LiveSwapPlan } from '@aetherpay/db';
+import {
+  getUsage,
+  LIVE_SYMBOLS,
+  LIVE_TOKENS,
+  LIVE_VENUES,
+  tradeVaultStatus,
+  VAULT_FEEDS,
+  type LiveSwapPlan,
+} from '@aetherpay/db';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AssetIcon } from '@/components/asset-icon';
@@ -19,11 +27,13 @@ import {
   deleteDraftVault,
   ownerSell,
   saveBot,
+  saveVaultContract,
   sealVault,
   setVaultMode,
   updateVaultRules,
 } from '@/actions/vaults';
 import { BotForm, LiveSigner, ModeForm } from '@/components/live-trading';
+import { VaultContractPanel, type VenueProps } from '@/components/vault-contract';
 import { marketSeries, toPricePoints } from '@/lib/series';
 import {
   Badge,
@@ -279,6 +289,7 @@ async function TradeSection({
   markets: { symbol: string; name: string }[];
 }) {
   const bot = botConfigSchema.safeParse(vault.bot);
+  const rules = parseTradeVaultRules(vault.rules);
   const pendingOrder = await prisma.tradeOrder.findFirst({
     where: { vaultId: vault.id, result: 'PENDING', expiresAt: { gt: new Date() } },
     orderBy: { createdAt: 'desc' },
@@ -348,6 +359,7 @@ async function TradeSection({
             <div className="mt-4">
               <LiveSigner
                 wallet={pendingPlan.wallet}
+                chainId={pendingPlan.chainId}
                 transactions={pendingPlan.transactions}
                 confirm={confirmOwnerSwap.bind(null, projectId, vault.id, pendingOrder.id)}
               />
@@ -400,6 +412,58 @@ async function TradeSection({
           </div>
         </Card>
       </div>
+      <Card>
+        <CardTitle>On-chain vault (unaudited)</CardTitle>
+        <CardDescription>
+          Optional. Deploy a vault contract from your own wallet and fund it instead of the agent
+          wallet: the agent can then only swap inside it, near the Chainlink price and within the
+          caps written into the contract, even outside AetherPay. It can never withdraw.
+        </CardDescription>
+        <div className="mt-4">
+          {editable ? (
+            <VaultContractPanel
+              venues={Object.values(LIVE_VENUES).map((venue): VenueProps => ({
+                chainId: venue.chainId,
+                name: venue.name,
+                cashSymbol: venue.cashSymbol,
+                cash: venue.cash.address,
+                router: venue.router,
+                explorer: venue.explorer,
+                tokens: Object.entries(LIVE_TOKENS)
+                  .filter(
+                    ([sym, t]) =>
+                      (t.chainId ?? 42161) === venue.chainId &&
+                      VAULT_FEEDS[sym] !== undefined &&
+                      (!rules.symbols || rules.symbols.includes(sym)),
+                  )
+                  .map(([sym, t]) => ({
+                    symbol: sym,
+                    address: t.address,
+                    feed: VAULT_FEEDS[sym] as `0x${string}`,
+                  })),
+                registered:
+                  (status.liveContracts[venue.chainId] as `0x${string}` | undefined) ?? null,
+              }))}
+              agent={status.liveWallet}
+              defaults={{
+                maxBuyUsd: rules.maxOrder,
+                maxExposureUsd: rules.maxExposure,
+                agentMaySell: rules.agentMaySell,
+                maxOracleAgeSec: rules.maxPriceAgeSec,
+              }}
+              save={saveVaultContract.bind(null, projectId, vault.id)}
+            />
+          ) : Object.keys(status.liveContracts).length ? (
+            <p className="font-mono text-sm">
+              {Object.entries(status.liveContracts)
+                .map(([c, a]) => `${LIVE_VENUES[Number(c)]?.name ?? c}: ${a}`)
+                .join(' · ')}
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">No vault contract.</p>
+          )}
+        </div>
+      </Card>
       <Card className="p-0">
         <div className="p-4 pb-0">
           <CardTitle>Positions</CardTitle>

@@ -396,12 +396,15 @@ model Vault {
   haltReason         String?
   /// Trade vaults: PAPER or LIVE. The account replays only the current mode's fills.
   mode               TradeMode         @default(PAPER)
-  /// LIVE: the agent's wallet on Arbitrum that signs swaps (checksummed).
+  /// LIVE: the agent's wallet that signs swaps, same address on every LIVE chain (checksummed).
   liveWallet         String?
-  /// LIVE: the USDC budget the rules apply to, in micro-USD, set when LIVE was turned on.
+  /// LIVE: the dollar budget the rules apply to, in micro-USD, set when LIVE was turned on.
   liveStartingCashMicros BigInt        @default(0)
   /// LIVE: when the current LIVE book started (fills before this belong to an older one).
   liveSince          DateTime?
+  /// LIVE: on-chain vault contracts (AetherVault) by chain id, { "42161": "0x…" }. Orders on
+  /// a chain with one swap through it, and its balance is the LIVE cash there.
+  liveContracts      Json?
   /// Trading bot: { strategy, params, symbol, orderUsd, enabled } (validated in core).
   bot                Json?
   createdAt          DateTime          @default(now())
