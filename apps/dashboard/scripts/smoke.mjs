@@ -261,6 +261,9 @@ async function phones(session, paths) {
       const page = await context.newPage();
       for (const path of paths) {
         await page.goto(`${ORIGIN}${path}`, { waitUntil: 'load' });
+        // The loading skeleton has no title: wait for the page itself, then its late parts.
+        await page.locator('h1').first().waitFor({ timeout: 30_000 });
+        await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
         const found = await page.evaluate(() => {
           const { scrollWidth, clientWidth } = window.document.documentElement;
           const fields = [...window.document.querySelectorAll('input, select, textarea')].filter(
@@ -280,7 +283,7 @@ async function phones(session, paths) {
           await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true });
         }
       }
-      if (width === 390) await worksLikeAnApp(context, page, shots);
+      if (width === 390) await worksLikeAnApp(page, shots);
       await context.close();
     }
   } finally {
@@ -288,7 +291,7 @@ async function phones(session, paths) {
   }
 }
 
-async function worksLikeAnApp(context, page, shots) {
+async function worksLikeAnApp(page, shots) {
   await page.goto(ORIGIN);
   const tabs = page.getByRole('navigation', { name: 'Main' });
   await tabs.getByRole('link', { name: 'Vaults' }).tap();
@@ -313,19 +316,28 @@ async function worksLikeAnApp(context, page, shots) {
     (await page.locator('link[rel="apple-touch-icon"]').count()) === 1,
     'iPhones find the home screen icon',
   );
+}
 
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-    while (!(await caches.match('/offline.html'))) await new Promise((r) => setTimeout(r, 100));
-  });
-  await page.reload();
-  await context.setOffline(true);
-  await page.goto(`${ORIGIN}/markets`);
-  check(
-    await page.getByRole('heading', { name: 'You are offline' }).isVisible(),
-    'without a connection the app says so',
-  );
-  await context.setOffline(false);
+/** Last: stops the server, because a browser's offline switch does not reach its worker. */
+async function withoutConnection() {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${ORIGIN}/terms`);
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      while (!(await caches.match('/offline.html'))) await new Promise((r) => setTimeout(r, 100));
+    });
+    const stopped = new Promise((done) => server.once('exit', done));
+    server.kill();
+    await stopped;
+    await page.goto(`${ORIGIN}/markets`);
+    const title = page.getByRole('heading', { name: 'You are offline' });
+    await title.waitFor({ timeout: 10_000 });
+    check(true, 'without a connection the app says so');
+  } finally {
+    await browser.close();
+  }
 }
 
 async function seed(userId) {
@@ -421,6 +433,7 @@ try {
   check(!peeked.includes('Smoke project'), "another wallet cannot open someone's project");
 
   await browserSignIn();
+  await withoutConnection();
 } catch (e) {
   check(false, e instanceof Error ? e.message : String(e));
 } finally {

@@ -163,6 +163,8 @@ export function ConnectWallet({
     setStored(storedWallet());
     // Load the passkey wallet now, so its first pop-up opens straight from the click.
     void import('@coinbase/wallet-sdk').catch(() => undefined);
+    // Privy is large: start loading it before it is chosen.
+    if (PRIVY) void import('@/lib/privy-wallet').catch(() => undefined);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };

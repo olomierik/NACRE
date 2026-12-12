@@ -106,7 +106,7 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
               </div>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full text-sm whitespace-nowrap [&_td+td]:pl-4 [&_th+th]:pl-4">
                 <thead className="text-left text-[var(--l-dim)]">
                   <tr>
                     <th className="px-5 py-2 font-normal">Market</th>
