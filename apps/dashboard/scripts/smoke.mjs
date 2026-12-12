@@ -313,11 +313,13 @@ async function worksLikeAnApp(page, shots) {
     check(type === 'image/png', `${src} is a picture`);
   }
   await page.goto(ORIGIN);
-  await page
-    .locator('link[rel="apple-touch-icon"]')
-    .first()
-    .waitFor({ state: 'attached', timeout: 10_000 });
-  check(true, 'iPhones find the home screen icon');
+  for (const tag of [
+    'link[rel="manifest"]',
+    'link[rel="apple-touch-icon"]',
+    'meta[name="mobile-web-app-capable"]',
+  ]) {
+    check((await page.locator(`head ${tag}`).count()) > 0, `phones find ${tag} in the head`);
+  }
 }
 
 /** Last: stops the server, because a browser's offline switch does not reach its worker. */

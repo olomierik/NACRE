@@ -10,6 +10,10 @@ const securityHeaders = [
 
 const config: NextConfig = {
   poweredByHeader: false,
+  // Page details (title, app manifest) go in <head> for every browser. By default Next.js
+  // streams them into <body>, where Chrome and iPhones ignore the manifest and the app cannot
+  // be installed (https://nextjs.org/docs/app/api-reference/config/next-config-js/htmlLimitedBots).
+  htmlLimitedBots: /.*/,
   // Asset logos (see packages/core/src/vaults/assets.ts) go through the image proxy, so
   // visitors' browsers only talk to our domain.
   images: {
