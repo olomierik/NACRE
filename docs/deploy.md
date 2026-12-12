@@ -101,6 +101,11 @@ settings set **Package directory** to `apps/dashboard` and leave **Base director
 Set the same environment variables as for Vercel; Netlify's Next.js runtime is added
 automatically.
 
+The public site is `https://privex.world` (`www` redirects to it) and the API is
+`https://api.privex.world`. Set `AUTH_URL=https://privex.world` on that site: wallet
+sign-in is refused on any other host. `https://api.ericacfo.com` stays attached to the
+API so agents connected before the move keep working; don't remove it.
+
 ## Price feeds (vaults)
 
 Trading vaults read Chainlink prices on Robinhood Chain and Arbitrum One. Set
