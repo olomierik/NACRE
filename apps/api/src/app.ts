@@ -41,6 +41,7 @@ import { HTTPException } from 'hono/http-exception';
 import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
 import { ServiceDirectory } from './services/directory.js';
+import { registerPublicRoutes } from './services/public.js';
 import { requireApiKey, type AppVariables } from './auth.js';
 import type { Logger } from './logger.js';
 import { RateLimiter } from './rate-limit.js';
@@ -69,6 +70,9 @@ export interface AppDeps {
   board?: MarketBoard;
   /** Long oracle histories for backtests. Default: built on `prices`. */
   series?: SeriesCache;
+  /** Public URLs (links in agent registration files). Defaults: the production hosts. */
+  publicApiUrl?: string;
+  dashboardUrl?: string;
   /** Directory of payable x402 services. Default: the curated list in services/directory. */
   directory?: ServiceDirectory;
   /** Arbitrum + Robinhood Chain access for LIVE trade vaults. Default: viem over the public endpoints. */
@@ -130,7 +134,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
   const board = deps.board ?? new MarketBoard({ rpcUrls: (id) => prices.rpcUrls(id) });
   const series = deps.series ?? new SeriesCache({ rpcUrls: (id) => prices.rpcUrls(id) });
   const live = deps.live ?? viemLiveChain((id) => prices.rpcUrls(id));
-  const directory = deps.directory ?? new ServiceDirectory();
+  const directory = deps.directory ?? new ServiceDirectory({ prisma });
 
   app.use('*', async (c, next) => {
     const requestId = c.req.header('x-request-id')?.slice(0, 64) ?? randomUUID();
@@ -188,6 +192,16 @@ export function createApp(deps: AppDeps): Hono<Env> {
     if (!snap) throw new HTTPException(404, { message: 'No history for this market right now' });
     c.header('Cache-Control', 'public, max-age=300');
     return c.json(snap);
+  });
+
+  // Public: metrics, agent leaderboard and profiles (ERC-8004 files), status.
+  registerPublicRoutes(app, {
+    prisma,
+    ...(deps.publicApiUrl ? { apiUrl: deps.publicApiUrl } : {}),
+    ...(deps.dashboardUrl ? { dashboardUrl: deps.dashboardUrl } : {}),
+    // Base is not a price chain; its official public RPC is https://mainnet.base.org.
+    rpcUrls: (id) => (id === 8453 ? ['https://mainnet.base.org'] : prices.rpcUrls(id)),
+    boardRefreshedAt: async () => (await board.snapshot()).refreshedAt,
   });
 
   // Public: real pay-per-call (x402) services an agent can pay in USDC, from their manifests.
@@ -418,7 +432,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
     }
   });
 
-  // LIVE: swaps waiting for this agent's signature (including ones its trading bot placed).
+  // LIVE: swaps waiting for this agent's signature.
   agent.get('/vaults/:id/orders/pending', async (c) => {
     const { projectId, agentId } = c.var.auth;
     const rows = await prisma.tradeOrder.findMany({

@@ -1,7 +1,4 @@
 import {
-  botConfigSchema,
-  runBacktest,
-  STRATEGIES,
   parseSpendVaultRules,
   parseTradeVaultRules,
   replaySpend,
@@ -26,15 +23,13 @@ import {
   confirmOwnerSwap,
   deleteDraftVault,
   ownerSell,
-  saveBot,
   saveVaultContract,
   sealVault,
   setVaultMode,
   updateVaultRules,
 } from '@/actions/vaults';
-import { BotForm, LiveSigner, ModeForm } from '@/components/live-trading';
+import { LiveSigner, ModeForm } from '@/components/live-trading';
 import { VaultContractPanel, type VenueProps } from '@/components/vault-contract';
-import { marketSeries, toPricePoints } from '@/lib/series';
 import {
   Badge,
   Button,
@@ -48,6 +43,7 @@ import {
 } from '@/components/ui';
 import { RulesForm, SealForm, SellButton } from '@/components/vault-forms';
 import { canEdit, requireProject } from '@/lib/access';
+import { treasuryAddress, VAULT_FEE_BPS } from '@/lib/plan';
 import { prisma } from '@/lib/db';
 import { timeAgo, usd } from '@/lib/format';
 import { describeSpendRules, describeTradeRules, prices } from '@/lib/vaults';
@@ -178,12 +174,7 @@ export default async function VaultPage({
       </div>
 
       {tradeRules ? (
-        <TradeSection
-          projectId={projectId}
-          vault={vault}
-          editable={canEdit(role)}
-          markets={markets.map((m) => ({ symbol: m.symbol, name: m.name }))}
-        />
+        <TradeSection projectId={projectId} vault={vault} editable={canEdit(role)} />
       ) : null}
       {spendRules ? (
         <SpendSection projectId={projectId} vault={vault} rules={spendRules} phase={phase} />
@@ -255,44 +246,15 @@ POST /v1/agent/vaults/${vaultId}/orders
   );
 }
 
-async function BotBacktest({ bot }: { bot: ReturnType<typeof botConfigSchema.parse> }) {
-  const series = await marketSeries(bot.symbol);
-  if (!series) return null;
-  const pts = toPricePoints(series);
-  if (pts.length < 10) return null;
-  const r = runBacktest(pts, bot.strategy, bot.params);
-  const hold = runBacktest(pts, 'buy_hold', {});
-  const pct = (b: number) => `${b >= 0 ? '+' : ''}${(b / 100).toFixed(1)}%`;
-  return (
-    <p className="mt-3 rounded-md border p-3 text-sm">
-      Backtest on {pts.length} real oracle rounds of {bot.symbol}: <b>{pct(r.returnBps)}</b> after
-      fees (buy and hold {pct(hold.returnBps)}), max drawdown -{(r.maxDrawdownBps / 100).toFixed(1)}
-      %, {r.roundTrips} round trips. Signal now:{' '}
-      <b>{r.holdingNow ? `hold ${bot.symbol}` : 'cash'}</b>.{' '}
-      <Link
-        className="text-primary hover:underline"
-        href={`/backtest?symbol=${bot.symbol}&strategy=${bot.strategy}${Object.entries(bot.params)
-          .map(([k, v]) => `&p_${k}=${String(v)}`)
-          .join('')}`}
-      >
-        Full backtest
-      </Link>
-    </p>
-  );
-}
-
 async function TradeSection({
   projectId,
   vault,
   editable,
-  markets,
 }: {
   projectId: string;
-  vault: Parameters<typeof tradeVaultStatus>[2] & { id: string; bot: unknown };
+  vault: Parameters<typeof tradeVaultStatus>[2] & { id: string };
   editable: boolean;
-  markets: { symbol: string; name: string }[];
 }) {
-  const bot = botConfigSchema.safeParse(vault.bot);
   const rules = parseTradeVaultRules(vault.rules);
   const pendingOrder = await prisma.tradeOrder.findFirst({
     where: { vaultId: vault.id, result: 'PENDING', expiresAt: { gt: new Date() } },
@@ -392,29 +354,6 @@ async function TradeSection({
             )}
           </div>
         </Card>
-        <Card>
-          <CardTitle>Trading bot</CardTitle>
-          <CardDescription>
-            A proven strategy runs on the market&apos;s real oracle history and places the
-            agent&apos;s orders when its signal changes. Every bot order passes the same sealed
-            rules.
-          </CardDescription>
-          {bot.success ? <BotBacktest bot={bot.data} /> : null}
-          <div className="mt-4">
-            {editable ? (
-              <BotForm
-                action={saveBot.bind(null, projectId, vault.id)}
-                strategies={[...STRATEGIES]}
-                markets={markets}
-                current={bot.success ? bot.data : null}
-              />
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {bot.success ? `${bot.data.strategy} on ${bot.data.symbol}` : 'No bot'}
-              </p>
-            )}
-          </div>
-        </Card>
       </div>
       <Card>
         <CardTitle>On-chain vault (unaudited)</CardTitle>
@@ -454,6 +393,12 @@ async function TradeSection({
                 maxExposureUsd: rules.maxExposure,
                 agentMaySell: rules.agentMaySell,
                 maxOracleAgeSec: rules.maxPriceAgeSec,
+                sealUntilSec: vault.sealedUntil
+                  ? Math.floor(vault.sealedUntil.getTime() / 1000)
+                  : 0,
+                fee: treasuryAddress()
+                  ? { recipient: treasuryAddress() as `0x${string}`, bps: VAULT_FEE_BPS }
+                  : null,
               }}
               save={saveVaultContract.bind(null, projectId, vault.id)}
             />

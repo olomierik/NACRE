@@ -9,7 +9,6 @@ import { createPrisma, loadEncryptionKey, PriceSource, viemLiveChain } from '@ae
 import { parseFacilitatorList, X402_ORG_FACILITATOR } from '@aetherpay/router';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
-import { startBots } from './services/bots.js';
 import { loadEnv } from './env.js';
 import { createLogger } from './logger.js';
 import { FacilitatorRegistry } from './services/facilitators.js';
@@ -63,7 +62,6 @@ setInterval(() => {
 }, 30 * 60_000).unref();
 
 const live = viemLiveChain((id) => prices.rpcUrls(id));
-const bots = env.RUN_BOTS ? startBots({ prisma, prices, series, live, logger }) : null;
 
 const app = createApp({
   prisma,
@@ -74,6 +72,7 @@ const app = createApp({
   board,
   series,
   live,
+  dashboardUrl: env.DASHBOARD_URL,
   corsOrigins: env.CORS_ORIGINS.split(',')
     .map((s) => s.trim())
     .filter(Boolean),
@@ -85,6 +84,7 @@ const worker = env.RUN_WEBHOOK_WORKER
       encryptionKey,
       logger,
       allowPrivateUrls: env.WEBHOOK_ALLOW_PRIVATE_URLS,
+      dashboardUrl: env.DASHBOARD_URL,
     })
   : undefined;
 
@@ -101,7 +101,6 @@ async function shutdown(signal: string): Promise<void> {
   force.unref();
   server.close();
   await worker?.stop();
-  bots?.stop();
   await registry.flush();
   await prisma.$disconnect();
   process.exit(0);

@@ -86,6 +86,9 @@ model Project {
   payToSvm         String?
   /// Facilitator routing strategy for hosted mode (balanced, cheapest, fastest, reliable, priority).
   routingStrategy  String            @default("balanced")
+  /// Paid plan. FREE unless a PlanPayment covers now (planUntil is derived from those rows).
+  plan             Plan              @default(FREE)
+  planUntil        DateTime?
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
   members          ProjectMember[]
@@ -98,6 +101,60 @@ model Project {
   auditEvents      AuditEvent[]
   vaults           Vault[]
   approvals        PaymentApproval[]
+  planPayments     PlanPayment[]
+  listings         ServiceListing[]
+}
+
+enum Plan {
+  FREE
+  PRO
+}
+
+/// One verified on-chain payment for the Pro plan (append-only; txHash used once).
+model PlanPayment {
+  id           String   @id @default(cuid())
+  projectId    String
+  /// The user who submitted it.
+  userId       String
+  chainId      Int
+  txHash       String   @unique
+  payer        String
+  /// USDC paid, micro-USD.
+  amountMicros BigInt
+  months       Int
+  /// Pro is active until this time after this payment.
+  paidUntil    DateTime
+  createdAt    DateTime @default(now())
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+}
+
+enum ListingStatus {
+  /// Manifest fetched and valid: shown in the marketplace.
+  LIVE
+  /// Last check failed (manifest unreachable or invalid): hidden until it passes again.
+  BROKEN
+  /// Hidden by an admin.
+  REJECTED
+}
+
+/// A seller's x402 API listed in the public marketplace, read from its /.well-known/x402.
+model ServiceListing {
+  id            String        @id @default(cuid())
+  projectId     String
+  manifestUrl   String        @unique
+  name          String
+  status        ListingStatus @default(LIVE)
+  /// Endpoints AetherPay agents can pay (normalized at the last good check).
+  endpoints     Json
+  lastCheckedAt DateTime      @default(now())
+  lastError     String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([status])
 }
 
 model ProjectMember {
@@ -157,6 +214,11 @@ model Agent {
   walletAddress String?
   pausedAt      DateTime?
   pausedReason  String?
+  /// Public track record at /agents/<publicSlug> (opt-in; null = private).
+  publicSlug    String?           @unique
+  publicSince   DateTime?
+  /// ERC-8004 identity: { chainId, agentId, registry, txHash } after the owner registered it.
+  erc8004       Json?
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
   project       Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -272,6 +334,11 @@ model WebhookEndpoint {
   secretEncrypted String
   /// Event types to send; empty = all.
   events          String[]
+  /// "json" (signed AetherPay webhook) or an alert channel: "slack", "discord", "telegram".
+  format          String            @default("json")
+  /// Alert channels: the real target (Slack/Discord webhook URL or Telegram bot token and
+  /// chat id), encrypted like the secret; `url` then holds a redacted label only.
+  targetEncrypted String?
   enabled         Boolean           @default(true)
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
@@ -405,7 +472,7 @@ model Vault {
   /// LIVE: on-chain vault contracts (AetherVault) by chain id, { "42161": "0x…" }. Orders on
   /// a chain with one swap through it, and its balance is the LIVE cash there.
   liveContracts      Json?
-  /// Trading bot: { strategy, params, symbol, orderUsd, enabled } (validated in core).
+  /// Retired trading-bot settings (no longer read; kept so no data is dropped).
   bot                Json?
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt

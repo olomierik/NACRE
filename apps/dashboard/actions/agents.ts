@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { audit, requireProject } from '@/lib/access';
 import { prisma } from '@/lib/db';
+import { overLimit, projectPlan } from '@/lib/plan';
 import { fail, str, type ActionState } from './state';
 
 const NAME = /^[a-zA-Z0-9][a-zA-Z0-9 ._-]{1,62}$/;
@@ -29,6 +30,12 @@ export async function createAgent(
       where: { projectId_name: { projectId, name } },
     });
     if (exists) return { error: 'An agent with this name already exists' };
+    const limit = overLimit(
+      await projectPlan(projectId),
+      'agents',
+      await prisma.agent.count({ where: { projectId } }),
+    );
+    if (limit) return { error: limit };
     const agent = await prisma.agent.create({
       data: {
         projectId,

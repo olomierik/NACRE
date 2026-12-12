@@ -4,8 +4,12 @@ import { DESK_SECTIONS, type DeskKey } from '@/lib/desk';
 import {
   Activity,
   BadgeCheck,
+  BellRing,
   Bot,
   CandlestickChart,
+  ChevronDown,
+  Code2,
+  CreditCard,
   FlaskConical,
   FolderKanban,
   Home,
@@ -16,6 +20,9 @@ import {
   Route,
   Settings,
   ShieldCheck,
+  Store,
+  Tag,
+  Trophy,
   Vault,
   Webhook,
   X,
@@ -36,24 +43,46 @@ interface Item {
 const EXPLORE: Item[] = [
   { href: '/', label: 'Home', icon: Home },
   { href: '/markets', label: 'Live markets', icon: CandlestickChart },
-  { href: '/backtest', label: 'Backtest strategies', icon: FlaskConical },
+  { href: '/backtest', label: 'Backtest', icon: FlaskConical },
+  { href: '/services', label: 'API marketplace', icon: Store },
+  { href: '/leaderboard', label: 'Agent leaderboard', icon: Trophy },
+  { href: '/developers', label: 'Developers', icon: Code2 },
+  { href: '/pricing', label: 'Pricing', icon: Tag },
+];
+
+const FOOTER: { href: string; label: string }[] = [
+  { href: '/status', label: 'Status' },
+  { href: '/stats', label: 'Stats' },
+  { href: '/terms', label: 'Terms' },
+  { href: '/risk', label: 'Risk' },
 ];
 
 /** Project sections; `key` is the path after /projects/<id>. */
 const ICONS: Record<DeskKey, Item['icon']> = {
   '': LayoutDashboard,
   vaults: Vault,
-  agents: Bot,
   transactions: Activity,
   approvals: BadgeCheck,
-  policies: ShieldCheck,
+  alerts: BellRing,
+  plan: CreditCard,
+  agents: Bot,
   keys: KeyRound,
+  policies: ShieldCheck,
   webhooks: Webhook,
+  listings: Store,
   facilitators: Route,
   settings: Settings,
 };
 
-const DESK: (Item & { key: string })[] = DESK_SECTIONS.map((d) => ({ ...d, icon: ICONS[d.key] }));
+type DeskItem = Item & { key: string };
+const DESK: DeskItem[] = DESK_SECTIONS.filter((d) => d.group === 'desk').map((d) => ({
+  ...d,
+  icon: ICONS[d.key],
+}));
+const DEV: DeskItem[] = DESK_SECTIONS.filter((d) => d.group === 'dev').map((d) => ({
+  ...d,
+  icon: ICONS[d.key],
+}));
 
 export interface SidebarProps {
   /** Checksummed wallet address (or dev email) when connected. */
@@ -106,6 +135,11 @@ function Panel({ account, projectId, projectName, signOut }: SidebarProps) {
     const base = `/projects/${projectId}`;
     return key === '' ? pathname === base : pathname.startsWith(`${base}/${key}`);
   };
+  const inDev = DEV.some((d) => deskActive(d.key));
+  const [devOpen, setDevOpen] = useState(inDev);
+  useEffect(() => {
+    if (inDev) setDevOpen(true);
+  }, [inDev]);
 
   return (
     <div className="flex h-full flex-col gap-6 overflow-y-auto px-3 py-5">
@@ -131,18 +165,10 @@ function Panel({ account, projectId, projectName, signOut }: SidebarProps) {
             </button>
           </form>
         ) : (
-          <div className="space-y-2">
-            <ConnectWallet
-              next={pathname.startsWith('/signin') ? undefined : pathname}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#22d3ee] px-4 py-2.5 text-sm font-semibold text-[#04060c] shadow-[0_0_24px_-6px_#22d3ee] transition-colors hover:bg-white"
-            />
-            <ConnectWallet
-              start="create"
-              label="Create a wallet"
-              next={pathname.startsWith('/signin') ? undefined : pathname}
-              className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/20 px-4 py-2 text-sm font-medium text-white transition-colors hover:border-[#22d3ee]"
-            />
-          </div>
+          <ConnectWallet
+            next={pathname.startsWith('/signin') ? undefined : pathname}
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#22d3ee] px-4 py-2.5 text-sm font-semibold text-[#04060c] shadow-[0_0_24px_-6px_#22d3ee] transition-colors hover:bg-white"
+          />
         )}
       </div>
 
@@ -181,9 +207,46 @@ function Panel({ account, projectId, projectName, signOut }: SidebarProps) {
         ))}
       </nav>
 
-      <p className="mt-auto px-3 text-[11px] leading-relaxed text-[#5b6487]">
-        Non-custodial: your keys stay in your wallet. Prices are Chainlink oracle reads.
-      </p>
+      <nav aria-label="Developer" className="space-y-0.5">
+        <button
+          type="button"
+          aria-expanded={devOpen}
+          onClick={() => {
+            setDevOpen((o) => !o);
+          }}
+          className="flex w-full items-center justify-between px-3 pb-1 text-[11px] tracking-wider text-[#5b6487] uppercase hover:text-[#a3abc8]"
+        >
+          Developer
+          <ChevronDown
+            className={cn('size-3.5 transition-transform', devOpen && 'rotate-180')}
+            aria-hidden
+          />
+        </button>
+        {devOpen
+          ? DEV.map((item) => (
+              <NavLink
+                key={item.key}
+                item={item}
+                href={deskHref(item.key)}
+                active={deskActive(item.key)}
+                locked={!signedIn}
+              />
+            ))
+          : null}
+      </nav>
+
+      <div className="mt-auto space-y-2 px-3">
+        <p className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#8a93b2]">
+          {FOOTER.map((f) => (
+            <Link key={f.href} href={f.href} className="hover:text-white">
+              {f.label}
+            </Link>
+          ))}
+        </p>
+        <p className="text-[11px] leading-relaxed text-[#5b6487]">
+          Non-custodial: your keys stay in your wallet. Prices are Chainlink oracle reads.
+        </p>
+      </div>
     </div>
   );
 }

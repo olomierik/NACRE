@@ -31,6 +31,7 @@ import {
   type TradeVaultRules,
   type VaultPhase,
 } from '@aetherpay/core';
+import { enqueueEvent } from './events.js';
 import { Prisma, type PrismaClient } from './generated/prisma/client.js';
 import {
   fromTokenUnits,
@@ -143,6 +144,7 @@ interface VaultRow {
   id: string;
   projectId: string;
   agentId: string;
+  name?: string;
   kind: 'SPEND' | 'TRADE';
   rules: Prisma.JsonValue;
   sealedAt: Date | null;
@@ -582,6 +584,15 @@ export async function placeOrder(
           expiresAt: new Date(p.deadline * 1000),
         },
       });
+      await enqueueEvent(tx, v.projectId, 'order.pending_signature', {
+        vaultId: v.id,
+        vaultName: v.name ?? null,
+        orderId: row.id,
+        side: input.side,
+        symbol,
+        usd: (Number(estMicros) / 1e6).toFixed(2),
+        expiresAt: new Date(p.deadline * 1000).toISOString(),
+      });
       return orderView(row);
     }
 
@@ -890,8 +901,18 @@ export async function setVaultContract(
 }
 
 async function halt(tx: Db, vaultId: string, reason: string, actor: string, now: Date) {
-  await tx.vault.update({ where: { id: vaultId }, data: { haltedAt: now, haltReason: reason } });
+  const v = await tx.vault.update({
+    where: { id: vaultId },
+    data: { haltedAt: now, haltReason: reason },
+    select: { projectId: true, name: true, agentId: true },
+  });
   await tx.vaultEvent.create({ data: { vaultId, actor, type: 'HALTED', data: { reason } } });
+  await enqueueEvent(tx, v.projectId, 'vault.halted', {
+    vaultId,
+    vaultName: v.name,
+    agentId: v.agentId,
+    reason,
+  });
 }
 
 // ---------------------------------------------------------------------------

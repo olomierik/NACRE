@@ -626,6 +626,10 @@ export async function verifyLiveSwap(
         amountIn += ev.args.value;
       if (addr === plan.tokenOut.toLowerCase() && ev.args.to.toLowerCase() === wallet)
         amountOut += ev.args.value;
+      // A vault contract's swap fee on a sell is paid out of the proceeds: count the net. (On a
+      // buy the fee leaves in the input token, so it is already part of amountIn, the cost.)
+      if (addr === plan.tokenOut.toLowerCase() && ev.args.from.toLowerCase() === wallet)
+        amountOut -= ev.args.value;
     } catch {
       // Not a Transfer event.
     }

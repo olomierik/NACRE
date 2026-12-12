@@ -25,3 +25,13 @@ export type {
   TradeStatusView,
 } from './vaults.js';
 export * from './live.js';
+export {
+  BillingError,
+  PLAN_PAYMENT_CHAINS,
+  recordPlanPayment,
+  usdcPaidTo,
+  viemPlanReader,
+} from './billing.js';
+export type { PlanPaymentReader, ReceiptView } from './billing.js';
+export { leaderboard, platformStats, slugify, trackRecord } from './insights.js';
+export type { ModeRecord, PlatformStats, TrackRecord } from './insights.js';

@@ -4,12 +4,7 @@ import { Suspense } from 'react';
 import { auth } from '@/auth';
 import { AppShell } from '@/components/app-shell';
 import { ConnectWallet } from '@/components/connect-wallet';
-import {
-  LiveTicker,
-  MarketBoard,
-  OracleReadout,
-  ScoreboardTeaser,
-} from '@/components/landing/live';
+import { LiveTicker, MarketBoard, OracleReadout } from '@/components/landing/live';
 
 const STEPS = [
   {
@@ -61,12 +56,15 @@ export default async function Home() {
           <Link href="/markets" className="hover:text-[var(--l-text)]">
             Markets
           </Link>
-          <Link href="/backtest" className="hover:text-[var(--l-text)]">
-            Backtest
+          <Link href="/services" className="hover:text-[var(--l-text)]">
+            Marketplace
           </Link>
-          <a href="#agents" className="hover:text-[var(--l-text)]">
-            For agents
-          </a>
+          <Link href="/developers" className="hover:text-[var(--l-text)]">
+            Developers
+          </Link>
+          <Link href="/pricing" className="hover:text-[var(--l-text)]">
+            Pricing
+          </Link>
         </header>
 
         <main className="relative z-10">
@@ -118,10 +116,6 @@ export default async function Home() {
             </Suspense>
           </section>
 
-          <Suspense fallback={null}>
-            <ScoreboardTeaser />
-          </Suspense>
-
           <section className="mx-auto max-w-7xl px-6 py-20">
             <h2 className="text-2xl font-semibold">Three steps</h2>
             <ol className="mt-8 grid gap-5 md:grid-cols-3">
@@ -166,6 +160,19 @@ export default async function Home() {
               (coins on Arbitrum, stock tokens on Robinhood Chain) signed by your own wallet;
               AetherPay never holds funds or keys. Stock tokens are not available to US persons.
               Backtests use past prices and do not predict future results. Not investment advice.
+            </p>
+            <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+              {[
+                ['/leaderboard', 'Leaderboard'],
+                ['/stats', 'Stats'],
+                ['/status', 'Status'],
+                ['/terms', 'Terms'],
+                ['/risk', 'Risk notice'],
+              ].map(([href, label]) => (
+                <Link key={href} href={href ?? '/'} className="hover:text-[var(--l-text)]">
+                  {label}
+                </Link>
+              ))}
             </p>
             <p className="mt-2 font-mono">© {new Date().getFullYear()} AETHERPAY</p>
           </div>

@@ -166,6 +166,37 @@ describe('live swaps', () => {
     );
     expect(good).toEqual({ ok: true, amountIn: 1000_000000n, amountOut: 499n * 10n ** 15n });
 
+    // A sell through a vault contract with a swap fee: the fee paid out is not proceeds.
+    const vaultAddr = '0x4444444444444444444444444444444444444444';
+    const pool = '0x2222222222222222222222222222222222222222';
+    const log = (token: string, from: string, to: string, value: bigint) => ({
+      address: token,
+      topics: [TRANSFER, topicAddr(from), topicAddr(to)],
+      data: encodeAbiParameters([{ type: 'uint256' }], [value]),
+    });
+    const sell = await verifyLiveSwap(
+      chain({
+        transaction: () =>
+          Promise.resolve<Mined>({
+            ...mined,
+            to: vaultAddr,
+            logs: [
+              log(weth, vaultAddr, pool, 5n * 10n ** 17n),
+              log(LIVE_USDC.address, pool, vaultAddr, 1000_000000n),
+              log(
+                LIVE_USDC.address,
+                vaultAddr,
+                '0x5555555555555555555555555555555555555555',
+                1_000000n,
+              ),
+            ],
+          }),
+      }),
+      { ...plan, contract: vaultAddr, side: 'sell', tokenIn: weth, tokenOut: LIVE_USDC.address },
+      '0xab',
+    );
+    expect(sell).toEqual({ ok: true, amountIn: 5n * 10n ** 17n, amountOut: 999_000000n });
+
     const other = await verifyLiveSwap(
       chain({
         transaction: () =>

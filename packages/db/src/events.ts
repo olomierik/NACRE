@@ -14,9 +14,11 @@ export async function enqueueEvent(
   type: WebhookEventType,
   data: Record<string, unknown>,
   now = new Date(),
+  /** Only this endpoint (used by "Send test"). */
+  endpointId?: string,
 ): Promise<number> {
   const endpoints = await db.webhookEndpoint.findMany({
-    where: { projectId, enabled: true },
+    where: { projectId, enabled: true, ...(endpointId ? { id: endpointId } : {}) },
     select: { id: true, events: true },
   });
   const targets = endpoints.filter(

@@ -5,7 +5,11 @@
  * funds it, and can pause it or withdraw at any time. The agent wallet can only swap inside it
  * within the limits written into the contract. AetherPay never holds the keys or the funds.
  */
-import { aetherVaultAbi, aetherVaultBytecode } from '@aetherpay/contracts';
+import {
+  AETHER_VAULT_MAX_SEAL_SEC,
+  aetherVaultAbi,
+  aetherVaultBytecode,
+} from '@aetherpay/contracts';
 import { ExternalLink, Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import {
@@ -15,6 +19,7 @@ import {
   erc20Abi,
   getAddress,
   isAddress,
+  zeroAddress,
 } from 'viem';
 import { arbitrum, robinhood } from 'viem/chains';
 import { switchChain, type Eip1193 } from '@/components/live-trading';
@@ -79,6 +84,10 @@ export function VaultContractPanel({
     maxExposureUsd: string;
     agentMaySell: boolean;
     maxOracleAgeSec: number;
+    /** The vault's seal end (unix seconds), written into the contract; 0 = not sealed. */
+    sealUntilSec: number;
+    /** AetherPay swap fee on agent swaps, or null for none. */
+    fee: { recipient: `0x${string}`; bps: number } | null;
   };
   save: Save;
 }) {
@@ -109,6 +118,10 @@ function VenueRow({
     maxExposureUsd: string;
     agentMaySell: boolean;
     maxOracleAgeSec: number;
+    /** The vault's seal end (unix seconds), written into the contract; 0 = not sealed. */
+    sealUntilSec: number;
+    /** AetherPay swap fee on agent swaps, or null for none. */
+    fee: { recipient: `0x${string}`; bps: number } | null;
   };
   save: Save;
 }) {
@@ -122,6 +135,7 @@ function VenueRow({
     return Number.isFinite(n) && n > 0 ? String(n) : '1000';
   });
   const [slippage, setSlippage] = useState('1');
+  const [lossPct, setLossPct] = useState('5');
 
   async function run(label: string, fn: () => Promise<{ ok?: string; error?: string }>) {
     setMsg({});
@@ -141,7 +155,15 @@ function VenueRow({
       const bps = Math.round(Number(slippage) * 100);
       if (!Number.isFinite(bps) || bps < 1 || bps > 1000)
         throw new Error('Slippage: between 0.01% and 10%');
+      const lossBps = Math.round(Number(lossPct) * 100);
+      if (!Number.isFinite(lossBps) || lossBps < 0 || lossBps > 10_000)
+        throw new Error('Daily loss limit: between 0% (off) and 100%');
       if (venue.tokens.length === 0) throw new Error('None of this vault’s markets trade here');
+      const now = Math.floor(Date.now() / 1000);
+      const sealUntil =
+        defaults.sealUntilSec > now + 60
+          ? Math.min(defaults.sealUntilSec, now + AETHER_VAULT_MAX_SEAL_SEC - 3600)
+          : 0;
       const { walletClient, publicClient } = await clients(venue.chainId);
       setBusy('Confirm the deployment in your wallet…');
       const hash = await walletClient.deployContract({
@@ -157,10 +179,14 @@ function VenueRow({
             maxDailyVolume: micros(daily),
             maxSlippageBps: bps,
             agentMaySell: defaults.agentMaySell,
+            maxDailyLossBps: lossBps,
           },
           venue.tokens.map((t) => t.address),
           venue.tokens.map((t) => t.feed),
           venue.tokens.map(() => defaults.maxOracleAgeSec),
+          BigInt(sealUntil),
+          defaults.fee?.recipient ?? zeroAddress,
+          defaults.fee?.bps ?? 0,
         ],
       });
       setBusy('Waiting for the deployment to be mined…');
@@ -328,10 +354,22 @@ function VenueRow({
               value={slippage}
               set={setSlippage}
             />
+            <Field
+              id={`loss-${String(venue.chainId)}`}
+              label="Daily loss limit: stop buying at −% (0 = off)"
+              value={lossPct}
+              set={setLossPct}
+            />
           </div>
           <p className="text-xs text-muted-foreground">
             Defaults come from this vault&apos;s rules. Your wallet deploys and owns the contract
             and pays the gas (ETH on {venue.name}).
+            {defaults.sealUntilSec * 1000 > Date.now()
+              ? ` The contract is sealed like this vault, until ${new Date(defaults.sealUntilSec * 1000).toUTCString().slice(5, 22)} UTC: until then its limits can only get stricter. Withdrawing always works.`
+              : ''}
+            {defaults.fee
+              ? ` Agent swaps pay a ${(defaults.fee.bps / 100).toFixed(2)}% AetherPay fee, written into the contract.`
+              : ''}
           </p>
           <Button size="sm" disabled={busy !== null} onClick={() => void deploy()}>
             Deploy on {venue.name}

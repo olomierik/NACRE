@@ -253,7 +253,7 @@ export function buildTools(client: AetherPayClient, payer?: Payer): ToolDef[] {
       name: 'orders_pending',
       title: 'LIVE swaps waiting for a signature',
       description:
-        'LIVE vaults only: swaps waiting for the vault wallet to sign, including ones the trading bot placed, with their transactions and deadlines.',
+        'LIVE vaults only: swaps waiting for the vault wallet to sign, with their transactions and deadlines.',
       input: { vaultId },
       run: wrap(async (a) =>
         ok(

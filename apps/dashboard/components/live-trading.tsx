@@ -1,15 +1,14 @@
 'use client';
 
 /**
- * Trade vault controls: PAPER/LIVE switch, trading bot settings, and signing a pending
+ * Trade vault controls: PAPER/LIVE switch and signing a pending
  * LIVE swap with the browser wallet (when it is the vault wallet). Keys never leave the
  * wallet: the page only asks the wallet to send the exact transactions the server built.
  */
-import type { StrategyInfo } from '@aetherpay/core';
 import { Loader2 } from 'lucide-react';
 import { useActionState, useState } from 'react';
 import type { ActionState } from '@/actions/state';
-import { Button, FormMessage, Input, Label, Select } from '@/components/ui';
+import { Button, FormMessage, Input, Label } from '@/components/ui';
 
 type Action = (prev: ActionState, form: FormData) => Promise<ActionState>;
 
@@ -82,6 +81,16 @@ export function ModeForm({
             <Label htmlFor="confirm">Type LIVE to confirm real funds will move</Label>
             <Input id="confirm" name="confirm" autoComplete="off" required />
           </div>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="notUs" className="mt-1" />
+            <span>
+              I am not a US person (needed only if this vault trades stock tokens). Read the{' '}
+              <a href="/risk" className="text-primary hover:underline">
+                risk notice
+              </a>
+              .
+            </span>
+          </label>
           <p className="text-xs text-muted-foreground">
             We check the wallet holds at least the budget in USDC on Arbitrum plus USDG on Robinhood
             Chain, and each swap is refused if that chain&apos;s balance cannot cover it. The wallet
@@ -120,105 +129,6 @@ export function ModeForm({
   );
 }
 
-export function BotForm({
-  action,
-  strategies,
-  markets,
-  current,
-}: {
-  action: Action;
-  strategies: StrategyInfo[];
-  markets: { symbol: string; name: string }[];
-  current: {
-    strategy: string;
-    params: Record<string, number>;
-    symbol: string;
-    orderUsd: string;
-    enabled: boolean;
-  } | null;
-}) {
-  const [state, formAction, pending] = useActionState(action, {});
-  const [strategy, setStrategy] = useState(current?.strategy ?? 'sma_cross');
-  const info = strategies.find((s) => s.id === strategy);
-  return (
-    <form action={formAction} className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="space-y-1.5">
-          <Label htmlFor="strategy">Strategy</Label>
-          <Select
-            id="strategy"
-            name="strategy"
-            value={strategy}
-            onChange={(e) => {
-              setStrategy(e.target.value);
-            }}
-          >
-            {strategies
-              .filter((s) => s.id !== 'buy_hold')
-              .map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="symbol">Market</Label>
-          <Select id="symbol" name="symbol" defaultValue={current?.symbol ?? 'BTC'}>
-            {markets.map((m) => (
-              <option key={m.symbol} value={m.symbol}>
-                {m.symbol} · {m.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="orderUsd">USD per buy</Label>
-          <Input
-            id="orderUsd"
-            name="orderUsd"
-            defaultValue={current?.orderUsd ?? '100'}
-            inputMode="decimal"
-          />
-        </div>
-      </div>
-      {info ? (
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">
-            {info.summary} <span className="opacity-80">({info.source})</span>
-          </p>
-          <div className="flex flex-wrap gap-3">
-            {Object.entries(info.params).map(([k, spec]) => (
-              <div key={`${strategy}-${k}`} className="space-y-1.5">
-                <Label htmlFor={`p_${k}`}>{spec.label}</Label>
-                <Input
-                  id={`p_${k}`}
-                  name={`p_${k}`}
-                  type="number"
-                  min={spec.min}
-                  max={spec.max}
-                  defaultValue={
-                    current?.strategy === strategy
-                      ? (current.params[k] ?? spec.default)
-                      : spec.default
-                  }
-                  className="w-32"
-                />
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="enabled" defaultChecked={current?.enabled ?? false} />
-        Run the bot (checks the signal every 5 minutes while the vault is sealed)
-      </label>
-      <Button disabled={pending}>{pending ? 'Saving…' : 'Save bot'}</Button>
-      <FormMessage state={state} />
-    </form>
-  );
-}
-
 export interface Eip1193 {
   request(args: { method: string; params?: unknown[] }): Promise<unknown>;
 }
@@ -231,6 +141,11 @@ interface PendingTx {
 
 /** Wallet parameters for the LIVE chains (wallet_addEthereumChain, EIP-3085). */
 const CHAINS: Record<number, { name: string; rpc: string; explorer: string }> = {
+  8453: {
+    name: 'Base',
+    rpc: 'https://mainnet.base.org',
+    explorer: 'https://basescan.org',
+  },
   42161: {
     name: 'Arbitrum One',
     rpc: 'https://arb1.arbitrum.io/rpc',
@@ -266,7 +181,7 @@ export async function switchChain(eth: Eip1193, chainId: number) {
   }
 }
 
-async function waitForReceipt(p: Eip1193, hash: string): Promise<boolean> {
+export async function waitForReceipt(p: Eip1193, hash: string): Promise<boolean> {
   for (let i = 0; i < 90; i++) {
     const r = (await p.request({ method: 'eth_getTransactionReceipt', params: [hash] })) as {
       status?: string;

@@ -24,13 +24,10 @@ const envSchema = z.object({
   ROBINHOOD_RPC_URL: z.url().optional(),
   /** Arbitrum One RPC for coin prices not on Robinhood Chain (default: public RPC). */
   ARBITRUM_RPC_URL: z.url().optional(),
+  /** Public dashboard URL, for links in alert messages. */
+  DASHBOARD_URL: z.url().default('https://ericacfo.com'),
   /** Run the webhook delivery worker in this process (default true). */
   RUN_WEBHOOK_WORKER: z
-    .enum(['true', 'false', '1', '0'])
-    .default('true')
-    .transform((v) => v === 'true' || v === '1'),
-  /** Run the trading bots in this process (default true). */
-  RUN_BOTS: z
     .enum(['true', 'false', '1', '0'])
     .default('true')
     .transform((v) => v === 'true' || v === '1'),

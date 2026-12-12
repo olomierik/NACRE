@@ -42,8 +42,17 @@ interface IV3SwapRouter {
  * agent key may only swap between that stablecoin and owner-listed tokens on one Uniswap v3
  * router, with the output always paid back to this contract, at a price no worse than the
  * Chainlink price minus a slippage limit, within a per-buy cap, a total-exposure cap and a
- * daily volume cap. The agent can never withdraw. The owner can withdraw, pause, change the
- * agent and the rules at any time.
+ * daily volume cap. A daily loss limit stops agent buys once the vault's value (cash plus
+ * tokens at oracle prices) falls a set percentage below where it started the UTC day; sells stay
+ * allowed so the agent can reduce risk. The agent can never withdraw.
+ *
+ * The owner can withdraw, pause and change the agent at any time. The owner can also seal the
+ * vault until a date: until then the rules and markets can only get stricter (lower caps, less
+ * slippage, a tighter loss limit, markets switched off), so a hurried or tricked owner cannot
+ * loosen them. Withdrawing is never blocked.
+ *
+ * An optional swap fee (at most 0.30%, fixed at deployment) on agent swaps pays the AetherPay
+ * treasury: taken on top of a buy, or out of a sell's proceeds, after the oracle floor check.
  *
  * UNAUDITED. Do not deposit funds you cannot afford to lose until an independent audit.
  *
@@ -71,14 +80,26 @@ contract AetherVault is Ownable2Step, Pausable, ReentrancyGuard {
         /// Worst fill accepted, below the oracle-implied output, in basis points.
         uint16 maxSlippageBps;
         bool agentMaySell;
+        /// Agent buys stop once value is this far below the day's start, bps (0 = off).
+        uint16 maxDailyLossBps;
     }
 
     uint16 public constant SLIPPAGE_CAP_BPS = 1_000;
+    uint16 public constant FEE_CAP_BPS = 30;
     uint256 public constant MAX_MARKETS = 32;
+    uint256 public constant MAX_SEAL = 365 days;
 
     address public immutable router;
     IERC20 public immutable quote;
     uint8 public immutable quoteDecimals;
+    address public immutable feeRecipient;
+    uint16 public immutable feeBps;
+
+    /// Until this time the rules and markets can only get stricter.
+    uint64 public sealedUntil;
+    /// UTC day and vault value at the first agent swap of that day (daily loss limit).
+    uint256 public lossDay;
+    uint256 public dayStartValue;
 
     address public agent;
     Limits public limits;
@@ -94,6 +115,8 @@ contract AetherVault is Ownable2Step, Pausable, ReentrancyGuard {
         address indexed by, address indexed tokenIn, address indexed tokenOut, uint256 amountIn, uint256 amountOut, uint256 oraclePrice
     );
     event Withdrawn(address indexed token, address indexed to, uint256 amount);
+    event Sealed(uint64 until);
+    event FeePaid(address indexed to, uint256 amount);
 
     error NotAllowed();
     error Expired();
@@ -110,11 +133,18 @@ contract AetherVault is Ownable2Step, Pausable, ReentrancyGuard {
     error BadLimits();
     error BadMarket();
     error TooManyMarkets();
+    error BadSeal();
+    error BadFee();
+    error SealedRules();
+    error DailyLossLimit(uint256 value, uint256 dayStartValue);
 
     /// @param agent_ The key allowed to trade (never to withdraw).
     /// @param router_ Uniswap SwapRouter02 on this chain.
     /// @param quote_ The dollar stablecoin the vault is funded with.
     /// @param tokens_ Tokens the agent may trade; feeds_ and maxOracleAges_ line up with it.
+    /// @param sealUntil_ Seal the rules until this time (0 = not sealed).
+    /// @param feeRecipient_ Receives the swap fee (zero address = no fee).
+    /// @param feeBps_ Fee on agent swaps in basis points, at most FEE_CAP_BPS.
     constructor(
         address agent_,
         address router_,
@@ -122,18 +152,25 @@ contract AetherVault is Ownable2Step, Pausable, ReentrancyGuard {
         Limits memory limits_,
         address[] memory tokens_,
         address[] memory feeds_,
-        uint32[] memory maxOracleAges_
+        uint32[] memory maxOracleAges_,
+        uint64 sealUntil_,
+        address feeRecipient_,
+        uint16 feeBps_
     ) Ownable(msg.sender) {
         if (router_ == address(0) || quote_ == address(0)) revert BadMarket();
         if (tokens_.length != feeds_.length || tokens_.length != maxOracleAges_.length) revert BadMarket();
+        if (feeBps_ > FEE_CAP_BPS || (feeRecipient_ == address(0) && feeBps_ != 0)) revert BadFee();
         router = router_;
         quote = IERC20(quote_);
         quoteDecimals = IERC20Metadata(quote_).decimals();
+        feeRecipient = feeRecipient_;
+        feeBps = feeBps_;
         _setAgent(agent_);
         _setLimits(limits_);
         for (uint256 i = 0; i < tokens_.length; i++) {
             _setMarket(tokens_[i], feeds_[i], maxOracleAges_[i], true);
         }
+        if (sealUntil_ != 0) _seal(sealUntil_);
     }
 
     // ------------------------------------------------------------------ trading
@@ -154,15 +191,44 @@ contract AetherVault is Ownable2Step, Pausable, ReentrancyGuard {
         if (amountIn == 0) revert ZeroAmount();
         bool buy = tokenIn == address(quote);
         if (buy == (tokenOut == address(quote))) revert NotQuotePair();
+        if (!byOwner) _checkDailyLoss(buy);
 
         (uint256 minimum, uint256 price) = _minimumOut(buy ? tokenOut : tokenIn, buy, byOwner, amountIn, minOut);
         received = _route(tokenIn, tokenOut, fee, amountIn, minimum);
 
+        if (!byOwner && feeBps != 0) {
+            // On top of a buy; out of a sell's proceeds. Both after the floor check.
+            uint256 charged = Math.mulDiv(buy ? amountIn : received, feeBps, 10_000);
+            // A buy that spends the last of the cash pays what is left, so it never reverts here.
+            uint256 cash = quote.balanceOf(address(this));
+            if (charged > cash) charged = cash;
+            if (charged != 0) {
+                quote.safeTransfer(feeRecipient, charged);
+                emit FeePaid(feeRecipient, charged);
+            }
+        }
         if (buy && !byOwner) {
             uint256 exposure = exposureValue();
             if (exposure > limits.maxExposure) revert ExposureTooHigh(exposure, limits.maxExposure);
         }
         emit Swapped(msg.sender, tokenIn, tokenOut, amountIn, received, price);
+    }
+
+    /// Starts the day's baseline at the first agent swap of a UTC day; afterwards refuses
+    /// agent buys while the vault is worth less than the baseline minus the loss limit.
+    function _checkDailyLoss(bool buy) private {
+        uint16 bps = limits.maxDailyLossBps;
+        if (bps == 0) return;
+        uint256 day = block.timestamp / 1 days;
+        uint256 value = vaultValue();
+        if (day != lossDay) {
+            lossDay = day;
+            dayStartValue = value;
+            return;
+        }
+        if (buy && value < Math.mulDiv(dayStartValue, 10_000 - bps, 10_000)) {
+            revert DailyLossLimit(value, dayStartValue);
+        }
     }
 
     /// Checks the market and the agent's caps, counts volume, and returns the least output
@@ -220,16 +286,44 @@ contract AetherVault is Ownable2Step, Pausable, ReentrancyGuard {
         }
     }
 
+    /// @notice Cash plus listed tokens at oracle prices, in quote units.
+    function vaultValue() public view returns (uint256) {
+        return quote.balanceOf(address(this)) + exposureValue();
+    }
+
     function listedCount() external view returns (uint256) {
         return listed.length;
+    }
+
+    function isSealed() public view returns (bool) {
+        return block.timestamp < sealedUntil;
     }
 
     // ------------------------------------------------------------------ owner
 
     function withdraw(address token, uint256 amount, address to) external onlyOwner nonReentrant {
         if (to == address(0)) revert NotAllowed();
+        // A withdrawal is not a trading loss: lower today's baseline by what left.
+        if (lossDay == block.timestamp / 1 days && dayStartValue != 0) {
+            uint256 value;
+            if (token == address(quote)) {
+                value = amount;
+            } else if (markets[token].feed != address(0)) {
+                // try/catch: a broken feed must never block a withdrawal.
+                Market memory m = markets[token];
+                try IAggregatorV3(m.feed).latestRoundData() returns (uint80, int256 answer, uint256, uint256, uint80) {
+                    if (answer > 0) value = _toQuote(amount, uint256(answer), m);
+                } catch {}
+            }
+            dayStartValue = dayStartValue > value ? dayStartValue - value : 0;
+        }
         IERC20(token).safeTransfer(to, amount);
         emit Withdrawn(token, to, amount);
+    }
+
+    /// @notice Seal (or extend the seal on) the rules until `until`, at most MAX_SEAL ahead.
+    function seal(uint64 until) external onlyOwner {
+        _seal(until);
     }
 
     function setAgent(address agent_) external onlyOwner {
@@ -237,10 +331,18 @@ contract AetherVault is Ownable2Step, Pausable, ReentrancyGuard {
     }
 
     function setLimits(Limits calldata limits_) external onlyOwner {
+        if (isSealed() && !_tighter(limits, limits_)) revert SealedRules();
         _setLimits(limits_);
     }
 
     function setMarket(address token, address feed, uint32 maxOracleAge, bool enabled) external onlyOwner {
+        if (isSealed()) {
+            // Sealed: an existing market may only switch off or demand fresher prices.
+            Market memory m = markets[token];
+            if (m.feed == address(0) || feed != m.feed || maxOracleAge > m.maxOracleAge || (enabled && !m.enabled)) {
+                revert SealedRules();
+            }
+        }
         _setMarket(token, feed, maxOracleAge, enabled);
     }
 
@@ -262,9 +364,22 @@ contract AetherVault is Ownable2Step, Pausable, ReentrancyGuard {
     }
 
     function _setLimits(Limits memory l) private {
-        if (l.maxSlippageBps > SLIPPAGE_CAP_BPS) revert BadLimits();
+        if (l.maxSlippageBps > SLIPPAGE_CAP_BPS || l.maxDailyLossBps > 10_000) revert BadLimits();
         limits = l;
         emit LimitsChanged(l);
+    }
+
+    function _seal(uint64 until) private {
+        if (until <= sealedUntil || until <= block.timestamp || until > block.timestamp + MAX_SEAL) revert BadSeal();
+        sealedUntil = until;
+        emit Sealed(until);
+    }
+
+    /// True when `b` is at least as strict as `a` in every field.
+    function _tighter(Limits memory a, Limits memory b) private pure returns (bool) {
+        bool lossOk = a.maxDailyLossBps == 0 || (b.maxDailyLossBps != 0 && b.maxDailyLossBps <= a.maxDailyLossBps);
+        return b.maxBuy <= a.maxBuy && b.maxExposure <= a.maxExposure && b.maxDailyVolume <= a.maxDailyVolume
+            && b.maxSlippageBps <= a.maxSlippageBps && (a.agentMaySell || !b.agentMaySell) && lossOk;
     }
 
     function _setMarket(address token, address feed, uint32 maxOracleAge, bool enabled) private {

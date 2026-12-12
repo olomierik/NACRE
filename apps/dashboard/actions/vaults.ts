@@ -10,17 +10,32 @@ import {
   vaultPhase,
   type Loosening,
 } from '@aetherpay/core';
-import { botConfigSchema } from '@aetherpay/core';
-import { confirmLiveOrder, placeOrder, setTradeMode, setVaultContract } from '@aetherpay/db';
+import {
+  confirmLiveOrder,
+  LIVE_STOCK_SYMBOLS,
+  placeOrder,
+  setTradeMode,
+  setVaultContract,
+} from '@aetherpay/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { audit, requireProject } from '@/lib/access';
 import { prisma } from '@/lib/db';
+import { visitorCountry } from '@/lib/geo';
+import { overLimit, projectPlan } from '@/lib/plan';
 import { liveChain, prices, spendRulesFromForm, tradeRulesFromForm } from '@/lib/vaults';
 import { fail, str, type ActionState } from './state';
 
 /** How long an approved payment stays usable (matches the API). */
 const APPROVAL_USE_SECONDS = 3600;
+
+/** Whether the rules allow stock tokens (no symbol list means every market, stocks included). */
+function tradesStocks(rules: { symbols?: string[] | undefined }): boolean {
+  return (
+    rules.symbols === undefined ||
+    rules.symbols.some((s) => (LIVE_STOCK_SYMBOLS as readonly string[]).includes(s))
+  );
+}
 
 function path(projectId: string) {
   return `/projects/${projectId}/vaults`;
@@ -45,6 +60,12 @@ export async function createVault(
     const kind = str(form, 'kind') === 'trade' ? 'TRADE' : 'SPEND';
     const agent = await prisma.agent.findFirst({ where: { id: agentId, projectId } });
     if (!agent) return { error: 'Choose an agent' };
+    const limit = overLimit(
+      await projectPlan(projectId),
+      'vaults',
+      await prisma.vault.count({ where: { projectId } }),
+    );
+    if (limit) return { error: limit };
 
     const parsed = kind === 'SPEND' ? spendRulesFromForm(form) : tradeRulesFromForm(form);
     if (!parsed.ok) return { error: parsed.error };
@@ -113,6 +134,16 @@ export async function updateVaultRules(
       if (phase === 'sealed') {
         const loose = tradeLoosenings(parseTradeVaultRules(vault.rules), parsed.rules);
         if (loose.length > 0) return { error: looseningText(loose) };
+      }
+      if (
+        vault.mode === 'LIVE' &&
+        tradesStocks(parsed.rules) &&
+        !tradesStocks(parseTradeVaultRules(vault.rules))
+      ) {
+        return {
+          error:
+            'This vault is LIVE without stock markets. Switch it to PAPER, add the stocks, then switch back to LIVE to confirm you may trade stock tokens.',
+        };
       }
       next = parsed.rules;
     }
@@ -282,6 +313,31 @@ export async function setVaultMode(
       } catch {
         return { error: 'Budget: a USD amount such as 500' };
       }
+      const plan = await projectPlan(projectId);
+      const cap = plan.limits.liveBudgetMicros;
+      if (cap !== null && budgetMicros > cap) {
+        return {
+          error: `The Free plan allows LIVE budgets up to $${(Number(cap) / 1e6).toFixed(0)} per vault. Upgrade to Pro on the Plan page for more.`,
+        };
+      }
+      // Robinhood stock tokens are not offered to US persons.
+      const vault = await prisma.vault.findFirst({
+        where: { id: vaultId, projectId },
+        select: { rules: true },
+      });
+      if (vault && tradesStocks(parseTradeVaultRules(vault.rules))) {
+        const country = await visitorCountry();
+        if (country === 'US') {
+          return {
+            error:
+              'Stock tokens are not available to US persons, so LIVE stock trading is off from the US. Remove the stock markets from this vault to trade coins LIVE.',
+          };
+        }
+        if (str(form, 'notUs') !== 'on') {
+          return { error: 'Confirm that you are not a US person to trade stock tokens LIVE.' };
+        }
+        await audit(projectId, user.id, 'vault.not_us_person', vaultId, { country });
+      }
     }
     await setTradeMode(prisma, liveChain(), {
       vaultId,
@@ -294,45 +350,6 @@ export async function setVaultMode(
     await audit(projectId, user.id, mode === 'LIVE' ? 'vault.live' : 'vault.paper', vaultId);
     revalidatePath(`${path(projectId)}/${vaultId}`);
     return { ok: mode === 'LIVE' ? 'LIVE trading is on.' : 'Back to paper trading.' };
-  } catch (err) {
-    return fail(err);
-  }
-}
-
-/** Save the vault's trading bot (strategy, market, order size, on/off). */
-export async function saveBot(
-  projectId: string,
-  vaultId: string,
-  _prev: ActionState,
-  form: FormData,
-): Promise<ActionState> {
-  try {
-    const { user } = await requireProject(projectId, 'ADMIN');
-    const params: Record<string, number> = {};
-    for (const [k, v] of form.entries()) {
-      if (k.startsWith('p_') && typeof v === 'string' && /^\d{1,4}$/.test(v))
-        params[k.slice(2)] = Number(v);
-    }
-    const parsed = botConfigSchema.safeParse({
-      strategy: str(form, 'strategy'),
-      params,
-      symbol: str(form, 'symbol').toUpperCase(),
-      orderUsd: str(form, 'orderUsd').replace(/[$,\s]/g, ''),
-      enabled: str(form, 'enabled') === 'on',
-    });
-    if (!parsed.success) return { error: 'Check the strategy, market and order size (e.g. 100)' };
-    const v = await prisma.vault.findFirst({ where: { id: vaultId, projectId, kind: 'TRADE' } });
-    if (!v) return { error: 'Vault not found' };
-    const market = await prisma.market.findUnique({ where: { symbol: parsed.data.symbol } });
-    if (!market?.enabled) return { error: 'Unknown market' };
-    await prisma.$transaction([
-      prisma.vault.update({ where: { id: v.id }, data: { bot: parsed.data } }),
-      prisma.vaultEvent.create({
-        data: { vaultId: v.id, actor: user.id, type: 'BOT_UPDATED', data: parsed.data },
-      }),
-    ]);
-    revalidatePath(`${path(projectId)}/${vaultId}`);
-    return { ok: parsed.data.enabled ? 'Bot saved and running.' : 'Bot saved (paused).' };
   } catch (err) {
     return fail(err);
   }
