@@ -30,7 +30,8 @@ const providers: NextAuthConfig['providers'] = [
     credentials: { message: {}, signature: {} },
     async authorize(raw, request) {
       const parsed = z
-        .object({ message: z.string().max(2_000), signature: z.string().max(4_000) })
+        // Passkey wallets not yet on chain send long ERC-6492 signatures.
+        .object({ message: z.string().max(2_000), signature: z.string().max(10_000) })
         .safeParse(raw);
       if (!parsed.success) return null;
       const address = await verifyWalletSignIn({ ...parsed.data, host: expectedHost(request) });

@@ -14,7 +14,7 @@
  */
 import { Fingerprint, KeyRound, Loader2, Wallet, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { useCallback, useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { createPortal } from 'react-dom';
 import { toHex } from 'viem';
 import { createSiweMessage } from 'viem/siwe';
@@ -84,6 +84,38 @@ async function smartWalletProvider(): Promise<Eip1193> {
   return sdk.getProvider();
 }
 
+/** A connected passkey wallet with its sign-in message ready, waiting for a click to sign. */
+interface PendingSignIn {
+  provider: Eip1193;
+  address: string;
+  message: string;
+}
+
+/** The free Sign-In with Ethereum message for this site, with a fresh server nonce. */
+async function signInMessage(address: string, chainId: number): Promise<string> {
+  const nonce = await getSignInNonce();
+  const now = new Date();
+  return createSiweMessage({
+    domain: window.location.host,
+    address: address as `0x${string}`,
+    statement:
+      'Sign in to AetherPay. This is free, sends no transaction and gives AetherPay no access to your funds.',
+    uri: window.location.origin,
+    version: '1',
+    chainId: Number.isFinite(chainId) && chainId > 0 ? chainId : 1,
+    nonce,
+    issuedAt: now,
+    expirationTime: new Date(now.getTime() + 10 * 60_000),
+  });
+}
+
+function personalSign(provider: Eip1193, message: string, address: string): Promise<string> {
+  return provider.request({
+    method: 'personal_sign',
+    params: [toHex(message), address],
+  }) as Promise<string>;
+}
+
 function field(v: FormDataEntryValue | null): string {
   return typeof v === 'string' ? v : '';
 }
@@ -106,16 +138,24 @@ export function ConnectWallet({
   next?: string | undefined;
 }) {
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState<'list' | 'unlock'>('list');
+  const [view, setView] = useState<'list' | 'unlock' | 'sign'>('list');
   const wallets = useWallets();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stored, setStored] = useState<{ address: string } | null>(null);
+  const [pending, setPending] = useState<PendingSignIn | null>(null);
   const [, startTransition] = useTransition();
+  /** Bumped when the window opens or closes, so an abandoned attempt cannot act later. */
+  const attempt = useRef(0);
 
   useEffect(() => {
+    attempt.current += 1;
+    setBusy(null);
+    setPending(null);
     if (!open) return;
     setStored(storedWallet());
+    // Load the passkey wallet now, so its first pop-up opens straight from the click.
+    void import('@coinbase/wallet-sdk').catch(() => undefined);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
@@ -125,26 +165,13 @@ export function ConnectWallet({
     };
   }, [open]);
 
-  /** Builds the SIWE message, has `sign` sign it, and signs in. */
-  const signIn = useCallback(
-    async (address: string, chainId: number, sign: (message: string) => Promise<string>) => {
-      const nonce = await getSignInNonce();
-      const now = new Date();
-      const message = createSiweMessage({
-        domain: window.location.host,
-        address: address as `0x${string}`,
-        statement:
-          'Sign in to AetherPay. This is free, sends no transaction and gives AetherPay no access to your funds.',
-        uri: window.location.origin,
-        version: '1',
-        chainId: Number.isFinite(chainId) && chainId > 0 ? chainId : 1,
-        nonce,
-        issuedAt: now,
-        expirationTime: new Date(now.getTime() + 10 * 60_000),
-      });
-      const signature = await sign(message);
+  const submit = useCallback(
+    (message: string, signature: string) => {
       startTransition(async () => {
         const r = await signInWithWallet(message, signature, next);
+        // Only reached when the sign-in was refused: the nonce may be spent, so start over.
+        setPending(null);
+        setView('list');
         setError(r.error);
         setBusy(null);
       });
@@ -152,53 +179,78 @@ export function ConnectWallet({
     [next],
   );
 
-  const viaProvider = useCallback(
-    async (id: string, provider: Eip1193, known?: string) => {
-      setError(null);
-      setBusy(id);
-      try {
-        const address =
-          known ?? ((await provider.request({ method: 'eth_requestAccounts' })) as string[])[0];
-        if (!address) throw new Error('The wallet returned no account.');
-        const chainId = Number(await provider.request({ method: 'eth_chainId' }));
-        await signIn(
-          address,
-          chainId,
-          async (message) =>
-            (await provider.request({
-              method: 'personal_sign',
-              params: [toHex(message), address],
-            })) as string,
-        );
-      } catch (e) {
-        setError(errorText(e));
-        setBusy(null);
-      }
-    },
-    [signIn],
-  );
-
-  async function viaSmartWallet() {
+  /** Runs one step of a sign-in; `current()` is false once the window was closed. */
+  const run = useCallback(async (id: string, step: (current: () => boolean) => Promise<void>) => {
+    const mine = attempt.current;
+    const current = () => attempt.current === mine;
     setError(null);
-    setBusy('smart');
+    setBusy(id);
     try {
-      await viaProvider('smart', await smartWalletProvider());
+      await step(current);
     } catch (e) {
+      if (!current()) return;
+      // 4100 (EIP-1193 unauthorized): the wallet forgot this site, so connect again.
+      if ((e as { code?: number }).code === 4100) {
+        setPending(null);
+        setView('list');
+      }
       setError(errorText(e));
       setBusy(null);
     }
+  }, []);
+
+  function viaProvider(id: string, provider: Eip1193, known?: string) {
+    return run(id, async (current) => {
+      const address =
+        known ?? ((await provider.request({ method: 'eth_requestAccounts' })) as string[])[0];
+      if (!address) throw new Error('The wallet returned no account.');
+      const chainId = Number(await provider.request({ method: 'eth_chainId' }));
+      const message = await signInMessage(address, chainId);
+      if (!current()) return;
+      const signature = await personalSign(provider, message, address);
+      if (current()) submit(message, signature);
+    });
   }
 
-  async function unlockLegacy(password: string) {
-    setError(null);
-    setBusy('unlock');
-    try {
+  /**
+   * The passkey wallet opens one pop-up to connect and another to sign. Browsers block a
+   * pop-up that does not come from a click, so signing waits for its own button, unless the
+   * first click still counts (a returning wallet connects without a pop-up).
+   */
+  function viaSmartWallet() {
+    return run('smart', async (current) => {
+      const provider = await smartWalletProvider();
+      const address = ((await provider.request({ method: 'eth_requestAccounts' })) as string[])[0];
+      if (!address) throw new Error('The wallet returned no account.');
+      const chainId = Number(await provider.request({ method: 'eth_chainId' }));
+      const message = await signInMessage(address, chainId);
+      if (!current()) return;
+      setPending({ provider, address, message });
+      setView('sign');
+      const activation = (navigator as { userActivation?: UserActivation }).userActivation;
+      if (!activation?.isActive) {
+        setBusy(null);
+        return;
+      }
+      const signature = await personalSign(provider, message, address);
+      if (current()) submit(message, signature);
+    });
+  }
+
+  function signPending(p: PendingSignIn) {
+    return run('sign', async (current) => {
+      const signature = await personalSign(p.provider, p.message, p.address);
+      if (current()) submit(p.message, signature);
+    });
+  }
+
+  function unlockLegacy(password: string) {
+    return run('unlock', async (current) => {
       const account = await unlockWallet(password);
-      await signIn(account.address, 1, (message) => account.signMessage({ message }));
-    } catch (e) {
-      setError(errorText(e));
-      setBusy(null);
-    }
+      const message = await signInMessage(account.address, 1);
+      const signature = await account.signMessage({ message });
+      if (current()) submit(message, signature);
+    });
   }
 
   const row =
@@ -237,7 +289,11 @@ export function ConnectWallet({
               <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/10 bg-[#070b18] p-6 text-left text-[#e6e9f5] shadow-[0_0_80px_-20px_rgba(34,211,238,0.5)]">
                 <div className="flex items-center justify-between">
                   <h2 id="connect-title" className="text-lg font-semibold">
-                    {view === 'unlock' ? 'Unlock your browser wallet' : 'Connect a wallet'}
+                    {view === 'unlock'
+                      ? 'Unlock your browser wallet'
+                      : view === 'sign'
+                        ? 'Wallet connected'
+                        : 'Connect a wallet'}
                   </h2>
                   <button
                     type="button"
@@ -250,6 +306,47 @@ export function ConnectWallet({
                     <X className="size-4" />
                   </button>
                 </div>
+
+                {view === 'sign' && pending ? (
+                  <div className="mt-1 space-y-4">
+                    <p className="text-sm text-[#8a93b2]">
+                      One last step: sign a free message to prove{' '}
+                      <span className="font-mono text-[#e6e9f5]">
+                        {pending.address.slice(0, 6)}…{pending.address.slice(-4)}
+                      </span>{' '}
+                      is yours. It sends no transaction.
+                    </p>
+                    <button
+                      type="button"
+                      autoFocus
+                      disabled={busy !== null}
+                      onClick={() => {
+                        void signPending(pending);
+                      }}
+                      className={primary}
+                    >
+                      {busy !== null ? (
+                        <Loader2 className="size-4 animate-spin" aria-hidden />
+                      ) : (
+                        <Fingerprint className="size-4" aria-hidden />
+                      )}
+                      {busy !== null ? 'Waiting for your passkey…' : 'Sign in'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        attempt.current += 1;
+                        setBusy(null);
+                        setError(null);
+                        setPending(null);
+                        setView('list');
+                      }}
+                      className="block text-sm text-[#8a93b2] hover:text-white"
+                    >
+                      ← Other ways to connect
+                    </button>
+                  </div>
+                ) : null}
 
                 {view === 'list' ? (
                   <>

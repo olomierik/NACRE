@@ -1,4 +1,5 @@
 /* eslint-disable no-console -- a command-line script; its output is the report */
+/* global window -- inside the functions that run in the test browser */
 /**
  * Smoke test of the built dashboard: signs in with a throwaway wallet (real Sign-In with
  * Ethereum), then opens every page and fails on any error.
@@ -13,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { createPrisma } from '@aetherpay/db';
+import { chromium } from 'playwright-core';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { createSiweMessage } from 'viem/siwe';
 
@@ -119,6 +121,89 @@ async function opens(session, path) {
   check(res.status === 200 && !error, `${path} → ${res.status}${error ? ` (${error})` : ''}`);
 }
 
+/** Signs in through the real connect window, in a real browser (the runner's Chrome). */
+async function browserSignIn() {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  try {
+    await extensionWallet(await browser.newContext());
+    await passkeyWallet(await browser.newContext());
+  } finally {
+    await browser.close();
+  }
+}
+
+/** A browser-extension wallet (announced as EIP-6963 says), signing with a throwaway key. */
+async function extensionWallet(context) {
+  const account = privateKeyToAccount(generatePrivateKey());
+  const page = await context.newPage();
+  await page.exposeFunction('smokeSign', (raw) => account.signMessage({ message: { raw } }));
+  await page.addInitScript((address) => {
+    const provider = {
+      request: ({ method, params }) => {
+        if (method === 'eth_requestAccounts') return Promise.resolve([address]);
+        if (method === 'eth_chainId') return Promise.resolve('0x2105');
+        if (method === 'personal_sign') return window.smokeSign(params[0]);
+        return Promise.reject(new Error(`unexpected ${method}`));
+      },
+    };
+    const info = { uuid: 'smoke', name: 'Smoke Wallet', icon: '', rdns: 'test.smoke' };
+    const announce = () =>
+      window.dispatchEvent(
+        new CustomEvent('eip6963:announceProvider', { detail: { info, provider } }),
+      );
+    window.addEventListener('eip6963:requestProvider', announce);
+  }, account.address);
+  await page.goto(`${ORIGIN}/signin`);
+  await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
+  await page.getByRole('button', { name: 'Smoke Wallet' }).click();
+  await page.waitForURL('**/projects**', { timeout: 30_000 });
+  check(true, 'an extension wallet signs in through the connect window');
+}
+
+/**
+ * The passkey wallet, up to its pop-up (a passkey itself needs a person). The wallet is
+ * remembered as connected; the pop-up is stubbed and recorded with whether a click opened it.
+ */
+async function passkeyWallet(context) {
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    const address = '0x1111111111111111111111111111111111111111';
+    localStorage.setItem('-CBWSDK:SignerConfigurator:SignerType', 'scw');
+    localStorage.setItem('-CBWSDK:SCWStateManager:accounts', JSON.stringify([address]));
+    window.smokePopups = [];
+    // As after a real connect pop-up: the first click no longer counts.
+    const real = Object.getOwnPropertyDescriptor(Navigator.prototype, 'userActivation').get;
+    Object.defineProperty(navigator, 'userActivation', { get: () => ({ isActive: false }) });
+    window.open = (url) => {
+      const clicked = real.call(navigator).isActive;
+      window.smokePopups.push({ host: new URL(url).host, clicked });
+      return { closed: false, focus() {}, close() {}, postMessage() {} };
+    };
+  });
+  await page.goto(`${ORIGIN}/signin`);
+  const connect = page.locator('main').getByRole('button', { name: 'Connect wallet' });
+  const passkey = page.getByRole('button', { name: /Passkey wallet/ });
+  const dialog = page.getByRole('dialog');
+  const signIn = dialog.getByRole('button', { name: 'Sign in' });
+  await connect.click();
+  await passkey.click();
+  await signIn.waitFor({ timeout: 30_000 });
+  const popups = () => page.evaluate(() => window.smokePopups);
+  check((await popups()).length === 0, 'the passkey wallet waits for a click before signing');
+  // Longer than a click stays valid in Chrome (5 s), so only the new click can count.
+  await page.waitForTimeout(6_000);
+  await signIn.click();
+  await page.waitForFunction(() => window.smokePopups.length > 0, null, { timeout: 10_000 });
+  const [popup] = await popups();
+  check(
+    popup.host === 'keys.coinbase.com' && popup.clicked,
+    'the Sign in click opens the passkey pop-up',
+  );
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await connect.click();
+  check(await passkey.isEnabled(), 'closing the window halfway lets you start again');
+}
+
 async function seed(userId) {
   const project = await prisma.project.create({
     data: { name: 'Smoke project', members: { create: { userId, role: 'OWNER' } } },
@@ -202,6 +287,8 @@ try {
   const peek = await stranger.request(`${base}/vaults`);
   const peeked = await peek.text();
   check(!peeked.includes('Smoke project'), "another wallet cannot open someone's project");
+
+  await browserSignIn();
 } catch (e) {
   check(false, e instanceof Error ? e.message : String(e));
 } finally {
