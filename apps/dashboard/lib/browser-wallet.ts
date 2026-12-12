@@ -5,6 +5,7 @@
  * - a browser-extension wallet (window.ethereum);
  * - a phone wallet over WalletConnect, when NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID is set
  *   (https://docs.reown.com/advanced/providers/ethereum);
+ * - a wallet Privy makes for an email or Google account, when NEXT_PUBLIC_PRIVY_APP_ID is set;
  * - a passkey Coinbase Smart Wallet.
  */
 import type { EthereumProvider } from '@walletconnect/ethereum-provider';
@@ -17,8 +18,11 @@ export type WalletKind = 'browser' | 'passkey';
 const PROJECT_ID = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ?? '';
 /** Whether phone wallets can connect. The project ID is public: it ships in the page. */
 export const PHONE_WALLETS = /^[0-9a-f]{32}$/.test(PROJECT_ID);
-/** Set when the last sign-in came from a phone, so later requests go there too. */
-const PHONE_KEY = 'privex.phone-wallet';
+/** Whether people can get a wallet with an email or Google. The app ID is public too. */
+export const PRIVY = Boolean(process.env.NEXT_PUBLIC_PRIVY_APP_ID);
+/** Set when the last sign-in came from a phone or Privy, so later requests go there too. */
+const SIGNER_KEY = 'privex.signer';
+type Signer = 'phone' | 'privy';
 
 type PhoneProvider = Awaited<ReturnType<typeof EthereumProvider.init>>;
 let phone: Promise<PhoneProvider> | null = null;
@@ -95,26 +99,43 @@ export async function connectPhoneWallet(): Promise<Eip1193> {
   return p;
 }
 
-export function rememberPhoneWallet(on: boolean): void {
+/** For signing in: asks for the email or Google account. */
+export async function connectPrivyWallet(): Promise<Eip1193> {
+  return (await import('@/lib/privy-wallet')).privyWallet('login');
+}
+
+/** Google sends the browser back with this in the address. Privy removes it once read. */
+export function returningFromGoogle(): boolean {
+  return PRIVY && new URLSearchParams(window.location.search).has('privy_oauth_code');
+}
+
+export async function resumePrivyWallet(): Promise<Eip1193> {
+  return (await import('@/lib/privy-wallet')).privyWallet('resume');
+}
+
+/** Called with how the user signed in; anything but a phone or Privy is their extension. */
+export function rememberSigner(id: string): void {
   try {
-    if (on) localStorage.setItem(PHONE_KEY, '1');
-    else localStorage.removeItem(PHONE_KEY);
+    if (id === 'phone' || id === 'privy') localStorage.setItem(SIGNER_KEY, id);
+    else localStorage.removeItem(SIGNER_KEY);
   } catch {
     // Storage is blocked: later requests use the extension, or ask to scan again.
   }
 }
 
-function signedInByPhone(): boolean {
+function signer(): Signer | null {
   try {
-    return PHONE_WALLETS && localStorage.getItem(PHONE_KEY) === '1';
+    const id = localStorage.getItem(SIGNER_KEY);
+    if (id === 'phone' && PHONE_WALLETS) return id;
+    return id === 'privy' && PRIVY ? id : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
 /**
  * A wallet for sending a transaction. 'browser' is the one the user signed in with: their
- * extension, or their phone.
+ * extension, their phone, or the wallet Privy made for them.
  */
 export async function getWallet(kind: WalletKind): Promise<Eip1193> {
   if (kind === 'passkey') {
@@ -127,8 +148,10 @@ export async function getWallet(kind: WalletKind): Promise<Eip1193> {
     });
     return sdk.getProvider();
   }
+  const signedInWith = signer();
+  if (signedInWith === 'privy') return (await import('@/lib/privy-wallet')).privyWallet('use');
   const eth = (window as unknown as { ethereum?: Eip1193 }).ethereum;
-  if (eth && !signedInByPhone()) return eth;
+  if (eth && signedInWith !== 'phone') return eth;
   if (PHONE_WALLETS) {
     const p = await phoneProvider();
     if (!p.session) await pair(p);

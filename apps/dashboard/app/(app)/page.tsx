@@ -51,7 +51,7 @@ export default async function Home() {
         <div className="scanline absolute inset-x-0 top-0" />
       </div>
 
-      <header className="relative z-10 mx-auto flex max-w-7xl items-center justify-end gap-6 px-6 py-5 text-sm text-[var(--l-dim)]">
+      <header className="relative z-10 mx-auto flex max-w-7xl items-center justify-end gap-6 px-4 sm:px-6 py-5 text-sm text-[var(--l-dim)]">
         <Link href="/markets" className="hover:text-[var(--l-text)]">
           Markets
         </Link>
@@ -67,7 +67,7 @@ export default async function Home() {
       </header>
 
       <main className="relative z-10">
-        <section className="mx-auto grid max-w-7xl items-center gap-12 px-6 pt-10 pb-14 lg:grid-cols-[1.05fr_0.95fr]">
+        <section className="mx-auto grid max-w-7xl items-center gap-12 px-4 sm:px-6 pt-10 pb-14 lg:grid-cols-[1.05fr_0.95fr]">
           <div>
             <h1 className="text-4xl leading-[1.05] font-semibold tracking-tight sm:text-6xl">
               <span className="grad-text">Your AI agent trades.</span>
@@ -103,7 +103,7 @@ export default async function Home() {
           <LiveTicker />
         </Suspense>
 
-        <section className="mx-auto max-w-7xl px-6 pt-16">
+        <section className="mx-auto max-w-7xl px-4 sm:px-6 pt-16">
           <div className="mb-6 flex items-end justify-between gap-4">
             <h2 className="text-2xl font-semibold">Live prices</h2>
             <Link href="/markets" className="text-sm text-[var(--l-cyan)] hover:underline">
@@ -115,7 +115,7 @@ export default async function Home() {
           </Suspense>
         </section>
 
-        <section className="mx-auto max-w-7xl px-6 py-20">
+        <section className="mx-auto max-w-7xl px-4 sm:px-6 py-20">
           <h2 className="text-2xl font-semibold">Three steps</h2>
           <ol className="mt-8 grid gap-5 md:grid-cols-3">
             {STEPS.map((s, i) => (
@@ -133,7 +133,7 @@ export default async function Home() {
 
         <section
           id="agents"
-          className="mx-auto grid max-w-7xl scroll-mt-6 items-center gap-10 px-6 pb-20 lg:grid-cols-2"
+          className="mx-auto grid max-w-7xl scroll-mt-6 items-center gap-10 px-4 sm:px-6 pb-20 lg:grid-cols-2"
         >
           <div>
             <h2 className="text-2xl font-semibold">Plug in your agent</h2>
@@ -153,7 +153,7 @@ export default async function Home() {
       </main>
 
       <footer className="relative z-10 border-t border-[var(--l-line)]">
-        <div className="mx-auto max-w-7xl px-6 py-8 text-xs text-[var(--l-dim)]">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8 text-xs text-[var(--l-dim)]">
           <p>
             Prices are live Chainlink answers read on chain. LIVE mode makes real Uniswap swaps
             (coins on Arbitrum, stock tokens on Robinhood Chain) signed by your own wallet; {BRAND}{' '}

@@ -14,20 +14,25 @@
  * Ethereum message, checked on the server. Signing is free and grants no access to funds.
  */
 import { BRAND } from '@aetherpay/core/brand';
-import { Fingerprint, KeyRound, Loader2, Smartphone, Wallet, X } from 'lucide-react';
-import dynamic from 'next/dynamic';
+import { Fingerprint, KeyRound, Loader2, Mail, Smartphone, Wallet, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { createPortal } from 'react-dom';
 import { toHex } from 'viem';
 import { createSiweMessage } from 'viem/siwe';
 import { getSignInNonce, signInWithWallet } from '@/actions/wallet';
-import { connectPhoneWallet, PHONE_WALLETS, rememberPhoneWallet } from '@/lib/browser-wallet';
+import {
+  connectPhoneWallet,
+  connectPrivyWallet,
+  PHONE_WALLETS,
+  PRIVY,
+  rememberSigner,
+  resumePrivyWallet,
+  returningFromGoogle,
+} from '@/lib/browser-wallet';
 import { forgetWallet, storedWallet, unlockWallet } from '@/lib/local-wallet';
 
-const PRIVY = Boolean(process.env.NEXT_PUBLIC_PRIVY_APP_ID);
-const PrivyConnect = PRIVY
-  ? dynamic(() => import('@/components/privy-connect'), { ssr: false })
-  : null;
+/** Several connect buttons can be on a page; only one finishes a sign-in from Google. */
+let googleHandled = false;
 
 interface Eip1193 {
   request(args: { method: string; params?: unknown[] }): Promise<unknown>;
@@ -168,7 +173,8 @@ export function ConnectWallet({
   }, [open]);
 
   const submit = useCallback(
-    (message: string, signature: string) => {
+    (id: string, message: string, signature: string) => {
+      rememberSigner(id);
       startTransition(async () => {
         const r = await signInWithWallet(message, signature, next);
         // Only reached when the sign-in was refused: the nonce may be spent, so start over.
@@ -201,22 +207,35 @@ export function ConnectWallet({
     }
   }, []);
 
-  function viaProvider(id: string, wallet: Eip1193 | (() => Promise<Eip1193>), known?: string) {
+  function viaProvider(id: string, wallet: Eip1193 | (() => Promise<Eip1193>)) {
     return run(id, async (current) => {
       const provider = typeof wallet === 'function' ? await wallet() : wallet;
       if (!current()) return;
-      const address =
-        known ?? ((await provider.request({ method: 'eth_requestAccounts' })) as string[])[0];
+      const address = ((await provider.request({ method: 'eth_requestAccounts' })) as string[])[0];
       if (!address) throw new Error('The wallet returned no account.');
       const chainId = Number(await provider.request({ method: 'eth_chainId' }));
       const message = await signInMessage(address, chainId);
       if (!current()) return;
       const signature = await personalSign(provider, message, address);
       if (!current()) return;
-      rememberPhoneWallet(id === 'phone');
-      submit(message, signature);
+      submit(id, message, signature);
     });
   }
+
+  // Google left this page and came back: open the window again and finish signing in.
+  const resume = useRef(false);
+  useEffect(() => {
+    if (googleHandled || !returningFromGoogle()) return;
+    googleHandled = true;
+    resume.current = true;
+    setOpen(true);
+  }, []);
+  // After the effect above that starts a fresh attempt whenever the window opens.
+  useEffect(() => {
+    if (!open || !resume.current) return;
+    resume.current = false;
+    void viaProvider('privy', resumePrivyWallet);
+  });
 
   /**
    * The passkey wallet opens one pop-up to connect and another to sign. Browsers block a
@@ -239,14 +258,14 @@ export function ConnectWallet({
         return;
       }
       const signature = await personalSign(provider, message, address);
-      if (current()) submit(message, signature);
+      if (current()) submit('smart', message, signature);
     });
   }
 
   function signPending(p: PendingSignIn) {
     return run('sign', async (current) => {
       const signature = await personalSign(p.provider, p.message, p.address);
-      if (current()) submit(p.message, signature);
+      if (current()) submit('smart', p.message, signature);
     });
   }
 
@@ -255,7 +274,7 @@ export function ConnectWallet({
       const account = await unlockWallet(password);
       const message = await signInMessage(account.address, 1);
       const signature = await account.signMessage({ message });
-      if (current()) submit(message, signature);
+      if (current()) submit('unlock', message, signature);
     });
   }
 
@@ -284,7 +303,7 @@ export function ConnectWallet({
       {open
         ? createPortal(
             <div
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+              className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 sm:items-center sm:p-4"
               role="dialog"
               aria-modal="true"
               aria-labelledby="connect-title"
@@ -292,7 +311,7 @@ export function ConnectWallet({
                 if (e.target === e.currentTarget) setOpen(false);
               }}
             >
-              <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/10 bg-[#070b18] p-6 text-left text-[#e6e9f5] shadow-[0_0_80px_-20px_rgba(34,211,238,0.5)]">
+              <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-2xl border border-white/10 bg-[#070b18] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:rounded-2xl sm:p-6 text-left text-[#e6e9f5] shadow-[0_0_80px_-20px_rgba(34,211,238,0.5)]">
                 <div className="flex items-center justify-between">
                   <h2 id="connect-title" className="text-lg font-semibold">
                     {view === 'unlock'
@@ -419,7 +438,7 @@ export function ConnectWallet({
                               <span className="block text-xs text-[#8a93b2]">
                                 {busy === 'phone'
                                   ? 'Approve twice on your phone: connect, then sign in.'
-                                  : 'Scan a QR code with MetaMask, Trust Wallet, Rainbow or others.'}
+                                  : 'MetaMask, Trust Wallet, Rainbow and others. Scan a code, or open the app.'}
                               </span>
                             </span>
                             {busy === 'phone' ? (
@@ -428,14 +447,27 @@ export function ConnectWallet({
                           </button>
                         </li>
                       ) : null}
-                      {PrivyConnect ? (
+                      {PRIVY ? (
                         <li>
-                          <PrivyConnect
+                          <button
+                            type="button"
                             disabled={busy !== null}
-                            onWallet={(p, address) => {
-                              void viaProvider('privy', p, address);
+                            onClick={() => {
+                              void viaProvider('privy', connectPrivyWallet);
                             }}
-                          />
+                            className={row}
+                          >
+                            <Mail className="size-7 p-1 text-[#a78bfa]" aria-hidden />
+                            <span className="flex-1">
+                              <span className="block font-medium">Privy: email or Google</span>
+                              <span className="block text-xs text-[#8a93b2]">
+                                Makes a wallet for your account. No seed phrase, no extension.
+                              </span>
+                            </span>
+                            {busy === 'privy' ? (
+                              <Loader2 className="size-4 animate-spin text-[#22d3ee]" aria-hidden />
+                            ) : null}
+                          </button>
                         </li>
                       ) : null}
                       {stored ? (
@@ -460,7 +492,7 @@ export function ConnectWallet({
                         </li>
                       ) : null}
                     </ul>
-                    {wallets.length === 0 && !PrivyConnect && !PHONE_WALLETS ? (
+                    {wallets.length === 0 && !PRIVY && !PHONE_WALLETS ? (
                       <p className="mt-3 text-xs text-[#8a93b2]">
                         Already use crypto? Install{' '}
                         <a

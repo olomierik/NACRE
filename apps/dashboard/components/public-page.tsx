@@ -14,7 +14,7 @@ export function PublicPage({
 }) {
   return (
     <div className="landing min-h-screen">
-      <main className={`mx-auto ${width} px-6 py-10`}>
+      <main className={`mx-auto ${width} px-4 py-8 sm:px-6 sm:py-10`}>
         <p className="hud-label">{label}</p>
         <h1 className="mt-2 text-3xl font-semibold">{title}</h1>
         {intro ? <div className="mt-2 max-w-3xl text-[var(--l-dim)]">{intro}</div> : null}

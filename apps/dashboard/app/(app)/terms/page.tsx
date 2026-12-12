@@ -53,6 +53,10 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
     body: 'Wallets, blockchains, oracles, decentralized exchanges and marketplace services are run by others. We do not control them and are not responsible for their availability, fees or conduct.',
   },
   {
+    title: 'Email and Google sign-in',
+    body: 'If you connect with an email or Google account, Privy (privy.io) creates and protects that wallet and holds the email address. Privex Labs receives only the wallet address.',
+  },
+  {
     title: 'Software credits',
     body: (
       <>

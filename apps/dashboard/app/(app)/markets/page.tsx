@@ -16,7 +16,7 @@ export default function Markets() {
       <Suspense fallback={<div className="h-9 border-b border-[var(--l-line)]" />}>
         <LiveTicker />
       </Suspense>
-      <main className="mx-auto max-w-7xl px-6 py-10">
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
         <p className="hud-label">Live markets</p>
         <h1 className="mt-2 text-3xl font-semibold">Oracle prices, read on chain</h1>
         <p className="mt-2 max-w-2xl text-[var(--l-dim)]">
