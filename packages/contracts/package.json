@@ -1,0 +1,35 @@
+{
+  "name": "@aetherpay/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AetherVault: on-chain trading vault (UNAUDITED). Solidity source, tests, and the ABI + bytecode for apps.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "compile": "hardhat build",
+    "generate": "hardhat build && node scripts/export.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "test": "hardhat test"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-network-helpers": "3.0.12",
+    "@nomicfoundation/hardhat-node-test-runner": "3.1.3",
+    "@nomicfoundation/hardhat-viem": "3.1.1",
+    "@nomicfoundation/hardhat-viem-assertions": "3.1.6",
+    "@openzeppelin/contracts": "5.6.1",
+    "hardhat": "3.25.0",
+    "viem": "2.58.12"
+  }
+}

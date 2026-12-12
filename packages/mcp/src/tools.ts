@@ -56,7 +56,7 @@ interface OrderView {
   status: string;
   mode?: string;
   orderId?: string;
-  live?: { wallet: string; transactions: unknown[]; expiresAt: string };
+  live?: { chainId?: number; wallet: string; transactions: unknown[]; expiresAt: string };
   wouldFill?: boolean;
   code?: string;
   reason?: string;
@@ -70,7 +70,7 @@ function orderSummary(o: OrderView): string {
       : `Preview: refused (${o.code ?? ''}): ${o.reason ?? ''}`;
   }
   if (o.status === 'awaiting_signature' && o.live) {
-    return `LIVE swap ready: sign and send the ${String(o.live.transactions.length)} transaction(s) in "live.transactions" in order from ${o.live.wallet} on Arbitrum One before ${o.live.expiresAt}, then call order_confirm with orderId ${o.orderId ?? ''} and the swap's tx hash. Nothing is filled until it is confirmed on chain.`;
+    return `LIVE swap ready: sign and send the ${String(o.live.transactions.length)} transaction(s) in "live.transactions" in order from ${o.live.wallet} on ${o.live.chainId === 4663 ? 'Robinhood Chain (4663)' : 'Arbitrum One (42161)'} before ${o.live.expiresAt}, then call order_confirm with orderId ${o.orderId ?? ''} and the swap's tx hash. Nothing is filled until it is confirmed on chain.`;
   }
   if (o.status === 'expired')
     return 'Expired: the swap was not sent before its deadline. Nothing was filled.';

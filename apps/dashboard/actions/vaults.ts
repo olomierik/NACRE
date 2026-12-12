@@ -11,7 +11,7 @@ import {
   type Loosening,
 } from '@aetherpay/core';
 import { botConfigSchema } from '@aetherpay/core';
-import { confirmLiveOrder, placeOrder, setTradeMode } from '@aetherpay/db';
+import { confirmLiveOrder, placeOrder, setTradeMode, setVaultContract } from '@aetherpay/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { audit, requireProject } from '@/lib/access';
@@ -278,7 +278,7 @@ export async function setVaultMode(
     let budgetMicros: bigint | undefined;
     if (mode === 'LIVE') {
       try {
-        budgetMicros = parseUsd(str(form, 'budget').replace(/[$,s]/g, ''));
+        budgetMicros = parseUsd(str(form, 'budget').replace(/[$,\s]/g, ''));
       } catch {
         return { error: 'Budget: a USD amount such as 500' };
       }
@@ -310,14 +310,14 @@ export async function saveBot(
     const { user } = await requireProject(projectId, 'ADMIN');
     const params: Record<string, number> = {};
     for (const [k, v] of form.entries()) {
-      if (k.startsWith('p_') && typeof v === 'string' && /^d{1,4}$/.test(v))
+      if (k.startsWith('p_') && typeof v === 'string' && /^\d{1,4}$/.test(v))
         params[k.slice(2)] = Number(v);
     }
     const parsed = botConfigSchema.safeParse({
       strategy: str(form, 'strategy'),
       params,
       symbol: str(form, 'symbol').toUpperCase(),
-      orderUsd: str(form, 'orderUsd').replace(/[$,s]/g, ''),
+      orderUsd: str(form, 'orderUsd').replace(/[$,\s]/g, ''),
       enabled: str(form, 'enabled') === 'on',
     });
     if (!parsed.success) return { error: 'Check the strategy, market and order size (e.g. 100)' };
@@ -359,5 +359,38 @@ export async function confirmOwnerSwap(
       : { error: r.reason ?? 'Not filled' };
   } catch (err) {
     return { error: fail(err).error ?? 'Could not confirm' };
+  }
+}
+
+/** The owner deployed (or removed) the vault's on-chain contract on a chain: check and save it. */
+export async function saveVaultContract(
+  projectId: string,
+  vaultId: string,
+  chainId: number,
+  txHash: string | null,
+): Promise<{ ok?: string; error?: string }> {
+  try {
+    const { user } = await requireProject(projectId, 'ADMIN');
+    const r = await setVaultContract(prisma, liveChain(), {
+      vaultId,
+      projectId,
+      userId: user.id,
+      chainId,
+      txHash,
+    });
+    await audit(
+      projectId,
+      user.id,
+      r.address ? 'vault.contract' : 'vault.contract_removed',
+      vaultId,
+    );
+    revalidatePath(`${path(projectId)}/${vaultId}`);
+    return {
+      ok: r.address
+        ? `Vault contract ${r.address} verified and linked. LIVE orders on this chain now go through it.`
+        : 'Vault contract unlinked.',
+    };
+  } catch (err) {
+    return { error: fail(err).error ?? 'Could not save the contract' };
   }
 }

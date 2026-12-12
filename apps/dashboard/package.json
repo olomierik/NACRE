@@ -14,6 +14,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@aetherpay/contracts": "workspace:*",
     "@aetherpay/core": "workspace:*",
     "@aetherpay/db": "workspace:*",
     "@aetherpay/policy-compiler": "workspace:*",

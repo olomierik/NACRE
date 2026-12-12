@@ -5,13 +5,7 @@ import {
   ROBINHOOD_CHAIN_ID,
   SeriesCache,
 } from '@aetherpay/core';
-import {
-  createPrisma,
-  LIVE_CHAIN_ID,
-  loadEncryptionKey,
-  PriceSource,
-  viemLiveChain,
-} from '@aetherpay/db';
+import { createPrisma, loadEncryptionKey, PriceSource, viemLiveChain } from '@aetherpay/db';
 import { parseFacilitatorList, X402_ORG_FACILITATOR } from '@aetherpay/router';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
@@ -68,7 +62,7 @@ setInterval(() => {
   for (const s of FEATURED_SYMBOLS) void series.get(s);
 }, 30 * 60_000).unref();
 
-const live = viemLiveChain(prices.rpcUrls(LIVE_CHAIN_ID));
+const live = viemLiveChain((id) => prices.rpcUrls(id));
 const bots = env.RUN_BOTS ? startBots({ prisma, prices, series, live, logger }) : null;
 
 const app = createApp({

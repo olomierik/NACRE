@@ -16,7 +16,6 @@ import {
 } from '@aetherpay/core';
 import {
   confirmLiveOrder,
-  LIVE_CHAIN_ID,
   placeOrder,
   PriceSource,
   tradeVaultStatus,
@@ -67,7 +66,7 @@ export interface AppDeps {
   board?: MarketBoard;
   /** Long oracle histories for backtests. Default: built on `prices`. */
   series?: SeriesCache;
-  /** Arbitrum access for LIVE trade vaults. Default: viem over the public endpoints. */
+  /** Arbitrum + Robinhood Chain access for LIVE trade vaults. Default: viem over the public endpoints. */
   live?: LiveChain;
 }
 
@@ -125,7 +124,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
   const prices = deps.prices ?? new PriceSource();
   const board = deps.board ?? new MarketBoard({ rpcUrls: (id) => prices.rpcUrls(id) });
   const series = deps.series ?? new SeriesCache({ rpcUrls: (id) => prices.rpcUrls(id) });
-  const live = deps.live ?? viemLiveChain(prices.rpcUrls(LIVE_CHAIN_ID));
+  const live = deps.live ?? viemLiveChain((id) => prices.rpcUrls(id));
 
   app.use('*', async (c, next) => {
     const requestId = c.req.header('x-request-id')?.slice(0, 64) ?? randomUUID();

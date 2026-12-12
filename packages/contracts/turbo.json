@@ -1,0 +1,19 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "compile": {
+      "outputs": ["artifacts/**", "cache/**"]
+    },
+    "typecheck": {
+      "dependsOn": ["^build", "compile"]
+    },
+    "lint": {
+      "dependsOn": ["^build", "compile"]
+    },
+    "test": {
+      "dependsOn": ["^build", "compile"],
+      "outputs": []
+    }
+  }
+}

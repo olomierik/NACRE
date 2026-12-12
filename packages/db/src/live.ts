@@ -1,6 +1,7 @@
 /**
- * LIVE trading for trade vaults: real swaps on Uniswap v3 on Arbitrum One, signed by the
- * agent's own wallet. AetherPay never holds keys: the server checks the sealed rules,
+ * LIVE trading for trade vaults: real swaps on Uniswap v3, signed by the agent's own wallet.
+ * Two venues: Arbitrum One (crypto, priced in USDC) and Robinhood Chain (stock tokens, priced
+ * in USDG). AetherPay never holds keys: the server checks the sealed rules,
  * builds the exact transaction, and the agent signs and sends it. The fill is recorded
  * only after the mined transaction is verified on chain (sender, router, exact calldata,
  * success, and the token transfers it actually made).
@@ -9,7 +10,7 @@
  * https://developers.uniswap.org/contracts/v3/reference/deployments/arbitrum-deployments
  * and checked on chain on 2026-12-11 (router.factory() and quoter.factory() return the
  * factory below; token symbol()/decimals() match). Native USDC per Circle:
- * https://developers.circle.com/stablecoins/usdc-contract-addresses. See docs/DECISIONS.md.
+ * https://developers.circle.com/stablecoins/usdc-contract-addresses. See docs/vaults.md.
  *
  * SwapRouter02's exactInputSingle takes no deadline; the deadline is enforced by wrapping
  * it in multicall(uint256 deadline, bytes[]) (Uniswap swap-router-contracts:
@@ -20,6 +21,7 @@ import {
   decodeEventLog,
   encodeFunctionData,
   fallback,
+  formatUnits,
   getAddress,
   http,
   isAddress,
@@ -27,9 +29,13 @@ import {
   type Hex,
   type PublicClient,
 } from 'viem';
-import { arbitrum } from 'viem/chains';
+import { MARKET_SEEDS } from '@aetherpay/core';
+import { aetherVaultAbi, aetherVaultBytecode } from '@aetherpay/contracts';
+import { arbitrum, robinhood } from 'viem/chains';
 
+/** The original LIVE venue (Arbitrum One); stock tokens trade on ROBINHOOD_LIVE_CHAIN_ID. */
 export const LIVE_CHAIN_ID = 42161;
+export const ROBINHOOD_LIVE_CHAIN_ID = 4663;
 /**
  * Uniswap v3 on Arbitrum One, from
  * https://developers.uniswap.org/contracts/v3/reference/deployments/arbitrum-deployments
@@ -42,9 +48,24 @@ export const UNISWAP = {
   quoterV2: '0x61fFE014bA17989E743c5F6cB21bF9697530B21e',
 } as const;
 
+/**
+ * Uniswap v3 on Robinhood Chain (4663), from
+ * https://developers.uniswap.org/docs/protocols/v3/deployments/v3-robinhood-chain-deployments
+ * Checked on chain 2026-12-12 (block 136014272): SwapRouter02.factory() and QuoterV2.factory()
+ * return this factory, and SwapRouter02.WETH9() is Robinhood's WETH
+ * (0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73, https://docs.robinhood.com/chain/contracts).
+ */
+export const UNISWAP_ROBINHOOD = {
+  factory: '0x1f7d7550B1b028f7571E69A784071F0205FD2EfA',
+  swapRouter02: '0xCaf681a66D020601342297493863E78C959E5cb2',
+  quoterV2: '0x33e885eD0Ec9bF04EcfB19341582aADCb4c8A9E7',
+} as const;
+
 export interface LiveToken {
   address: `0x${string}`;
   decimals: number;
+  /** Chain the token trades on. Default Arbitrum One. */
+  chainId?: number;
 }
 
 /**
@@ -54,7 +75,81 @@ export interface LiveToken {
 export const LIVE_USDC: LiveToken = {
   address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
   decimals: 6,
+  chainId: LIVE_CHAIN_ID,
 };
+
+/**
+ * Global Dollar (USDG) on Robinhood Chain, listed at https://docs.robinhood.com/chain/contracts.
+ * symbol() "USDG", decimals() 6 on chain 2026-12-12; the stock-token pools quote against it.
+ * Treated as $1 like USDC, so token units are micro-USD.
+ */
+export const LIVE_USDG: LiveToken = {
+  address: '0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168',
+  decimals: 6,
+  chainId: ROBINHOOD_LIVE_CHAIN_ID,
+};
+
+/** A chain LIVE swaps run on: its Uniswap v3 contracts and the dollar token it trades against. */
+export interface LiveVenue {
+  chainId: number;
+  name: string;
+  router: `0x${string}`;
+  quoter: `0x${string}`;
+  cash: LiveToken;
+  cashSymbol: string;
+  explorer: string;
+}
+
+export const LIVE_VENUES: Readonly<Record<number, LiveVenue>> = {
+  [LIVE_CHAIN_ID]: {
+    chainId: LIVE_CHAIN_ID,
+    name: 'Arbitrum',
+    router: UNISWAP.swapRouter02,
+    quoter: UNISWAP.quoterV2,
+    cash: LIVE_USDC,
+    cashSymbol: 'USDC',
+    explorer: 'https://arbiscan.io',
+  },
+  [ROBINHOOD_LIVE_CHAIN_ID]: {
+    chainId: ROBINHOOD_LIVE_CHAIN_ID,
+    name: 'Robinhood Chain',
+    router: UNISWAP_ROBINHOOD.swapRouter02,
+    quoter: UNISWAP_ROBINHOOD.quoterV2,
+    cash: LIVE_USDG,
+    cashSymbol: 'USDG',
+    explorer: 'https://robinhoodchain.blockscout.com',
+  },
+};
+
+/**
+ * Stock tokens that can trade LIVE. Token addresses come from the market list (Robinhood's
+ * registry, see @aetherpay/core markets). Checked on chain 2026-12-12: each has a Uniswap v3
+ * USDG pool on Robinhood Chain whose QuoterV2 quote for $1000 was within 0.6% of the
+ * Chainlink price (COIN 1.9%); other stocks had no usable pool and stay PAPER.
+ */
+export const LIVE_STOCK_SYMBOLS = [
+  'TSLA',
+  'NVDA',
+  'AAPL',
+  'MSFT',
+  'GOOGL',
+  'AMZN',
+  'META',
+  'PLTR',
+  'COIN',
+] as const;
+
+const stockTokens: Record<string, LiveToken> = {};
+for (const s of LIVE_STOCK_SYMBOLS) {
+  const m = MARKET_SEEDS.find((x) => x.symbol === s);
+  // Robinhood stock tokens have 18 decimals (decimals() read on chain 2026-12-12).
+  if (m?.token)
+    stockTokens[s] = {
+      address: m.token as `0x${string}`,
+      decimals: 18,
+      chainId: ROBINHOOD_LIVE_CHAIN_ID,
+    };
+}
 
 /**
  * Markets that can trade LIVE, and the Arbitrum token each one swaps into. Checked on chain
@@ -68,7 +163,36 @@ export const LIVE_TOKENS: Readonly<Record<string, LiveToken>> = {
   LINK: { address: '0xf97f4df75117a78c1A5a0DBb814Af92458539FB4', decimals: 18 },
   UNI: { address: '0xFa7F8980b0f1E64A2062791cc3b0871572f1F7f0', decimals: 18 },
   AAVE: { address: '0xba5DdD1f9d7F570dc94a51479a000E3BCE967196', decimals: 18 },
+  ...stockTokens,
 };
+
+/**
+ * Chainlink feeds an on-chain vault (AetherVault) checks prices against. They must be on the
+ * vault's own chain. Arbitrum One: the standard proxies from Chainlink's feed directory
+ * (https://reference-data-directory.vercel.app/feeds-ethereum-mainnet-arbitrum-1.json, paths
+ * eth-usd, btc-usd, link-usd, uni-usd, aave-usd; read 2026-12-12). Stocks: the Robinhood Chain
+ * feeds from the market list.
+ */
+export const VAULT_FEEDS: Readonly<Record<string, `0x${string}`>> = (() => {
+  const out: Record<string, `0x${string}`> = {
+    ETH: '0x639Fe6ab55C921f74e7fac1ee960C0B6293ba612',
+    BTC: '0x6ce185860a4963106506C203335A2910413708e9',
+    LINK: '0x86E53CF1B870786351Da77A57575e79CB55812CB',
+    UNI: '0x9C917083fDb403ab5ADbEC26Ee294f6EcAda2720',
+    AAVE: '0xaD1d5344AaDE45F43E596773Bcc4c423EAbdD034',
+  };
+  for (const s of LIVE_STOCK_SYMBOLS) {
+    const m = MARKET_SEEDS.find((x) => x.symbol === s);
+    if (m) out[s] = m.feed as `0x${string}`;
+  }
+  return out;
+})();
+
+/** The venue a LIVE market trades on. */
+export function venueFor(symbol: string): LiveVenue | null {
+  const t = LIVE_TOKENS[symbol];
+  return t ? (LIVE_VENUES[t.chainId ?? LIVE_CHAIN_ID] ?? null) : null;
+}
 
 export const LIVE_SYMBOLS = Object.keys(LIVE_TOKENS);
 const FEE_TIERS = [100, 500, 3000, 10000] as const;
@@ -131,6 +255,8 @@ export interface TxRequest {
 export interface LiveSwapPlan {
   chainId: number;
   wallet: `0x${string}`;
+  /** Set when the swap runs through the vault's AetherVault (which holds the funds). */
+  contract?: `0x${string}`;
   side: 'buy' | 'sell';
   symbol: string;
   tokenIn: `0x${string}`;
@@ -151,33 +277,70 @@ export interface LiveSwapPlan {
 /** Chain access, injectable for tests. */
 export interface LiveChain {
   bestQuote(
+    chainId: number,
     tokenIn: `0x${string}`,
     tokenOut: `0x${string}`,
     amountIn: bigint,
   ): Promise<{ amountOut: bigint; fee: number } | null>;
-  allowance(token: `0x${string}`, owner: `0x${string}`, spender: `0x${string}`): Promise<bigint>;
-  balance(token: `0x${string}`, owner: `0x${string}`): Promise<bigint>;
-  transaction(hash: Hex): Promise<{
+  allowance(
+    chainId: number,
+    token: `0x${string}`,
+    owner: `0x${string}`,
+    spender: `0x${string}`,
+  ): Promise<bigint>;
+  balance(chainId: number, token: `0x${string}`, owner: `0x${string}`): Promise<bigint>;
+  transaction(
+    chainId: number,
+    hash: Hex,
+  ): Promise<{
     from: string;
     to: string | null;
     input: Hex;
     status: 'success' | 'reverted';
     logs: { address: string; topics: Hex[]; data: Hex }[];
+    /** Set when the transaction created a contract. */
+    contractAddress?: string | null;
   } | null>;
+  /** An AetherVault's current settings (null if it does not answer like one). */
+  readVault(chainId: number, address: `0x${string}`): Promise<VaultContractState | null>;
 }
 
-export function viemLiveChain(rpcUrls: readonly string[]): LiveChain {
-  const client: PublicClient = createPublicClient({
-    chain: arbitrum,
-    transport: fallback(rpcUrls.map((u) => http(u, { timeout: 8_000, retryCount: 1 }))),
-  });
+export interface VaultContractState {
+  owner: `0x${string}`;
+  agent: `0x${string}`;
+  router: `0x${string}`;
+  quote: `0x${string}`;
+  paused: boolean;
+}
+
+/** Viem access to every LIVE venue; `rpcUrls` gives each chain's endpoints in order. */
+export function viemLiveChain(rpcUrls: (chainId: number) => readonly string[]): LiveChain {
+  const clients = new Map<number, PublicClient>();
+  const clientFor = (chainId: number): PublicClient => {
+    let c = clients.get(chainId);
+    if (!c) {
+      const chain = chainId === ROBINHOOD_LIVE_CHAIN_ID ? robinhood : arbitrum;
+      if (chain.id !== chainId) throw new Error(`No LIVE venue on chain ${String(chainId)}`);
+      c = createPublicClient({
+        chain,
+        transport: fallback(
+          rpcUrls(chainId).map((u) => http(u, { timeout: 8_000, retryCount: 1 })),
+        ),
+      });
+      clients.set(chainId, c);
+    }
+    return c;
+  };
   return {
-    async bestQuote(tokenIn, tokenOut, amountIn) {
+    async bestQuote(chainId, tokenIn, tokenOut, amountIn) {
+      const venue = LIVE_VENUES[chainId];
+      if (!venue) return null;
+      const client = clientFor(chainId);
       let best: { amountOut: bigint; fee: number } | null = null;
       for (const fee of FEE_TIERS) {
         try {
           const { result } = await client.simulateContract({
-            address: UNISWAP.quoterV2,
+            address: venue.quoter,
             abi: QUOTER_ABI,
             functionName: 'quoteExactInputSingle',
             args: [{ tokenIn, tokenOut, amountIn, fee, sqrtPriceLimitX96: 0n }],
@@ -189,22 +352,23 @@ export function viemLiveChain(rpcUrls: readonly string[]): LiveChain {
       }
       return best;
     },
-    allowance: (token, owner, spender) =>
-      client.readContract({
+    allowance: (chainId, token, owner, spender) =>
+      clientFor(chainId).readContract({
         address: token,
         abi: ERC20_ABI,
         functionName: 'allowance',
         args: [owner, spender],
       }),
-    balance: (token, owner) =>
-      client.readContract({
+    balance: (chainId, token, owner) =>
+      clientFor(chainId).readContract({
         address: token,
         abi: ERC20_ABI,
         functionName: 'balanceOf',
         args: [owner],
       }),
-    async transaction(hash) {
+    async transaction(chainId, hash) {
       try {
+        const client = clientFor(chainId);
         const [tx, receipt] = await Promise.all([
           client.getTransaction({ hash }),
           client.getTransactionReceipt({ hash }),
@@ -219,7 +383,25 @@ export function viemLiveChain(rpcUrls: readonly string[]): LiveChain {
             topics: l.topics as Hex[],
             data: l.data,
           })),
+          contractAddress: receipt.contractAddress ?? null,
         };
+      } catch {
+        return null;
+      }
+    },
+    async readVault(chainId, address) {
+      try {
+        const client = clientFor(chainId);
+        const read = <F extends 'owner' | 'agent' | 'router' | 'quote' | 'paused'>(f: F) =>
+          client.readContract({ address, abi: aetherVaultAbi, functionName: f });
+        const [owner, agent, router, quote, paused] = await Promise.all([
+          read('owner'),
+          read('agent'),
+          read('router'),
+          read('quote'),
+          read('paused'),
+        ]);
+        return { owner, agent, router, quote, paused };
       } catch {
         return null;
       }
@@ -240,22 +422,40 @@ export async function planLiveSwap(
     oraclePriceE8: bigint;
     now: Date;
     slippageBps?: number;
+    /** The vault's AetherVault on this market's chain: funds sit there and swaps go through it. */
+    contract?: `0x${string}`;
   },
 ): Promise<{ ok: true; plan: LiveSwapPlan } | { ok: false; code: string; reason: string }> {
   const token = LIVE_TOKENS[input.symbol];
-  if (!token) return { ok: false, code: 'LIVE_VENUE', reason: `${input.symbol} has no live venue` };
+  const venue = venueFor(input.symbol);
+  if (!token || !venue)
+    return { ok: false, code: 'LIVE_VENUE', reason: `${input.symbol} has no live venue` };
   const buy = input.side === 'buy';
-  const tokenIn = buy ? LIVE_USDC : token;
-  const tokenOut = buy ? token : LIVE_USDC;
+  const tokenIn = buy ? venue.cash : token;
+  const tokenOut = buy ? token : venue.cash;
   const amountIn = buy ? (input.micros ?? 0n) : toTokenUnits(input.qty18 ?? 0n, token.decimals);
   if (amountIn <= 0n) return { ok: false, code: 'BAD_AMOUNT', reason: 'Nothing to swap' };
+  const inSymbol = buy ? venue.cashSymbol : input.symbol;
 
-  const q = await chain.bestQuote(tokenIn.address, tokenOut.address, amountIn);
+  const holder = input.contract ?? input.wallet;
+  const where = input.contract ? 'The vault contract' : 'The wallet';
+  const held = await chain.balance(venue.chainId, tokenIn.address, holder);
+  if (held < amountIn) {
+    return {
+      ok: false,
+      code: 'LIVE_FUNDS',
+      reason: buy
+        ? `${where} holds ${formatUnits(held, tokenIn.decimals)} ${inSymbol} on ${venue.name}, less than this order's ${formatUnits(amountIn, tokenIn.decimals)}`
+        : `${where} holds less ${inSymbol} on ${venue.name} than this sell`,
+    };
+  }
+
+  const q = await chain.bestQuote(venue.chainId, tokenIn.address, tokenOut.address, amountIn);
   if (!q || q.amountOut <= 0n) {
     return {
       ok: false,
       code: 'LIVE_VENUE',
-      reason: `No Uniswap pool can fill this ${input.symbol} order now`,
+      reason: `No Uniswap pool on ${venue.name} can fill this ${input.symbol} order now`,
     };
   }
   const dexPriceE8 = buy
@@ -276,6 +476,43 @@ export async function planLiveSwap(
   const slip = BigInt(input.slippageBps ?? LIVE_SLIPPAGE_BPS);
   const amountOutMin = (q.amountOut * (10_000n - slip)) / 10_000n;
   const deadline = Math.floor(input.now.getTime() / 1000) + LIVE_DEADLINE_SEC;
+  if (input.contract) {
+    // Through the vault contract: it approves the router itself, pays the output back to
+    // itself and enforces its own oracle floor, caps and deadline on chain.
+    const swapData = encodeFunctionData({
+      abi: aetherVaultAbi,
+      functionName: 'swap',
+      args: [tokenIn.address, tokenOut.address, q.fee, amountIn, amountOutMin, BigInt(deadline)],
+    });
+    return {
+      ok: true,
+      plan: {
+        chainId: venue.chainId,
+        wallet: input.wallet,
+        contract: input.contract,
+        side: input.side,
+        symbol: input.symbol,
+        tokenIn: tokenIn.address,
+        tokenOut: tokenOut.address,
+        fee: q.fee,
+        amountIn: amountIn.toString(),
+        quotedOut: q.amountOut.toString(),
+        amountOutMin: amountOutMin.toString(),
+        deadline,
+        dexPriceE8: dexPriceE8.toString(),
+        swapData,
+        transactions: [
+          {
+            to: input.contract,
+            data: swapData,
+            value: '0',
+            chainId: venue.chainId,
+            description: `${buy ? 'Buy' : 'Sell'} ${input.symbol} through the on-chain vault on ${venue.name} (Uniswap fee tier ${q.fee / 10_000}%), valid for ${LIVE_DEADLINE_SEC / 60} minutes`,
+          },
+        ],
+      },
+    };
+  }
   const inner = encodeFunctionData({
     abi: ROUTER_ABI,
     functionName: 'exactInputSingle',
@@ -297,31 +534,36 @@ export async function planLiveSwap(
     args: [BigInt(deadline), [inner]],
   });
   const transactions: TxRequest[] = [];
-  const allowance = await chain.allowance(tokenIn.address, input.wallet, UNISWAP.swapRouter02);
+  const allowance = await chain.allowance(
+    venue.chainId,
+    tokenIn.address,
+    input.wallet,
+    venue.router,
+  );
   if (allowance < amountIn) {
     transactions.push({
       to: tokenIn.address,
       data: encodeFunctionData({
         abi: ERC20_ABI,
         functionName: 'approve',
-        args: [UNISWAP.swapRouter02, amountIn],
+        args: [venue.router, amountIn],
       }),
       value: '0',
-      chainId: LIVE_CHAIN_ID,
-      description: `Approve the Uniswap router to spend exactly this order's ${buy ? 'USDC' : input.symbol}`,
+      chainId: venue.chainId,
+      description: `Approve the Uniswap router to spend exactly this order's ${inSymbol}`,
     });
   }
   transactions.push({
-    to: UNISWAP.swapRouter02,
+    to: venue.router,
     data: swapData,
     value: '0',
-    chainId: LIVE_CHAIN_ID,
-    description: `${buy ? 'Buy' : 'Sell'} ${input.symbol} on Uniswap v3 (fee tier ${q.fee / 10_000}%), valid for ${LIVE_DEADLINE_SEC / 60} minutes`,
+    chainId: venue.chainId,
+    description: `${buy ? 'Buy' : 'Sell'} ${input.symbol} on Uniswap v3 on ${venue.name} (fee tier ${q.fee / 10_000}%), valid for ${LIVE_DEADLINE_SEC / 60} minutes`,
   });
   return {
     ok: true,
     plan: {
-      chainId: LIVE_CHAIN_ID,
+      chainId: venue.chainId,
       wallet: input.wallet,
       side: input.side,
       symbol: input.symbol,
@@ -348,14 +590,19 @@ export async function verifyLiveSwap(
   plan: LiveSwapPlan,
   hash: Hex,
 ): Promise<LiveVerify> {
-  const tx = await chain.transaction(hash);
+  const venue = LIVE_VENUES[plan.chainId];
+  if (!venue) return { ok: false, reason: 'Unknown LIVE chain', final: true };
+  const tx = await chain.transaction(plan.chainId, hash);
   if (!tx) return { ok: false, reason: 'Transaction not found or not mined yet', final: false };
   if (tx.from.toLowerCase() !== plan.wallet.toLowerCase())
     return { ok: false, reason: 'The transaction was not sent by the vault wallet', final: true };
-  if (tx.to?.toLowerCase() !== UNISWAP.swapRouter02.toLowerCase())
+  const target = plan.contract ?? venue.router;
+  if (tx.to?.toLowerCase() !== target.toLowerCase())
     return {
       ok: false,
-      reason: 'The transaction is not a call to the Uniswap router',
+      reason: plan.contract
+        ? 'The transaction is not a call to the vault contract'
+        : 'The transaction is not a call to the Uniswap router',
       final: true,
     };
   if (tx.input.toLowerCase() !== plan.swapData.toLowerCase())
@@ -364,7 +611,7 @@ export async function verifyLiveSwap(
     return { ok: false, reason: 'The swap reverted on chain', final: true };
   let amountIn = 0n;
   let amountOut = 0n;
-  const wallet = plan.wallet.toLowerCase();
+  const wallet = (plan.contract ?? plan.wallet).toLowerCase();
   for (const log of tx.logs) {
     const addr = log.address.toLowerCase();
     if (addr !== plan.tokenIn.toLowerCase() && addr !== plan.tokenOut.toLowerCase()) continue;
@@ -390,4 +637,56 @@ export async function verifyLiveSwap(
       final: true,
     };
   return { ok: true, amountIn, amountOut };
+}
+
+/** Dollar tokens across every LIVE venue (USDC + USDG), in micro-USD. */
+export async function liveCash(
+  chain: LiveChain,
+  wallet: `0x${string}`,
+  /** Vault contracts by chain: where one is registered, its balance counts instead. */
+  contracts: Readonly<Record<number, `0x${string}`>> = {},
+): Promise<{ totalMicros: bigint; byVenue: { venue: LiveVenue; micros: bigint }[] }> {
+  const byVenue = await Promise.all(
+    Object.values(LIVE_VENUES).map(async (venue) => ({
+      venue,
+      micros: await chain.balance(
+        venue.chainId,
+        venue.cash.address,
+        contracts[venue.chainId] ?? wallet,
+      ),
+    })),
+  );
+  return { totalMicros: byVenue.reduce((a, b) => a + b.micros, 0n), byVenue };
+}
+
+export type VaultDeployment =
+  { ok: true; address: `0x${string}`; state: VaultContractState } | { ok: false; reason: string };
+
+/**
+ * Checks that `hash` deployed an unmodified AetherVault on `chainId` for this venue: the
+ * creation code is exactly the compiled contract (constructor arguments follow it), and the
+ * deployed vault trades on that chain's Uniswap router against its dollar token.
+ */
+export async function verifyVaultDeployment(
+  chain: LiveChain,
+  chainId: number,
+  hash: Hex,
+): Promise<VaultDeployment> {
+  const venue = LIVE_VENUES[chainId];
+  if (!venue) return { ok: false, reason: 'No LIVE venue on that chain' };
+  const tx = await chain.transaction(chainId, hash);
+  if (!tx) return { ok: false, reason: 'Transaction not found or not mined yet' };
+  if (tx.status !== 'success') return { ok: false, reason: 'The deployment reverted' };
+  if (tx.to !== null || !tx.contractAddress)
+    return { ok: false, reason: 'That transaction did not create a contract' };
+  if (!tx.input.toLowerCase().startsWith(aetherVaultBytecode.toLowerCase()))
+    return { ok: false, reason: 'The contract is not the AetherPay vault contract' };
+  const address = getAddress(tx.contractAddress);
+  const state = await chain.readVault(chainId, address);
+  if (!state) return { ok: false, reason: 'Could not read the vault contract; try again' };
+  if (state.router.toLowerCase() !== venue.router.toLowerCase())
+    return { ok: false, reason: `The vault does not use the Uniswap router on ${venue.name}` };
+  if (state.quote.toLowerCase() !== venue.cash.address.toLowerCase())
+    return { ok: false, reason: `The vault is not funded in ${venue.cashSymbol}` };
+  return { ok: true, address, state };
 }
