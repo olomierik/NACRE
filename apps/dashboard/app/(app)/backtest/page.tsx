@@ -110,9 +110,9 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
                 <thead className="text-left text-[var(--l-dim)]">
                   <tr>
                     <th className="px-5 py-2 font-normal">Market</th>
-                    <th className="py-2 font-normal">Picked strategy</th>
-                    <th className="py-2 text-right font-normal">Unseen period</th>
-                    <th className="py-2 text-right font-normal">Buy and hold</th>
+                    <th className="hidden py-2 font-normal sm:table-cell">Picked strategy</th>
+                    <th className="py-2 text-right font-normal">Unseen</th>
+                    <th className="py-2 text-right font-normal">Buy &amp; hold</th>
                     <th className="py-2 pr-5 text-right font-normal">Edge</th>
                   </tr>
                 </thead>
@@ -140,7 +140,7 @@ export default async function Backtest({ searchParams }: { searchParams: Promise
                               {b.symbol}
                             </Link>
                           </td>
-                          <td className="py-2 text-[var(--l-dim)]">
+                          <td className="hidden py-2 text-[var(--l-dim)] sm:table-cell">
                             {STRATEGIES.find((x) => x.id === b.wf.pick)?.name}
                           </td>
                           <td className={`py-2 text-right font-mono ${tone(b.wf.outSampleBps)}`}>

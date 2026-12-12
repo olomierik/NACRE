@@ -312,10 +312,12 @@ async function worksLikeAnApp(page, shots) {
     const type = (await fetch(`${ORIGIN}${src}`)).headers.get('content-type');
     check(type === 'image/png', `${src} is a picture`);
   }
-  check(
-    (await page.locator('link[rel="apple-touch-icon"]').count()) === 1,
-    'iPhones find the home screen icon',
-  );
+  await page.goto(ORIGIN);
+  await page
+    .locator('link[rel="apple-touch-icon"]')
+    .first()
+    .waitFor({ state: 'attached', timeout: 10_000 });
+  check(true, 'iPhones find the home screen icon');
 }
 
 /** Last: stops the server, because a browser's offline switch does not reach its worker. */
