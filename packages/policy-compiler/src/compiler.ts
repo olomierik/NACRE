@@ -56,6 +56,7 @@ Fields:
   "Only X" goes in allow. "Never X" / "block X" / "not X" goes in deny.
 - schedule: when payments are allowed. timezone is an IANA name (default "UTC"). days: 0 = Sunday ... 6 = Saturday. startHour (0-23) and endHour (1-24) make the allowed window [startHour, endHour). Business hours = 9 to 17, weekdays = [1,2,3,4,5].
 - testnetOnly: true if the user wants no mainnet (real money) payments.
+- requireBond: set when the user wants the agent to pay only APIs backed by a bonded guarantee (a USDC bond that pays buyers back when the API breaks its promise), e.g. "only pay bonded APIs". minBondUsd = smallest acceptable bond as a decimal string without "$" (e.g. "5000"), minUptimePct = smallest acceptable uptime over the last 30 days in percent (e.g. 99.5); null when not mentioned. A bond amount is not a spending limit.
 - explanation: one short sentence per rule you set, saying in plain English what it does.
 - unsupported: anything the user asked for that these fields cannot express (for example per-merchant budgets, approvals by a human, refunds), quoted or paraphrased briefly. Do not approximate those with other rules.
 
@@ -202,6 +203,13 @@ export function normalize(
   };
   if (w.rateLimit) candidate.rateLimit = w.rateLimit;
   if (w.testnetOnly === true) candidate.testnetOnly = true;
+  if (w.requireBond) {
+    const rb: Record<string, unknown> = {};
+    const minBond = w.requireBond.minBondUsd?.replace(/[$,\s]/g, '');
+    if (minBond) rb.minBondUsd = minBond;
+    if (w.requireBond.minUptimePct !== null) rb.minUptimePct = w.requireBond.minUptimePct;
+    candidate.requireBond = rb;
+  }
   if (w.schedule) {
     const s = w.schedule;
     const schedule: Record<string, unknown> = { timezone: s.timezone || 'UTC' };

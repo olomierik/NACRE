@@ -39,11 +39,23 @@ export function spendRulesFromForm(form: FormData): Parsed<SpendVaultRules> {
   const domains = list(form, 'domains');
   const payTo = list(form, 'payTo');
   const approvalAbove = money(form, 'approvalAbove');
+  const minBondUsd = money(form, 'minBondUsd');
+  const uptime = val(form, 'minUptimePct').replace(/%$/, '');
+  const minUptimePct = uptime === '' ? undefined : Number(uptime);
+  // Bond fields without the checkbox still mean "bonded only": better than silently dropping them.
+  const requireBond =
+    form.get('requireBond') || minBondUsd !== undefined || minUptimePct !== undefined
+      ? {
+          ...(minBondUsd === undefined ? {} : { minBondUsd }),
+          ...(minUptimePct === undefined ? {} : { minUptimePct }),
+        }
+      : undefined;
   const r = spendVaultRulesSchema.safeParse({
     policy: {
       limits,
       allow: { ...(domains ? { domains } : {}), ...(payTo ? { payTo } : {}) },
       ...(form.get('testnetOnly') ? { testnetOnly: true } : {}),
+      ...(requireBond ? { requireBond } : {}),
     },
     ...(approvalAbove === undefined ? {} : { approvalAbove }),
   });
@@ -69,6 +81,16 @@ export function describeSpendRules(r: SpendVaultRules): string[] {
   if (r.policy.allow.domains) out.push(`Only these sites: ${r.policy.allow.domains.join(', ')}`);
   if (r.policy.allow.payTo) out.push(`Only these recipients: ${r.policy.allow.payTo.join(', ')}`);
   if (r.policy.testnetOnly) out.push('Test networks only');
+  const rb = r.policy.requireBond;
+  if (rb) {
+    const extra = [
+      rb.minBondUsd === undefined ? '' : `a bond of at least $${rb.minBondUsd}`,
+      rb.minUptimePct === undefined
+        ? ''
+        : `at least ${String(rb.minUptimePct)}% uptime over 30 days`,
+    ].filter(Boolean);
+    out.push(`Only bonded APIs${extra.length > 0 ? ` with ${extra.join(' and ')}` : ''}`);
+  }
   if (r.approvalAbove !== undefined)
     out.push(`A person approves anything above $${r.approvalAbove}`);
   if (out.length === 0) out.push('No limits yet');

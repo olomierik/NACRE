@@ -38,6 +38,9 @@ export const wirePolicySchema = z.strictObject({
     })
     .nullable(),
   testnetOnly: z.boolean().nullable(),
+  requireBond: z
+    .strictObject({ minBondUsd: nullableString, minUptimePct: z.number().nullable() })
+    .nullable(),
   /** One short sentence per rule, in plain English, saying what was understood. */
   explanation: z.array(z.string()),
   /** Parts of the request that cannot be expressed as a policy rule. */

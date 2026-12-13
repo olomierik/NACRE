@@ -95,6 +95,18 @@ export function spendLoosenings(from: SpendVaultRules, to: SpendVaultRules): Loo
     }
   }
   c.stayOn('testnetOnly', a.testnetOnly, b.testnetOnly);
+  if (a.requireBond) {
+    const rb = b.requireBond;
+    if (!rb) c.add('requireBond', 'bonded APIs only', 'any API');
+    else {
+      const minA = usd(a.requireBond.minBondUsd);
+      const minB = usd(rb.minBondUsd);
+      if (minA !== undefined && (minB === undefined || minB < minA)) {
+        c.add('requireBond.minBondUsd', a.requireBond.minBondUsd, rb.minBondUsd ?? 'none');
+      }
+      c.min('requireBond.minUptimePct', a.requireBond.minUptimePct, rb.minUptimePct);
+    }
+  }
   c.max('approvalAbove', usd(from.approvalAbove), usd(to.approvalAbove));
   return c.items;
 }

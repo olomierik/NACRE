@@ -151,6 +151,12 @@ when it matches the payment, request and status (otherwise it signs a one-sided 
 and uploads receipts in batches of 50 every 10 seconds. Receipts are EIP-712 typed data
 (`BondedReceipts` v1, verifying contract: the registry).
 
+To make "bonded only" a hard rule rather than a habit, add `requireBond` to the agent's
+[policy](policies.md) or sealed [spending vault](vaults.md). Privex then refuses any
+payment to an endpoint without an active bond (`NOT_BONDED`), with a bond under
+`minBondUsd` (`BOND_TOO_SMALL`), or with 30-day uptime under `minUptimePct`
+(`UPTIME_TOO_LOW`). The vault caps what the agent spends; the bond pays back what goes wrong.
+
 Agents without the SDK can use the MCP server: `guarantee_lookup`, `reliability_score`,
 `claim_status` and `claim_payout`, no key needed.
 

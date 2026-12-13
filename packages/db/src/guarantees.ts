@@ -27,6 +27,7 @@ import {
   DISPUTE_FEE_MICROS,
   validateMaintenance,
   type EpochInputs,
+  type BondFacts,
 } from '@aetherpay/core';
 import {
   bondVaultAbi,
@@ -69,6 +70,7 @@ const RECEIPT_CLOCK_SKEW_MS = 5 * 60_000;
 const PROBE_MAX_AGE_MS = 2 * 3_600_000;
 
 type GuaranteeWithProvider = Guarantee & { provider: Provider };
+type Tx = Prisma.TransactionClient | PrismaClient;
 
 // ---------------------------------------------------------------------------------------------
 // Views
@@ -287,6 +289,74 @@ export async function listGuarantees(
     orderBy: [{ bondMicros: 'desc' }, { createdAt: 'asc' }],
     take: opts.limit ?? 200,
   });
+}
+
+/**
+ * What a `requireBond` payment rule checks, for the endpoint a payment goes to: the guarantee
+ * covering that URL and method (an exact match, then the URL without its query), or null if
+ * none does. Several matches (two providers on one URL) resolve to the strongest bond.
+ */
+export async function bondFactsFor(
+  db: Tx,
+  rawUrl: string,
+  method: string,
+  now: Date = new Date(),
+): Promise<BondFacts | null> {
+  let url: string;
+  try {
+    url = normalizeEndpointUrl(rawUrl);
+  } catch {
+    return null;
+  }
+  const base: Prisma.GuaranteeWhereInput = {
+    status: { not: 'DRAFT' },
+    onchainId: { not: null },
+    method: method.toUpperCase(),
+  };
+  let found = await db.guarantee.findMany({ where: { ...base, endpointUrl: url } });
+  const noQuery = url.split('?')[0] ?? url;
+  if (found.length === 0 && noQuery !== url) {
+    found = await db.guarantee.findMany({ where: { ...base, endpointUrl: noQuery } });
+  }
+  if (found.length === 0) return null;
+
+  const facts = found.map((g) => {
+    const current = termsAt({ ...g, pendingTerms: null, pendingFromEpoch: null }, 0);
+    const inForce = termsAt(g, epochOf(now, current.epochSeconds));
+    const bonded =
+      g.status === 'ACTIVE' && g.onchainId !== null && g.bondMicros >= parseUsd(inForce.minBondUsd);
+    return { g, bonded };
+  });
+  facts.sort(
+    (a, b) =>
+      Number(b.bonded) - Number(a.bonded) ||
+      (b.g.bondMicros > a.g.bondMicros ? 1 : b.g.bondMicros < a.g.bondMicros ? -1 : 0),
+  );
+  const best = facts[0];
+  if (!best) return null;
+
+  const rows = await db.epochResult.findMany({
+    where: {
+      guaranteeId: best.g.id,
+      createdAt: { gte: new Date(now.getTime() - 30 * DAY_MS) },
+    },
+    select: {
+      minutesObserved: true,
+      downMinutes: true,
+      p95LatencyMs: true,
+      errorRateBps: true,
+      breached: true,
+      state: true,
+      totalPayoutMicros: true,
+    },
+  });
+  const uptime = scoreOf(rows)?.uptimePct ?? null;
+  return {
+    guaranteeId: best.g.id,
+    bonded: best.bonded,
+    bondMicros: best.g.bondMicros,
+    uptimePct30d: uptime === null ? null : Number(uptime),
+  };
 }
 
 export interface EpochView {

@@ -57,6 +57,27 @@ describe('spend vault loosening', () => {
     expect(spendLoosenings(base, tighter)).toEqual([]);
   });
 
+  it('treats dropping or weakening "bonded APIs only" as loosening', () => {
+    const bonded = parseSpendVaultRules({
+      policy: { requireBond: { minBondUsd: '5000', minUptimePct: 99.5 } },
+    });
+    const fields = (rules: object) =>
+      spendLoosenings(bonded, parseSpendVaultRules({ policy: rules })).map((l) => l.field);
+    expect(fields({})).toEqual(['requireBond']);
+    expect(fields({ requireBond: {} })).toEqual([
+      'requireBond.minBondUsd',
+      'requireBond.minUptimePct',
+    ]);
+    expect(fields({ requireBond: { minBondUsd: '1000', minUptimePct: 99.9 } })).toEqual([
+      'requireBond.minBondUsd',
+    ]);
+    expect(fields({ requireBond: { minBondUsd: '10000', minUptimePct: 99.9 } })).toEqual([]);
+    // Adding the rule is a tightening.
+    expect(
+      spendLoosenings(parseSpendVaultRules({ policy: {} }), bonded).map((l) => l.field),
+    ).toEqual([]);
+  });
+
   it('names every loosened rule', () => {
     const looser = parseSpendVaultRules({
       policy: {

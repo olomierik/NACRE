@@ -119,6 +119,53 @@ describe('networks, assets, recipients', () => {
   });
 });
 
+describe('requireBond', () => {
+  const bond = (over: Partial<NonNullable<PaymentIntent['bond']>> = {}) => ({
+    guaranteeId: 'g1',
+    bonded: true,
+    bondMicros: 10_000_000_000n, // $10,000
+    uptimePct30d: 99.9,
+    ...over,
+  });
+
+  it('is skipped when the caller did not look up the bond', () => {
+    expect(code({ requireBond: {} })).toBe(undefined);
+    expect(code({ requireBond: { minUptimePct: 99 } })).toBe(undefined);
+  });
+
+  it('refuses endpoints with no guarantee, or one that is not bonded', () => {
+    expect(code({ requireBond: {} }, intent({ bond: null }))).toBe('NOT_BONDED');
+    expect(code({ requireBond: {} }, intent({ bond: bond({ bonded: false }) }))).toBe('NOT_BONDED');
+    expect(code({ requireBond: {} }, intent({ bond: bond() }))).toBe(undefined);
+    // Without the rule a missing bond changes nothing.
+    expect(code({}, intent({ bond: null }))).toBe(undefined);
+  });
+
+  it('checks the bond size', () => {
+    expect(code({ requireBond: { minBondUsd: '10000' } }, intent({ bond: bond() }))).toBe(
+      undefined,
+    );
+    expect(code({ requireBond: { minBondUsd: '10000.01' } }, intent({ bond: bond() }))).toBe(
+      'BOND_TOO_SMALL',
+    );
+  });
+
+  it('checks 30-day uptime, refusing APIs with no record yet', () => {
+    expect(code({ requireBond: { minUptimePct: 99.9 } }, intent({ bond: bond() }))).toBe(undefined);
+    expect(code({ requireBond: { minUptimePct: 99.95 } }, intent({ bond: bond() }))).toBe(
+      'UPTIME_TOO_LOW',
+    );
+    expect(
+      code({ requireBond: { minUptimePct: 99 } }, intent({ bond: bond({ uptimePct30d: null }) })),
+    ).toBe('UPTIME_TOO_LOW');
+  });
+
+  it('validates the rule', () => {
+    expect(safeParsePolicy({ requireBond: { minUptimePct: 80 } }).success).toBe(false);
+    expect(safeParsePolicy({ requireBond: { other: 1 } }).success).toBe(false);
+  });
+});
+
 describe('limits', () => {
   it('per request', () => {
     expect(code({ limits: { perRequest: '0.01' } })).toBe(undefined);

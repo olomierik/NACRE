@@ -3,7 +3,13 @@
  */
 import { addressEquals, getChain, matchNetwork } from '../chains.js';
 import { formatUsd, parseUsd } from '../money.js';
-import { PERIODS, PERIOD_SECONDS, type Period, type PolicyRules } from './schema.js';
+import {
+  PERIODS,
+  PERIOD_SECONDS,
+  type Period,
+  type PolicyRules,
+  type RequireBond,
+} from './schema.js';
 
 export interface PaymentIntent {
   /** Full URL of the paid resource (the host is matched against domain rules). */
@@ -14,6 +20,22 @@ export interface PaymentIntent {
   /** Value in USD micros; `undefined` if the asset is not a known USD stablecoin. */
   amountMicros: bigint | undefined;
   at?: Date;
+  /**
+   * The Bonded API Guarantee covering this endpoint, for `requireBond` rules: `null` when
+   * none covers it, `undefined` when the caller did not look (local pre-checks such as the
+   * agent SDK). The Privex Labs API always looks, so the rule is enforced there.
+   */
+  bond?: BondFacts | null;
+}
+
+/** What `requireBond` checks, looked up by the caller (the engine does no I/O). */
+export interface BondFacts {
+  guaranteeId: string;
+  /** Registered, not paused, and bonded at or above its floor (the bonded badge). */
+  bonded: boolean;
+  bondMicros: bigint;
+  /** Measured uptime over the last 30 days in percent; null with no record yet. */
+  uptimePct30d: number | null;
 }
 
 export interface UsageSnapshot {
@@ -43,6 +65,9 @@ export type DenyCode =
   | 'MAINNET_NOT_ALLOWED'
   | 'ASSET_NOT_VALUED'
   | 'INVALID_URL'
+  | 'NOT_BONDED'
+  | 'BOND_TOO_SMALL'
+  | 'UPTIME_TOO_LOW'
   /** Set by the AetherPay API, not by the engine. */
   | 'AGENT_PAUSED';
 
@@ -104,6 +129,50 @@ function zonedParts(at: Date, timeZone: string): { day: number; hour: number } {
   return { day, hour };
 }
 
+function checkBond(
+  rule: RequireBond,
+  bond: BondFacts | null,
+  host: string,
+): { code: DenyCode; reason: string } | undefined {
+  if (!bond?.bonded) {
+    return {
+      code: 'NOT_BONDED',
+      reason: bond
+        ? `${host} has a guarantee but is not bonded right now (paused or below its bond floor)`
+        : `${host} is not backed by a bonded guarantee; only bonded APIs may be paid`,
+    };
+  }
+  if (rule.minBondUsd !== undefined) {
+    const min = parseUsd(rule.minBondUsd);
+    if (bond.bondMicros < min) {
+      return {
+        code: 'BOND_TOO_SMALL',
+        reason: `${host} is bonded with ${formatUsd(bond.bondMicros)}, below the required ${formatUsd(min)}`,
+      };
+    }
+  }
+  if (rule.minUptimePct !== undefined) {
+    if (bond.uptimePct30d === null) {
+      return {
+        code: 'UPTIME_TOO_LOW',
+        reason: `${host} has no 30-day uptime record yet; ${String(rule.minUptimePct)}% is required`,
+      };
+    }
+    if (bond.uptimePct30d < rule.minUptimePct) {
+      return {
+        code: 'UPTIME_TOO_LOW',
+        reason: `${host} was up ${String(bond.uptimePct30d)}% over 30 days, below the required ${String(rule.minUptimePct)}%`,
+      };
+    }
+  }
+  return undefined;
+}
+
+/** Whether any of these policies has a `requireBond` rule (callers then look the bond up). */
+export function needsBondFacts(policies: readonly NamedPolicy[]): boolean {
+  return policies.some((p) => p.rules.requireBond !== undefined);
+}
+
 function deny(policy: string, code: DenyCode, reason: string): PolicyDecision {
   return { allowed: false, code, reason, policy };
 }
@@ -150,6 +219,12 @@ export function evaluatePolicy(
     !rules.allow.payTo.some((p) => addressEquals(intent.network, p, intent.payTo))
   ) {
     return deny(name, 'PAYTO_NOT_ALLOWED', `Recipient ${intent.payTo} is not on the allow list`);
+  }
+
+  // --- bonded APIs only ---
+  if (rules.requireBond && intent.bond !== undefined) {
+    const d = checkBond(rules.requireBond, intent.bond, host);
+    if (d) return deny(name, d.code, d.reason);
   }
 
   if (rules.testnetOnly && getChain(intent.network)?.testnet !== true) {

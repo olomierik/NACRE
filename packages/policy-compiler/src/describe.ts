@@ -60,6 +60,18 @@ export function describePolicy(p: PolicyRules): string[] {
     if (s.payTo) out.push(`${verb} pay to ${list(s.payTo)}.`);
   }
   if (p.testnetOnly) out.push('Only testnet payments (no real money).');
+  if (p.requireBond) {
+    const extra: string[] = [];
+    if (p.requireBond.minBondUsd !== undefined) {
+      extra.push(`a bond of at least $${p.requireBond.minBondUsd}`);
+    }
+    if (p.requireBond.minUptimePct !== undefined) {
+      extra.push(`at least ${String(p.requireBond.minUptimePct)}% uptime over 30 days`);
+    }
+    out.push(
+      `Only pay bonded APIs${extra.length > 0 ? ` with ${extra.join(' and ')}` : ''} (refunded from the bond if they break their promise).`,
+    );
+  }
   if (p.schedule) {
     const parts: string[] = [];
     if (p.schedule.days) parts.push(`on ${list(p.schedule.days.map((d) => DAY[d] ?? String(d)))}`);
