@@ -10,8 +10,8 @@
  */
 import type { EthereumProvider } from '@walletconnect/ethereum-provider';
 import { BRAND } from '@aetherpay/core/brand';
-import type { Eip1193 } from '@/components/live-trading';
-import { LIVE_CHAINS } from '@/lib/live-chains';
+import type { Eip1193 } from '@/lib/eip1193';
+import { WALLET_CHAINS } from '@/lib/wallet-chains';
 
 export type WalletKind = 'browser' | 'passkey';
 
@@ -37,7 +37,7 @@ function phoneProvider(): Promise<PhoneProvider> {
         qrModalOptions: { themeMode: 'dark' },
         // All optional, so a wallet that lacks one of them can still connect. Ethereum is
         // there for wallets that know none of ours: signing in needs no particular chain.
-        optionalChains: [8453, 42161, 4663, 1],
+        optionalChains: [8453, 84532, 42161, 1],
         optionalMethods: [
           'personal_sign',
           'eth_sendTransaction',
@@ -45,7 +45,7 @@ function phoneProvider(): Promise<PhoneProvider> {
           'wallet_addEthereumChain',
         ],
         optionalEvents: ['accountsChanged', 'chainChanged'],
-        rpcMap: Object.fromEntries(Object.entries(LIVE_CHAINS).map(([id, c]) => [id, c.rpc])),
+        rpcMap: Object.fromEntries(Object.entries(WALLET_CHAINS).map(([id, c]) => [id, c.rpc])),
         metadata: {
           name: BRAND,
           description: 'Spending limits for AI agents',

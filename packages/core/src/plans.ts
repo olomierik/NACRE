@@ -6,9 +6,10 @@ export type PlanId = 'FREE' | 'PRO';
 
 export interface PlanLimits {
   agents: number;
+  /** Spend vaults (sealed limits). */
   vaults: number;
-  /** Largest LIVE trading budget per vault, micro-USD (null = no plan cap). */
-  liveBudgetMicros: bigint | null;
+  /** Bonded guarantees (one per endpoint). */
+  guarantees: number;
   /** Slack / Discord / Telegram alert channels. */
   alertChannels: number;
   /** Marketplace listings. */
@@ -16,8 +17,8 @@ export interface PlanLimits {
 }
 
 export const PLAN_LIMITS: Readonly<Record<PlanId, PlanLimits>> = {
-  FREE: { agents: 3, vaults: 3, liveBudgetMicros: 500_000_000n, alertChannels: 1, listings: 1 },
-  PRO: { agents: 50, vaults: 100, liveBudgetMicros: null, alertChannels: 20, listings: 20 },
+  FREE: { agents: 3, vaults: 3, guarantees: 1, alertChannels: 1, listings: 1 },
+  PRO: { agents: 50, vaults: 100, guarantees: 20, alertChannels: 20, listings: 20 },
 };
 
 /** Pro price per month, micro-USD ($29). */
@@ -26,16 +27,16 @@ export const MAX_PREPAID_MONTHS = 24;
 
 export const PLAN_FEATURES: Readonly<Record<PlanId, readonly string[]>> = {
   FREE: [
-    'Paper trading and backtests',
-    '3 agents, 3 vaults',
-    'LIVE trading up to a $500 budget per vault',
+    'Sell and buy x402 APIs, spend limits sealed on agents',
+    '3 agents, 3 spend vaults',
+    '1 bonded guarantee with a public reliability page',
     '1 alert channel, 1 marketplace listing',
-    'Public track record and on-chain identity',
+    'Buyer payouts from broken guarantees, always free',
   ],
   PRO: [
     'Everything in Free',
-    '50 agents, 100 vaults',
-    'LIVE trading with no plan cap on the budget',
+    '50 agents, 100 spend vaults',
+    '20 bonded guarantees',
     '20 alert channels (Slack, Discord, Telegram)',
     '20 marketplace listings',
   ],

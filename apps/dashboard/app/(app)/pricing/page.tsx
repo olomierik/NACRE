@@ -1,4 +1,12 @@
-import { BRAND, PLAN_FEATURES, PRO_MONTHLY_MICROS } from '@aetherpay/core';
+import {
+  BOND_FEE_BPS_PER_YEAR,
+  BRAND,
+  COVERED_VOLUME_FEE_BPS,
+  DISPUTE_FEE_MICROS,
+  MONITORING_PLAN_MICROS,
+  PLAN_FEATURES,
+  PRO_MONTHLY_MICROS,
+} from '@aetherpay/core';
 import { Check } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -31,7 +39,7 @@ export default function Pricing() {
       intro={
         <>
           Pro is paid in USDC from your own wallet, on Base or Arbitrum: no card, no subscription to
-          cancel. Each payment adds whole months. {BRAND} never holds your trading funds.
+          cancel. Each payment adds whole months. {BRAND} never holds your funds or keys.
         </>
       }
       width="max-w-5xl"
@@ -69,11 +77,40 @@ export default function Pricing() {
         ))}
       </div>
       <div className="panel mt-8 p-6 text-sm text-[var(--l-dim)]">
-        <p className="font-medium text-[var(--l-text)]">On-chain vault fee</p>
+        <p className="font-medium text-[var(--l-text)]">Bonded guarantees</p>
         <p className="mt-1">
-          Vault contracts you deploy from your desk can include a small swap fee (at most 0.30%,
-          written into the contract and shown before you deploy). Paper trading, backtests, the
-          marketplace and the MCP server&rsquo;s public tools are free.
+          Buyers never pay for guarantees: payouts and claims are free. Providers will pay the fees
+          below once the pilot shows that bonded APIs win more agent calls; during the Base Sepolia
+          pilot they are all off.
+        </p>
+        <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+          {[
+            [
+              `${(COVERED_VOLUME_FEE_BPS / 100).toFixed(2)}%`,
+              'of payments to a bonded endpoint (covered volume), at each epoch close',
+            ],
+            [
+              `${String(BOND_FEE_BPS_PER_YEAR / 100)}% a year`,
+              'on the locked bond, charged monthly',
+            ],
+            [
+              `$${String(Number(MONITORING_PLAN_MICROS) / 1e6)} a month`,
+              'per endpoint for the monitoring plan: alerts and detailed dashboards',
+            ],
+            [
+              `$${String(Number(DISPUTE_FEE_MICROS) / 1e6)}`,
+              'per dispute, paid by the losing side',
+            ],
+          ].map(([price, what]) => (
+            <li key={what} className="flex gap-2">
+              <span className="w-28 shrink-0 font-mono text-[var(--l-text)]">{price}</span>
+              <span>{what}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-4 text-xs">
+          On-chain fees have hard upper limits written into the contracts. The marketplace, the
+          reliability pages and the MCP server&rsquo;s public tools are free.
         </p>
       </div>
     </PublicPage>

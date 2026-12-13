@@ -111,9 +111,9 @@ describe('x402 marketplace listings', () => {
 describe('ERC-8004 registration file', () => {
   it('lists the web and MCP services and the on-chain registration', () => {
     const r = erc8004Registration({
-      name: 'Trader',
+      name: 'Buyer',
       description: null,
-      profileUrl: 'https://privex.world/agents/trader',
+      profileUrl: 'https://privex.world/agents/buyer',
       mcpUrl: 'https://api.privex.world/mcp',
       image: 'https://privex.world/icon.svg',
       identity: {

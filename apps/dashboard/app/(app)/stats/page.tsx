@@ -1,14 +1,13 @@
 import { BRAND } from '@aetherpay/core';
-import type { PlatformStats } from '@aetherpay/db';
 import type { Metadata } from 'next';
 import { PublicPage, Stat } from '@/components/public-page';
-import { dollars, publicGet } from '@/lib/public-api';
+import { dollars, platformStats } from '@/lib/public-api';
 
 export const metadata: Metadata = { title: 'Stats' };
 export const revalidate = 300;
 
 export default async function Stats() {
-  const s = await publicGet<PlatformStats>('/v1/public/stats', 300);
+  const s = await platformStats();
   if (!s) {
     return (
       <PublicPage label="Stats" title="Usage, in the open">
@@ -34,7 +33,7 @@ export default async function Stats() {
         <Stat
           label="Weekly active agents"
           value={String(s.weeklyActiveAgents)}
-          hint="Paid or traded in the last 7 days"
+          hint="Paid for something in the last 7 days"
         />
         <Stat
           label="Payments approved (30 d)"
@@ -52,14 +51,14 @@ export default async function Stats() {
           hint="Projects 30–60 days old still active"
         />
         <Stat
-          label="Orders checked (30 d)"
-          value={String(d.ordersChecked)}
-          hint={`${String(d.ordersStopped)} stopped by the rules`}
+          label="Bonded APIs"
+          value={String(s.totals.bondedGuarantees)}
+          hint={`${dollars(s.totals.bondedMicros, 0)} USDC bonded on Base`}
         />
         <Stat
-          label="Volume traded (30 d)"
-          value={dollars(d.tradedMicros, 0)}
-          hint="Paper and LIVE fills"
+          label="Epochs settled (30 d)"
+          value={String(d.epochsSettled)}
+          hint={`${String(d.epochsBreached)} broke a promise · ${dollars(d.payoutsMicros)} paid to buyers`}
         />
         <Stat
           label="Sealed vaults"

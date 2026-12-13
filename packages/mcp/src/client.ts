@@ -55,7 +55,7 @@ export class AetherPayClient {
         const res = await f(`${this.base}${path}`, {
           method,
           headers: {
-            // No key: only public endpoints (prices, backtests, the service directory).
+            // No key: only public endpoints (guarantees, payouts, the service directory).
             ...(this.opts.apiKey ? { Authorization: `Bearer ${this.opts.apiKey}` } : {}),
             ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
           },

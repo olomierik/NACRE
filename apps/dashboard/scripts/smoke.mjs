@@ -335,7 +335,7 @@ async function withoutConnection() {
     const stopped = new Promise((done) => server.once('exit', done));
     server.kill();
     await stopped;
-    await page.goto(`${ORIGIN}/markets`);
+    await page.goto(`${ORIGIN}/guarantees`);
     const title = page.getByRole('heading', { name: 'You are offline' });
     await title.waitFor({ timeout: 10_000 });
     check(true, 'without a connection the app says so');
@@ -351,24 +351,49 @@ async function seed(userId) {
   const agent = await prisma.agent.create({ data: { projectId: project.id, name: 'smoke-bot' } });
   const vault = (data) =>
     prisma.vault.create({ data: { projectId: project.id, agentId: agent.id, ...data } });
-  const spend = await vault({ name: 'Spend', kind: 'SPEND', rules: { approvalAbove: '5' } });
-  const tradeRules = { maxSessionLoss: '50', maxOrder: '100', maxExposure: '500' };
-  const draft = await vault({ name: 'Draft', kind: 'TRADE', rules: tradeRules });
+  const spendRules = { policy: { limits: { perRequest: '1', daily: '20' } }, approvalAbove: '5' };
+  const draft = await vault({ name: 'Draft', kind: 'SPEND', rules: spendRules });
   const sealed = await vault({
     name: 'Sealed',
-    kind: 'TRADE',
-    rules: tradeRules,
-    startingCashMicros: 1_000_000_000n,
+    kind: 'SPEND',
+    rules: spendRules,
     sealedAt: new Date(Date.now() - 1000),
     sealedUntil: new Date(Date.now() + 86_400_000),
   });
-  return { project, agent, vaults: [spend, draft, sealed] };
+  const provider = await prisma.provider.create({
+    data: {
+      projectId: project.id,
+      name: 'Smoke APIs',
+      ownerAddress: privateKeyToAccount(generatePrivateKey()).address,
+    },
+  });
+  const guarantee = await prisma.guarantee.create({
+    data: {
+      providerId: provider.id,
+      name: 'Smoke forecast',
+      endpointUrl: 'https://api.example.com/v1/forecast',
+      healthUrl: 'https://api.example.com/bonded/health',
+      signerAddress: provider.ownerAddress,
+      terms: {
+        uptimeTargetBps: 9990,
+        p95LatencyMs: 800,
+        maxErrorRateBps: 100,
+        maxSchemaFailBps: 100,
+        payoutMultiple: 10,
+        epochCapUsd: '250',
+        minBondUsd: '1000',
+        epochSeconds: 3600,
+      },
+    },
+  });
+  return { project, agent, vaults: [draft, sealed], guarantee };
 }
 
 const DESK = [
   '',
   '/agents',
   '/vaults',
+  '/guarantees',
   '/approvals',
   '/alerts',
   '/plan',
@@ -382,7 +407,9 @@ const DESK = [
 ];
 const PUBLIC = [
   '/',
-  '/markets',
+  '/guarantees',
+  '/payouts',
+  `/payouts?address=${privateKeyToAccount(generatePrivateKey()).address}`,
   '/services',
   '/leaderboard',
   '/developers',
@@ -390,7 +417,6 @@ const PUBLIC = [
   '/status',
   '/stats',
   '/terms',
-  '/risk',
   '/signin',
 ];
 
@@ -407,18 +433,19 @@ try {
   if (!userId) throw new Error('cannot continue without a session');
 
   await opens(owner, '/projects');
-  const { project, agent, vaults } = await seed(userId);
+  const { project, agent, vaults, guarantee } = await seed(userId);
   const base = `/projects/${project.id}`;
   for (const path of DESK) await opens(owner, `${base}${path}`);
   await opens(owner, `${base}/agents/${agent.id}`);
   for (const v of vaults) await opens(owner, `${base}/vaults/${v.id}`);
+  await opens(owner, `${base}/guarantees/${guarantee.id}`);
   await phones(owner, [
     ...PUBLIC.filter((p) => p !== '/signin'),
-    '/backtest',
     '/projects',
     ...DESK.map((p) => `${base}${p}`),
     `${base}/agents/${agent.id}`,
     ...vaults.map((v) => `${base}/vaults/${v.id}`),
+    `${base}/guarantees/${guarantee.id}`,
   ]);
   const go = await owner.request('/go/vaults');
   check(

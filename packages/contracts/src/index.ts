@@ -1,27 +1,47 @@
 /**
- * AetherVault (UNAUDITED): an on-chain trading vault the owner deploys from their own wallet.
- * The agent key may only swap the vault's stablecoin for owner-listed tokens (and back) on one
- * Uniswap v3 router, paid back to the vault, near the Chainlink price and within caps. See
- * contracts/AetherVault.sol.
+ * Bonded API Guarantees contracts on Base (UNAUDITED until the external audit):
+ *
+ * - GuaranteeRegistry: each provider's promise, terms locked per epoch, signing key, maintenance.
+ * - BondVault: USDC bonds, 14-day withdrawal delay, frozen while claims are open.
+ * - MonitorStaking: monitor stakes and the active monitor set.
+ * - Settlement: epoch roots signed by two thirds of monitors, challenge window, Merkle claims.
+ * - DisputeCourt: provider disputes, decided by an arbitrator multisig within 72 hours.
+ *
+ * Every contract is a UUPS proxy owned by a multisig, with a guardian pause switch.
  */
-export { aetherVaultAbi, aetherVaultBytecode } from './generated/aether-vault.js';
+export {
+  bondedProxyAbi,
+  bondedProxyBytecode,
+  bondVaultAbi,
+  bondVaultBytecode,
+  disputeCourtAbi,
+  disputeCourtBytecode,
+  guaranteeRegistryAbi,
+  guaranteeRegistryBytecode,
+  monitorStakingAbi,
+  monitorStakingBytecode,
+  settlementAbi,
+  settlementBytecode,
+} from './generated/contracts.js';
 
-/** Constructor `Limits` tuple. Amounts are in the quote token's units (6 dp for USDC/USDG). */
-export interface AetherVaultLimits {
-  maxBuy: bigint;
-  maxExposure: bigint;
-  maxDailyVolume: bigint;
-  maxSlippageBps: number;
-  agentMaySell: boolean;
-  /** Agent buys stop once the vault is this far below its value at the day's start (0 = off). */
-  maxDailyLossBps: number;
+/** Settlement.State, by index. */
+export const EPOCH_STATES = ['none', 'challenge', 'disputed', 'finalized', 'voided'] as const;
+
+/** DisputeCourt.Outcome, by index. */
+export const DISPUTE_OUTCOMES = ['pending', 'upheld', 'rejected', 'expired'] as const;
+
+export const WITHDRAW_DELAY_SECONDS = 14 * 86_400;
+export const CHALLENGE_WINDOW_SECONDS = 24 * 3_600;
+export const CLAIM_PERIOD_SECONDS = 90 * 86_400;
+export const DECISION_WINDOW_SECONDS = 72 * 3_600;
+
+/** Contract addresses of one deployment. */
+export interface BondedDeployment {
+  chainId: number;
+  usdc: `0x${string}`;
+  registry: `0x${string}`;
+  bondVault: `0x${string}`;
+  monitorStaking: `0x${string}`;
+  settlement: `0x${string}`;
+  disputeCourt: `0x${string}`;
 }
-
-/** The contract refuses a slippage limit above this. */
-export const AETHER_VAULT_SLIPPAGE_CAP_BPS = 1_000;
-/** Highest swap fee a vault can be deployed with (0.30%). */
-export const AETHER_VAULT_FEE_CAP_BPS = 30;
-/** Longest seal, in seconds. */
-export const AETHER_VAULT_MAX_SEAL_SEC = 365 * 24 * 3600;
-/** Most tokens one vault can list. */
-export const AETHER_VAULT_MAX_MARKETS = 32;

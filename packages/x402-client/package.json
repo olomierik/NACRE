@@ -1,0 +1,33 @@
+{
+  "name": "@bonded/x402-client",
+  "version": "0.1.0",
+  "description": "Bonded API guarantees for x402 buyers: wraps any x402 fetch, countersigns the seller's receipts, uploads them in batches and checks a guarantee before paying.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aetherpay/core": "workspace:*",
+    "@x402/core": "2.34.0",
+    "viem": "2.58.12"
+  },
+  "devDependencies": {
+    "@bonded/x402-seller": "workspace:*",
+    "hono": "4.13.24",
+    "@hono/node-server": "2.1.11"
+  }
+}

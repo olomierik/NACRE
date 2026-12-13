@@ -12,8 +12,9 @@ export type AlertFormat = (typeof ALERT_FORMATS)[number];
 /** Events worth waking someone up for; the default selection for a new channel. */
 export const DEFAULT_ALERT_EVENTS: readonly WebhookEventType[] = [
   'approval.requested',
-  'vault.halted',
-  'order.pending_signature',
+  'guarantee.breached',
+  'guarantee.under_bonded',
+  'dispute.raised',
   'payment.denied',
   'agent.paused',
 ];
@@ -67,11 +68,20 @@ export function alertText(type: string, data: Record<string, unknown>, deskUrl: 
     case 'approval.requested':
       line = `Approval needed: ${usd || 'a payment'} to ${str(data.host)} from ${vault}.`;
       break;
-    case 'vault.halted':
-      line = `Buying halted in ${vault}: ${str(data.reason)}`;
+    case 'guarantee.breached':
+      line = `Guarantee broken: ${str(data.guaranteeName) || str(data.guaranteeId)} missed ${str(data.breaches) || 'its promise'} in epoch ${str(data.epoch)}${usd ? `; ${usd} owed to buyers` : ''}.`;
       break;
-    case 'order.pending_signature':
-      line = `LIVE ${str(data.side)} of ${usd} ${str(data.symbol)} in ${vault} is waiting for the wallet to sign.`;
+    case 'guarantee.under_bonded':
+      line = `Bond below its floor: ${str(data.guaranteeName) || str(data.guaranteeId)} holds $${str(data.bondUsd)}, minimum $${str(data.minBondUsd)}. The bonded badge is off until it is topped up.`;
+      break;
+    case 'dispute.raised':
+      line = `Dispute raised on ${str(data.guaranteeName) || str(data.guaranteeId)}, epoch ${str(data.epoch)}: payouts wait for the arbitrator.`;
+      break;
+    case 'dispute.resolved':
+      line = `Dispute on ${str(data.guaranteeName) || str(data.guaranteeId)}, epoch ${str(data.epoch)} resolved: ${str(data.outcome)}.`;
+      break;
+    case 'payout.claimable':
+      line = `Payout ready: ${usd} from ${str(data.guaranteeName) || str(data.guaranteeId)}, epoch ${str(data.epoch)}.`;
       break;
     case 'payment.denied':
       line = `Payment blocked${usd ? ` (${usd})` : ''}${str(data.host) ? ` to ${str(data.host)}` : ''}: ${str(data.reason) || str(data.denyCode)}`;

@@ -1,9 +1,8 @@
 import { BRAND, ERC8004_CHAINS } from '@aetherpay/core';
-import type { TrackRecord } from '@aetherpay/db';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { PublicPage, Stat } from '@/components/public-page';
-import { API_URL, dollars, publicGet } from '@/lib/public-api';
+import { API_URL, dollars, publicGet, trackRecordOf } from '@/lib/public-api';
 
 export const revalidate = 60;
 
@@ -19,36 +18,10 @@ export async function generateMetadata({
 export default async function AgentProfile({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   if (!/^[a-z0-9-]{1,40}$/.test(slug)) notFound();
-  const r = await publicGet<TrackRecord>(`/v1/public/agents/${slug}`, 60);
-  if (!r) notFound();
+  const raw = await publicGet<unknown>(`/v1/public/agents/${slug}`, 60);
+  if (!raw) notFound();
+  const r = trackRecordOf(raw);
   const chain = r.erc8004 ? ERC8004_CHAINS[r.erc8004.chainId] : undefined;
-  const mode = (label: string, m: TrackRecord['trading']['live']) => (
-    <div className="panel p-6">
-      <p className="hud-label">{label}</p>
-      <dl className="mt-3 grid grid-cols-2 gap-4 text-sm">
-        <div>
-          <dt className="text-[var(--l-dim)]">Realized P&amp;L</dt>
-          <dd className="font-mono text-lg">{dollars(m.realizedMicros)}</dd>
-        </div>
-        <div>
-          <dt className="text-[var(--l-dim)]">Traded</dt>
-          <dd className="font-mono text-lg">{dollars(m.tradedMicros, 0)}</dd>
-        </div>
-        <div>
-          <dt className="text-[var(--l-dim)]">Buys / sells</dt>
-          <dd className="font-mono">
-            {m.buys} / {m.sells}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-[var(--l-dim)]">Winning / losing sells</dt>
-          <dd className="font-mono">
-            {m.wins} / {m.losses}
-          </dd>
-        </div>
-      </dl>
-    </div>
-  );
   return (
     <PublicPage
       label="Agent track record"
@@ -71,20 +44,20 @@ export default async function AgentProfile({ params }: { params: Promise<{ slug:
           hint={`${String(r.vaults.active)} active now`}
         />
         <Stat
-          label="Orders refused"
-          value={String(r.trading.refused)}
-          hint="Stopped by the sealed rules"
-        />
-        <Stat label="Loss-limit halts" value={String(r.trading.lossHalts)} />
-        <Stat
           label="Payments"
           value={String(r.payments.approved)}
-          hint={`${dollars(r.payments.approvedMicros)} approved · ${String(r.payments.blocked)} blocked`}
+          hint={`${dollars(r.payments.approvedMicros)} approved`}
         />
-      </div>
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
-        {mode('LIVE (real money)', r.trading.live)}
-        {mode('Paper (practice)', r.trading.paper)}
+        <Stat
+          label="Payments blocked"
+          value={String(r.payments.blocked)}
+          hint="Stopped by its policies and sealed limits"
+        />
+        <Stat
+          label="Guarantee payouts"
+          value={dollars(r.payouts.micros)}
+          hint={`${String(r.payouts.count)} claimed from broken promises`}
+        />
       </div>
       <div className="panel mt-4 p-6 text-sm">
         <p className="hud-label">On-chain identity</p>

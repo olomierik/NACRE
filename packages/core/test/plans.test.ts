@@ -12,7 +12,7 @@ describe('plans', () => {
       'FREE',
     );
     expect(activePlan({ plan: 'PRO', planUntil: null }, now)).toBe('FREE');
-    expect(limitsFor({ plan: 'FREE', planUntil: null }, now).liveBudgetMicros).toBe(500_000_000n);
+    expect(limitsFor({ plan: 'FREE', planUntil: null }, now).guarantees).toBe(1);
   });
 
   it('buys whole months and stacks renewals', () => {

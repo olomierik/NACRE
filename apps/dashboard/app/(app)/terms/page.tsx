@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: 'Terms of service' };
 const SECTIONS: { title: string; body: React.ReactNode }[] = [
   {
     title: `What ${BRAND} is`,
-    body: `${BRAND} is software that checks what an AI agent may spend or trade against limits you set, and records what happened. It is non-custodial: we never hold your funds, private keys or recovery phrases. Payments and swaps are signed by wallets you control and settle on public blockchains.`,
+    body: `${BRAND} is software for x402 pay-per-call APIs: it checks what an AI agent may spend against limits you set, and it runs Bonded API Guarantees, where API providers back service promises with their own USDC bond and buyers are paid from it when a promise is broken. It is non-custodial: we never hold your funds, private keys or recovery phrases. Payments, bonds and claims are signed by wallets you control and settle on public blockchains.`,
   },
   {
     title: 'Your account',
@@ -16,25 +16,32 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
   },
   {
     title: 'Limits and their effect',
-    body: 'Sealed limits are enforced by our server before an order or payment is approved, and, for on-chain vault contracts you deploy, by that contract. Limits reduce risk; they do not remove it. Prices come from Chainlink oracles and can be stale, paused or wrong; swaps can fill worse than quoted within the slippage you allow; networks can be congested or fail.',
+    body: 'Sealed limits are enforced by our server before a payment is approved. Limits reduce risk; they do not remove it. Networks can be congested or fail, and a payment that settled on chain cannot be reversed by us.',
   },
   {
-    title: 'No advice',
-    body: `Nothing on ${BRAND} is investment, financial, legal or tax advice. Backtests and track records describe the past and do not predict results. You decide what your agents do.`,
-  },
-  {
-    title: 'Eligibility',
+    title: 'Bonded guarantees',
     body: (
       <>
-        You must be able to form a binding contract and use the service lawfully where you live.
-        Robinhood stock tokens are not offered to US persons; LIVE trading of them is not available
-        to US persons. See the{' '}
-        <Link href="/risk" className="text-[var(--l-cyan)] hover:underline">
-          risk notice
+        A guarantee is a promise made by the API provider, backed by the provider&rsquo;s own bond
+        and paid as service credits under the published rules: results come from independent
+        monitors and signed receipts, wait 24 hours for disputes, and can be claimed for 90 days.
+        {BRAND} does not sell insurance, does not guarantee any API itself, and does not decide
+        disputes, which go to an arbitrator multisig. Payouts are limited to the bond and to each
+        epoch&rsquo;s cap. Reliability scores describe the past. See{' '}
+        <Link href="/guarantees" className="text-[var(--l-cyan)] hover:underline">
+          bonded APIs
         </Link>
         .
       </>
     ),
+  },
+  {
+    title: 'No advice',
+    body: `Nothing on ${BRAND} is financial, legal or tax advice. You decide what your agents do and which APIs they pay.`,
+  },
+  {
+    title: 'Eligibility',
+    body: 'You must be able to form a binding contract and use the service lawfully where you live.',
   },
   {
     title: 'Acceptable use',
@@ -46,11 +53,11 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
   },
   {
     title: 'Smart contracts',
-    body: 'The AetherVault contract has not been audited yet. Deploying and funding it is your choice and at your risk. Contract code is public in our repository.',
+    body: 'The guarantee contracts (GuaranteeRegistry, BondVault, MonitorStaking, Settlement, DisputeCourt) have not been externally audited yet and run on Base Sepolia during the pilot. Posting a bond is your choice and at your risk. Contract code is public in our repository.',
   },
   {
     title: 'Third parties',
-    body: 'Wallets, blockchains, oracles, decentralized exchanges and marketplace services are run by others. We do not control them and are not responsible for their availability, fees or conduct.',
+    body: 'Wallets, blockchains, monitors, arbitrators and marketplace services are run by others. We do not control them and are not responsible for their availability, fees or conduct.',
   },
   {
     title: 'Email and Google sign-in',
@@ -71,7 +78,7 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
   },
   {
     title: 'Liability',
-    body: 'The service is provided as is. To the extent the law allows, we are not liable for indirect or consequential losses, lost profits, or losses from market moves, oracle errors, smart-contract behaviour or the actions of your agents, and our total liability is limited to what you paid us in the 12 months before the claim.',
+    body: 'The service is provided as is. To the extent the law allows, we are not liable for indirect or consequential losses, lost profits, or losses from API outages, monitor errors, smart-contract behaviour or the actions of your agents, and our total liability is limited to what you paid us in the 12 months before the claim.',
   },
   {
     title: 'Changes',
@@ -84,7 +91,7 @@ export default function Terms() {
     <PublicPage
       label="Legal"
       title="Terms of service"
-      intro={<>Last updated 12 December 2026.</>}
+      intro={<>Last updated 13 December 2026.</>}
       width="max-w-3xl"
     >
       <div className="space-y-6">

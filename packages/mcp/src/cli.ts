@@ -19,7 +19,7 @@ import { createServer, DEFAULT_API_URL, type Payer } from './index.js';
 const apiKey = process.env.AETHERPAY_AGENT_KEY ?? '';
 if (!apiKey) {
   process.stderr.write(
-    'aetherpay-mcp: no AETHERPAY_AGENT_KEY, so only the public tools (prices, backtests, x402 services) are on\n',
+    'aetherpay-mcp: no AETHERPAY_AGENT_KEY, so only the public tools (x402 services, guarantees, payouts) are on\n',
   );
 }
 const baseUrl = process.env.AETHERPAY_API_URL ?? DEFAULT_API_URL;

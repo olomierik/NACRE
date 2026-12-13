@@ -1,11 +1,4 @@
-import {
-  ARBITRUM_CHAIN_ID,
-  FEATURED_SYMBOLS,
-  MarketBoard,
-  ROBINHOOD_CHAIN_ID,
-  SeriesCache,
-} from '@aetherpay/core';
-import { createPrisma, loadEncryptionKey, PriceSource, viemLiveChain } from '@aetherpay/db';
+import { createPrisma, loadEncryptionKey, viemBondedChain } from '@aetherpay/db';
 import { parseFacilitatorList, X402_ORG_FACILITATOR } from '@aetherpay/router';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
@@ -13,6 +6,7 @@ import { loadEnv } from './env.js';
 import { createLogger } from './logger.js';
 import { FacilitatorRegistry } from './services/facilitators.js';
 import { installOutboundGuard } from './services/outbound.js';
+import { startGuaranteeWorker } from './services/guarantees.js';
 import { startWebhookWorker } from './services/webhooks.js';
 
 const env = loadEnv();
@@ -31,47 +25,33 @@ const registry = new FacilitatorRegistry({
     : [X402_ORG_FACILITATOR],
 });
 
-const prices = new PriceSource({
-  rpcUrls: {
-    ...(env.ROBINHOOD_RPC_URL ? { [ROBINHOOD_CHAIN_ID]: env.ROBINHOOD_RPC_URL } : {}),
-    ...(env.ARBITRUM_RPC_URL ? { [ARBITRUM_CHAIN_ID]: env.ARBITRUM_RPC_URL } : {}),
-  },
-});
-// Landing-page market board: warmed at boot, refreshed every minute, one feed at a time.
-const board = new MarketBoard({
-  rpcUrls: (id) => prices.rpcUrls(id),
-  onError: (symbol, err) => {
-    logger.warn(
-      { symbol, err: err instanceof Error ? err.message : String(err) },
-      'board read failed',
-    );
-  },
-});
-void board.refresh();
-// Backtest histories: warmed for the featured markets after the board's first pass.
-const series = new SeriesCache({ rpcUrls: (id) => prices.rpcUrls(id) });
-setTimeout(() => {
-  for (const s of FEATURED_SYMBOLS) void series.get(s);
-}, 90_000).unref();
-setInterval(() => {
-  void board.refresh();
-}, 60_000).unref();
-// Keep them fresh without a visitor paying for the re-read (stale ones are served meanwhile).
-setInterval(() => {
-  for (const s of FEATURED_SYMBOLS) void series.get(s);
-}, 30 * 60_000).unref();
-
-const live = viemLiveChain((id) => prices.rpcUrls(id));
+const bondedChain =
+  env.BONDED_REGISTRY &&
+  env.BONDED_BOND_VAULT &&
+  env.BONDED_MONITOR_STAKING &&
+  env.BONDED_SETTLEMENT &&
+  env.BONDED_DISPUTE_COURT
+    ? viemBondedChain({
+        chainId: env.BONDED_CHAIN_ID,
+        registry: env.BONDED_REGISTRY,
+        bondVault: env.BONDED_BOND_VAULT,
+        monitorStaking: env.BONDED_MONITOR_STAKING,
+        settlement: env.BONDED_SETTLEMENT,
+        disputeCourt: env.BONDED_DISPUTE_COURT,
+        rpcUrls: env.BONDED_RPC_URLS.split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        ...(env.RELAYER_PRIVATE_KEY ? { relayerKey: env.RELAYER_PRIVATE_KEY } : {}),
+      })
+    : null;
+if (!bondedChain) logger.warn('Guarantee contracts not configured: receipts and claims are off');
 
 const app = createApp({
+  bondedChain,
   prisma,
   logger,
   registry,
   authorizationTtlSeconds: env.AUTHORIZATION_TTL_SECONDS,
-  prices,
-  board,
-  series,
-  live,
   dashboardUrl: env.DASHBOARD_URL,
   corsOrigins: env.CORS_ORIGINS.split(',')
     .map((s) => s.trim())
@@ -92,6 +72,10 @@ const server = serve({ fetch: app.fetch, port: env.PORT }, (info) => {
   logger.info({ port: info.port }, 'AetherPay API listening');
 });
 
+const guaranteeWorker = env.RUN_GUARANTEE_WORKER
+  ? startGuaranteeWorker({ prisma, chain: bondedChain, feesEnabled: env.FEES_ENABLED, logger })
+  : undefined;
+
 let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
@@ -101,6 +85,7 @@ async function shutdown(signal: string): Promise<void> {
   force.unref();
   server.close();
   await worker?.stop();
+  await guaranteeWorker?.stop();
   await registry.flush();
   await prisma.$disconnect();
   process.exit(0);

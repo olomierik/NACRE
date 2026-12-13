@@ -42,7 +42,7 @@ export default async function Alerts({ params }: { params: Promise<{ projectId: 
     <div className="space-y-6">
       <PageHeader
         title="Alerts"
-        description="Get a message on your phone when an agent needs you: a payment waiting for approval, a LIVE swap waiting for its signature, a vault halted by its loss limit, or a blocked payment."
+        description="Get a message on your phone when something needs you: a payment waiting for approval, a blocked payment, a guarantee that broke its promise or fell below its bond floor, or a dispute."
       />
       {editable ? (
         <Card>
@@ -61,8 +61,8 @@ export default async function Alerts({ params }: { params: Promise<{ projectId: 
 
       {channels.length === 0 ? (
         <EmptyState title="No alert channels yet">
-          Approvals wait up to an hour and LIVE swaps expire, so an alert is the quickest way to not
-          miss them.
+          Approvals wait up to an hour and disputes must be raised within 24 hours of a result, so
+          an alert is the quickest way to not miss them.
         </EmptyState>
       ) : (
         <Card className="p-0">

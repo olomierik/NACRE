@@ -14,13 +14,13 @@ import {
 } from '@privy-io/react-auth';
 import { useEffect, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { arbitrum, base, mainnet, robinhood } from 'viem/chains';
-import type { Eip1193 } from '@/components/live-trading';
+import { arbitrum, base, baseSepolia, mainnet } from 'viem/chains';
+import type { Eip1193 } from '@/lib/eip1193';
 
 /**
  * - login: ask who it is, even if someone is still signed in to Privy here;
  * - resume: finish a Google sign-in after Google sent the browser back to this page;
- * - use: the wallet signed in already, for a payment or a trade.
+ * - use: the wallet signed in already, for a payment or a transaction.
  */
 export type PrivyMode = 'login' | 'resume' | 'use';
 
@@ -41,7 +41,7 @@ const CONFIG: PrivyClientConfig = {
   appearance: { theme: 'dark', accentColor: '#22d3ee' },
   embeddedWallets: { ethereum: { createOnLogin: 'users-without-wallets' } },
   defaultChain: base as PrivyChain,
-  supportedChains: [base, arbitrum, robinhood, mainnet] as PrivyChain[],
+  supportedChains: [base, baseSepolia, arbitrum, mainnet] as PrivyChain[],
 };
 
 function Bridge({ request }: { request: Request }) {

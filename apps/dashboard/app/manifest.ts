@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     id: '/',
     name: BRAND,
     short_name: 'Privex',
-    description: 'Sealed spending and trading limits for AI agents.',
+    description: 'Bonded x402 APIs and sealed spending limits for AI agents.',
     start_url: '/',
     scope: '/',
     display: 'standalone',

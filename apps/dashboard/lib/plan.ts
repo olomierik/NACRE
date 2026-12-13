@@ -24,6 +24,7 @@ export function overLimit(plan: ProjectPlan, what: keyof PlanLimits, count: numb
   const label: Record<string, string> = {
     agents: 'agents',
     vaults: 'vaults',
+    guarantees: 'bonded guarantees',
     alertChannels: 'alert channels',
     listings: 'marketplace listings',
   };
@@ -37,6 +38,3 @@ export function treasuryAddress(): `0x${string}` | null {
   const a = process.env.NEXT_PUBLIC_AETHERPAY_TREASURY ?? '';
   return /^0x[0-9a-fA-F]{40}$/.test(a) ? (a as `0x${string}`) : null;
 }
-
-/** AetherPay swap fee on agent swaps in vault contracts deployed from the desk (0.10%). */
-export const VAULT_FEE_BPS = 10;

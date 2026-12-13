@@ -69,7 +69,7 @@ export function erc8004Registration(input: {
     name: input.name,
     description:
       input.description ??
-      `${input.name}: an AI agent whose spending and trading limits are sealed with ${BRAND}.`,
+      `${input.name}: an AI agent whose spending limits are sealed with ${BRAND}.`,
     image: input.image,
     services: [
       { name: 'web', endpoint: input.profileUrl },

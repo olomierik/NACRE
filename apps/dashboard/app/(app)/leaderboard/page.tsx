@@ -1,25 +1,14 @@
-import type { TrackRecord } from '@aetherpay/db';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PublicPage } from '@/components/public-page';
-import { dollars, publicGet } from '@/lib/public-api';
+import { dollars, publicGet, trackRecordOf } from '@/lib/public-api';
 
 export const metadata: Metadata = { title: 'Agent leaderboard' };
 export const revalidate = 120;
 
-function pnl(micros: string) {
-  const n = BigInt(micros);
-  return (
-    <span className={n > 0n ? 'text-[var(--l-green)]' : n < 0n ? 'text-[var(--l-red)]' : ''}>
-      {n > 0n ? '+' : ''}
-      {dollars(micros)}
-    </span>
-  );
-}
-
 export default async function Leaderboard() {
-  const data = await publicGet<{ agents: TrackRecord[] }>('/v1/public/agents', 120);
-  const agents = data?.agents ?? [];
+  const data = await publicGet<{ agents?: unknown[] }>('/v1/public/agents', 120);
+  const agents = (data?.agents ?? []).map(trackRecordOf);
   return (
     <PublicPage
       label="Agent leaderboard"
@@ -27,9 +16,8 @@ export default async function Leaderboard() {
       intro={
         <>
           Agents whose owners made their track record public. Every number comes from the
-          append-only order and payment log: realized profit and loss of closed trades, orders the
-          sealed rules refused, and loss-limit halts. LIVE is real money; paper is practice. Past
-          results do not predict future ones.
+          append-only payment log: payments made through their policies and sealed limits, payments
+          those limits blocked, and payouts claimed from bonded APIs that broke their promises.
         </>
       }
     >
@@ -53,21 +41,15 @@ export default async function Leaderboard() {
               <tr>
                 <th className="px-5 py-3 font-normal">#</th>
                 <th className="py-3 font-normal">Agent</th>
-                <th className="py-3 text-right font-normal">LIVE realized</th>
-                <th className="py-3 text-right font-normal">Paper realized</th>
-                <th className="py-3 text-right font-normal">Win rate</th>
-                <th className="py-3 text-right font-normal">Refused</th>
-                <th className="py-3 pr-5 text-right font-normal">Halts</th>
+                <th className="py-3 text-right font-normal">Paid</th>
+                <th className="py-3 text-right font-normal">Payments</th>
+                <th className="py-3 text-right font-normal">Blocked</th>
+                <th className="py-3 text-right font-normal">Sealed vaults</th>
+                <th className="py-3 pr-5 text-right font-normal">Payouts</th>
               </tr>
             </thead>
             <tbody>
               {agents.map((a, i) => {
-                const sells =
-                  a.trading.live.wins +
-                  a.trading.live.losses +
-                  a.trading.paper.wins +
-                  a.trading.paper.losses;
-                const wins = a.trading.live.wins + a.trading.paper.wins;
                 return (
                   <tr key={a.slug} className="border-t border-[var(--l-line)]">
                     <td className="px-5 py-3 font-mono text-[var(--l-dim)]">{i + 1}</td>
@@ -85,16 +67,12 @@ export default async function Leaderboard() {
                       ) : null}
                     </td>
                     <td className="py-3 text-right font-mono">
-                      {pnl(a.trading.live.realizedMicros)}
+                      {dollars(a.payments.approvedMicros)}
                     </td>
-                    <td className="py-3 text-right font-mono">
-                      {pnl(a.trading.paper.realizedMicros)}
-                    </td>
-                    <td className="py-3 text-right font-mono">
-                      {sells > 0 ? `${String(Math.round((wins / sells) * 100))}%` : '–'}
-                    </td>
-                    <td className="py-3 text-right font-mono">{a.trading.refused}</td>
-                    <td className="py-3 pr-5 text-right font-mono">{a.trading.lossHalts}</td>
+                    <td className="py-3 text-right font-mono">{a.payments.approved}</td>
+                    <td className="py-3 text-right font-mono">{a.payments.blocked}</td>
+                    <td className="py-3 text-right font-mono">{a.vaults.sealed}</td>
+                    <td className="py-3 pr-5 text-right font-mono">{dollars(a.payouts.micros)}</td>
                   </tr>
                 );
               })}

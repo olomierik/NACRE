@@ -1,38 +1,6 @@
 import 'server-only';
-import {
-  ARBITRUM_CHAIN_ID,
-  ROBINHOOD_CHAIN_ID,
-  spendVaultRulesSchema,
-  tradeVaultRulesSchema,
-  type SpendVaultRules,
-  type TradeVaultRules,
-} from '@aetherpay/core';
-import { PriceSource, viemLiveChain, type LiveChain } from '@aetherpay/db';
+import { spendVaultRulesSchema, type SpendVaultRules } from '@aetherpay/core';
 import type { z } from 'zod';
-
-const g = globalThis as unknown as {
-  __aetherpayPrices?: PriceSource;
-  __aetherpayLive?: LiveChain;
-};
-
-/** One cached Chainlink reader per server process. */
-export function prices(): PriceSource {
-  return (g.__aetherpayPrices ??= new PriceSource({
-    rpcUrls: {
-      ...(process.env.ROBINHOOD_RPC_URL
-        ? { [ROBINHOOD_CHAIN_ID]: process.env.ROBINHOOD_RPC_URL }
-        : {}),
-      ...(process.env.ARBITRUM_RPC_URL
-        ? { [ARBITRUM_CHAIN_ID]: process.env.ARBITRUM_RPC_URL }
-        : {}),
-    },
-  }));
-}
-
-/** Arbitrum + Robinhood Chain access for LIVE trade vaults (Uniswap quotes, balances, receipts). */
-export function liveChain(): LiveChain {
-  return (g.__aetherpayLive ??= viemLiveChain((id) => prices().rpcUrls(id)));
-}
 
 function val(form: FormData, key: string): string {
   const v = form.get(key);
@@ -43,13 +11,6 @@ function val(form: FormData, key: string): string {
 function money(form: FormData, key: string): string | undefined {
   const v = val(form, key).replace(/[$,\s]/g, '');
   return v === '' ? undefined : v;
-}
-
-function int(form: FormData, key: string, scale = 1): number | undefined {
-  const v = val(form, key);
-  if (v === '') return undefined;
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.round(n * scale) : NaN;
 }
 
 function list(form: FormData, key: string): string[] | undefined {
@@ -89,22 +50,6 @@ export function spendRulesFromForm(form: FormData): Parsed<SpendVaultRules> {
   return r.success ? { ok: true, rules: r.data } : { ok: false, error: issues(r.error) };
 }
 
-export function tradeRulesFromForm(form: FormData): Parsed<TradeVaultRules> {
-  const symbols = form.getAll('symbols').filter((s): s is string => typeof s === 'string');
-  const r = tradeVaultRulesSchema.safeParse({
-    maxSessionLoss: money(form, 'maxSessionLoss'),
-    maxOrder: money(form, 'maxOrder'),
-    maxExposure: money(form, 'maxExposure'),
-    maxLosingStreak: int(form, 'maxLosingStreak') ?? 0,
-    maxOrders: int(form, 'maxOrders') ?? 0,
-    cooldownAfterLossSec: int(form, 'cooldownMinutes', 60) ?? 0,
-    maxPriceAgeSec: int(form, 'maxPriceAgeMinutes', 60) ?? 7_200,
-    ...(symbols.length > 0 ? { symbols } : {}),
-    agentMaySell: form.get('agentMaySell') !== null,
-  });
-  return r.success ? { ok: true, rules: r.data } : { ok: false, error: issues(r.error) };
-}
-
 /** Plain-English lines describing a vault's rules. */
 export function describeSpendRules(r: SpendVaultRules): string[] {
   const out: string[] = [];
@@ -127,23 +72,5 @@ export function describeSpendRules(r: SpendVaultRules): string[] {
   if (r.approvalAbove !== undefined)
     out.push(`A person approves anything above $${r.approvalAbove}`);
   if (out.length === 0) out.push('No limits yet');
-  return out;
-}
-
-export function describeTradeRules(r: TradeVaultRules): string[] {
-  const out = [
-    `Stop buying after a $${r.maxSessionLoss} session loss (realized and open)`,
-    `At most $${r.maxOrder} per buy`,
-    `At most $${r.maxExposure} held at once (at cost)`,
-  ];
-  if (r.maxLosingStreak > 0)
-    out.push(`Stop after ${String(r.maxLosingStreak)} losing sells in a row`);
-  if (r.maxOrders > 0) out.push(`At most ${String(r.maxOrders)} buys this session`);
-  if (r.cooldownAfterLossSec > 0) {
-    out.push(`Wait ${String(Math.round(r.cooldownAfterLossSec / 60))} min after a losing sell`);
-  }
-  out.push(`Refuse prices older than ${String(Math.round(r.maxPriceAgeSec / 60))} min`);
-  out.push(r.symbols ? `Only: ${r.symbols.join(', ')}` : 'Any listed market');
-  out.push(r.agentMaySell ? 'The agent may sell' : 'Only the owner sells');
   return out;
 }

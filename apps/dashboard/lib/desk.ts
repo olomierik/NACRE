@@ -1,11 +1,12 @@
 /**
  * Desk sections inside a project, in sidebar order. Plain data (no 'use client'), so server
  * pages such as /go/[section] can read it; the sidebar adds the icons. "desk" is what a vault
- * owner uses day to day; "dev" is the developer console (keys, webhooks, policies…).
+ * owner or API provider uses day to day; "dev" is the developer console (keys, webhooks, policies…).
  */
 export const DESK_SECTIONS = [
   { key: '', href: '', label: 'Overview', group: 'desk' },
   { key: 'vaults', href: '/vaults', label: 'Vaults', group: 'desk' },
+  { key: 'guarantees', href: '/guarantees', label: 'Guarantees', group: 'desk' },
   { key: 'transactions', href: '/transactions', label: 'Activity', group: 'desk' },
   { key: 'approvals', href: '/approvals', label: 'Approvals', group: 'desk' },
   { key: 'alerts', href: '/alerts', label: 'Alerts', group: 'desk' },

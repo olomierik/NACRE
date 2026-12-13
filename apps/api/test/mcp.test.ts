@@ -140,12 +140,16 @@ describe('remote MCP endpoint', () => {
     expect(init.result?.serverInfo).toMatchObject({ name: 'privex' });
 
     const anon = await names();
-    expect(anon).toEqual(expect.arrayContaining(['live_prices', 'backtest', 'x402_services']));
+    expect(anon).toEqual(
+      expect.arrayContaining(['x402_services', 'guarantee_lookup', 'claim_status']),
+    );
+    expect(anon).not.toContain('backtest');
     expect(anon).not.toContain('budget');
 
     const { agentKey } = await createFixture();
     const authed = await names(agentKey);
-    expect(authed).toEqual(expect.arrayContaining(['x402_services', 'budget', 'order_place']));
+    expect(authed).toEqual(expect.arrayContaining(['x402_services', 'budget', 'vaults_list']));
+    expect(authed).not.toContain('order_place');
 
     const call = await rpc('tools/call', { name: 'budget', arguments: {} }, agentKey);
     expect(JSON.stringify(call.result)).not.toContain('isError":true');

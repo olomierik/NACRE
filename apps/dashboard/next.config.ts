@@ -14,14 +14,6 @@ const config: NextConfig = {
   // streams them into <body>, where Chrome and iPhones ignore the manifest and the app cannot
   // be installed (https://nextjs.org/docs/app/api-reference/config/next-config-js/htmlLimitedBots).
   htmlLimitedBots: /.*/,
-  // Asset logos (see packages/core/src/vaults/assets.ts) go through the image proxy, so
-  // visitors' browsers only talk to our domain.
-  images: {
-    remotePatterns: [
-      { protocol: 'https', hostname: 'coin-images.coingecko.com', pathname: '/coins/images/**' },
-      { protocol: 'https', hostname: 'financialmodelingprep.com', pathname: '/image-stock/**' },
-    ],
-  },
   // Prisma's driver adapter and pg are loaded at runtime on the server, not bundled.
   serverExternalPackages: ['@aetherpay/db', '@prisma/client', '@prisma/adapter-pg', 'pg'],
   headers() {
