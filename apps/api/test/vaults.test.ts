@@ -1,5 +1,3 @@
-import { CRYPTO_MARKETS, ROBINHOOD_STOCK_MARKETS } from '@aetherpay/core';
-import { PriceSource } from '@aetherpay/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   addAgent,
@@ -12,52 +10,23 @@ import {
   type RunningApi,
 } from './helpers.js';
 
-const NVDA = ROBINHOOD_STOCK_MARKETS.find((m) => m.symbol === 'NVDA');
-const BTC = CRYPTO_MARKETS.find((m) => m.symbol === 'BTC');
-if (!NVDA || !BTC) throw new Error('markets missing');
-
-/** Fake Chainlink feeds: feed address → price (8 decimals) and age in seconds. */
-const feeds = new Map<string, { priceE8: bigint; ageSec: number }>();
-const pad = (n: bigint) => n.toString(16).padStart(64, '0');
-const fakeRpc = ((_url: string, init?: RequestInit) => {
-  const { params } = JSON.parse(init?.body as string) as { params: [{ to: string; data: string }] };
-  const f = feeds.get(params[0].to.toLowerCase());
-  if (!f) {
-    return Promise.resolve(
-      new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { message: 'no feed' } })),
-    );
-  }
-  const updated = BigInt(Math.floor(Date.now() / 1000) - f.ageSec);
-  const result =
-    params[0].data === '0x313ce567'
-      ? `0x${pad(8n)}`
-      : `0x${pad(1n)}${pad(f.priceE8)}${pad(updated)}${pad(updated)}${pad(1n)}`;
-  return Promise.resolve(new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result })));
-}) as typeof fetch;
-const setPrice = (feed: string, usd: number, ageSec = 30) => {
-  feeds.set(feed.toLowerCase(), { priceE8: BigInt(Math.round(usd * 1e8)), ageSec });
-};
-
 let api: RunningApi;
 beforeAll(async () => {
-  api = await startApi([], new PriceSource({ ttlMs: 0, fetchImpl: fakeRpc }));
+  api = await startApi();
 });
 afterAll(async () => {
   await api.close();
 });
 beforeEach(async () => {
   await resetDb();
-  feeds.clear();
-  setPrice(NVDA.feed, 100);
-  setPrice(BTC.feed, 50_000);
 });
 
 const hour = 3_600_000;
 async function vault(
   f: { projectId: string; agentId: string },
-  kind: 'SPEND' | 'TRADE',
+  kind: 'SPEND',
   rules: object,
-  opts: { sealed?: boolean; cash?: bigint; sealedAt?: Date } = {},
+  opts: { sealed?: boolean; sealedAt?: Date } = {},
 ) {
   const now = Date.now();
   return db().vault.create({
@@ -67,7 +36,6 @@ async function vault(
       name: `${kind.toLowerCase()} vault`,
       kind,
       rules,
-      startingCashMicros: opts.cash ?? 0n,
       ...(opts.sealed === false
         ? {}
         : {
@@ -151,115 +119,3 @@ const tradeRules = {
   maxExposure: '200',
   maxPriceAgeSec: 600,
 };
-
-describe('trade vaults', () => {
-  it('lists markets and quotes prices', async () => {
-    const f = await createFixture();
-    const m = await call(api, 'GET', '/v1/agent/markets', f.agentKey);
-    const symbols = (m.json.markets as Array<{ symbol: string }>).map((x) => x.symbol);
-    expect(symbols).toEqual(expect.arrayContaining(['NVDA', 'TSLA', 'BTC', 'ETH', 'SOL', 'XRP']));
-    const q = await call(api, 'GET', '/v1/agent/markets/btc/quote', f.agentKey);
-    expect(q.json).toMatchObject({ symbol: 'BTC', priceUsd: '50000', source: 'chainlink' });
-  });
-
-  it('fills within the rules, refuses outside them and halts at the loss limit', async () => {
-    const f = await createFixture();
-    const v = await vault(f, 'TRADE', tradeRules, { cash: 1_000_000_000n });
-    const path = `/v1/agent/vaults/${v.id}/orders`;
-
-    const buy = await call(api, 'POST', path, f.agentKey, {
-      side: 'buy',
-      symbol: 'NVDA',
-      amountUsd: '50',
-      idempotencyKey: 'a1',
-    });
-    expect(buy.json).toMatchObject({
-      status: 'filled',
-      fill: { usd: '50', shares: '0.5', priceUsd: '100' },
-    });
-    const retry = await call(api, 'POST', path, f.agentKey, {
-      side: 'buy',
-      symbol: 'NVDA',
-      amountUsd: '50',
-      idempotencyKey: 'a1',
-    });
-    expect(retry.json.orderId).toBe(buy.json.orderId);
-
-    const preview = await call(api, 'POST', `${path}/preview`, f.agentKey, {
-      side: 'buy',
-      symbol: 'BTC',
-      amountUsd: '60',
-    });
-    expect(preview.json).toMatchObject({ status: 'preview', wouldFill: false, code: 'ORDER_SIZE' });
-
-    // NVDA falls 30%: an open loss of $15 passes the $10 limit.
-    setPrice(NVDA.feed, 70);
-    const halted = await call(api, 'POST', path, f.agentKey, {
-      side: 'buy',
-      symbol: 'BTC',
-      amountUsd: '10',
-    });
-    expect(halted.json).toMatchObject({ status: 'halted', code: 'SESSION_LOSS' });
-    const after = await call(api, 'POST', path, f.agentKey, {
-      side: 'buy',
-      symbol: 'BTC',
-      amountUsd: '10',
-    });
-    expect(after.json).toMatchObject({ status: 'refused', code: 'HALTED' });
-
-    // Selling to exit stays open.
-    const sell = await call(api, 'POST', path, f.agentKey, {
-      side: 'sell',
-      symbol: 'NVDA',
-      all: true,
-    });
-    expect(sell.json).toMatchObject({ status: 'filled', fill: { usd: '35', realizedUsd: '-15' } });
-
-    const status = await call(api, 'GET', `/v1/agent/vaults/${v.id}`, f.agentKey);
-    expect(status.json).toMatchObject({
-      kind: 'trade',
-      phase: 'sealed',
-      halted: true,
-      cashUsd: '985',
-      realizedUsd: '-15',
-      positions: [],
-    });
-    const orders = await db().tradeOrder.findMany({ where: { vaultId: v.id } });
-    expect(orders.map((o) => o.result).sort()).toEqual(['FILLED', 'FILLED', 'HALTED', 'REFUSED']);
-  });
-
-  it('refuses stale prices and keeps vaults private to their agent', async () => {
-    const f = await createFixture();
-    const v = await vault(f, 'TRADE', tradeRules, { cash: 100_000_000n });
-    setPrice(BTC.feed, 50_000, 3_600);
-    const stale = await call(api, 'POST', `/v1/agent/vaults/${v.id}/orders`, f.agentKey, {
-      side: 'buy',
-      symbol: 'BTC',
-      amountUsd: '5',
-    });
-    expect(stale.json).toMatchObject({ status: 'refused', code: 'STALE_PRICE' });
-
-    const other = await addAgent(f.projectId, 'other-bot');
-    expect((await call(api, 'GET', `/v1/agent/vaults/${v.id}`, other.agentKey)).status).toBe(404);
-    expect(
-      (
-        await call(api, 'POST', `/v1/agent/vaults/${v.id}/orders`, other.agentKey, {
-          side: 'buy',
-          symbol: 'BTC',
-          amountUsd: '5',
-        })
-      ).status,
-    ).toBe(404);
-  });
-
-  it('does not trade before the seal', async () => {
-    const f = await createFixture();
-    const v = await vault(f, 'TRADE', tradeRules, { sealed: false, cash: 100_000_000n });
-    const r = await call(api, 'POST', `/v1/agent/vaults/${v.id}/orders`, f.agentKey, {
-      side: 'buy',
-      symbol: 'NVDA',
-      amountUsd: '5',
-    });
-    expect(r.json).toMatchObject({ status: 'refused', code: 'VAULT_NOT_SEALED' });
-  });
-});

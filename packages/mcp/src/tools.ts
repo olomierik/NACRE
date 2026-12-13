@@ -1,6 +1,8 @@
 /**
- * The MCP tools. Each one is a thin call to the AetherPay agent API: every rule is
- * enforced by the server, so a confused or manipulated model cannot get around a vault.
+ * The MCP tools. Each one is a thin call to the AetherPay API: every rule is enforced by the
+ * server, so a confused or manipulated model cannot get around a vault. The guarantee tools
+ * (guarantee_lookup, reliability_score, claim_status, claim_payout) need no key, so any agent
+ * can check a seller's bond before paying and collect a payout after a broken promise.
  */
 import { BRAND } from './brand.js';
 import { z } from 'zod';
@@ -20,15 +22,11 @@ export interface ToolDef {
   run: (args: Record<string, unknown>) => Promise<ToolResult>;
 }
 
-const symbol = z
-  .string()
-  .regex(/^[A-Za-z0-9.]{1,12}$/)
-  .describe('Market symbol, e.g. NVDA, TSLA, BTC, ETH');
 const vaultId = z.string().min(1).max(64).describe('Vault id from vaults_list');
-const amountUsd = z
+const address = z
   .string()
-  .regex(/^\d{1,9}(\.\d{1,6})?$/)
-  .describe('USD amount as a decimal string, e.g. "25" or "12.50"');
+  .regex(/^0x[0-9a-fA-F]{40}$/)
+  .describe('Buyer wallet address (0x…)');
 
 function ok(data: unknown, summary?: string): ToolResult {
   const text = JSON.stringify(data, null, 2);
@@ -52,38 +50,6 @@ const wrap =
       return errorResult(err);
     }
   };
-
-interface OrderView {
-  status: string;
-  mode?: string;
-  orderId?: string;
-  live?: { chainId?: number; wallet: string; transactions: unknown[]; expiresAt: string };
-  wouldFill?: boolean;
-  code?: string;
-  reason?: string;
-  fill?: { usd: string; shares: string; priceUsd: string; realizedUsd?: string };
-}
-
-function orderSummary(o: OrderView): string {
-  if (o.status === 'preview') {
-    return o.wouldFill
-      ? 'Preview: this order would fill.'
-      : `Preview: refused (${o.code ?? ''}): ${o.reason ?? ''}`;
-  }
-  if (o.status === 'awaiting_signature' && o.live) {
-    return `LIVE swap ready: sign and send the ${String(o.live.transactions.length)} transaction(s) in "live.transactions" in order from ${o.live.wallet} on ${o.live.chainId === 4663 ? 'Robinhood Chain (4663)' : 'Arbitrum One (42161)'} before ${o.live.expiresAt}, then call order_confirm with orderId ${o.orderId ?? ''} and the swap's tx hash. Nothing is filled until it is confirmed on chain.`;
-  }
-  if (o.status === 'expired')
-    return 'Expired: the swap was not sent before its deadline. Nothing was filled.';
-  if (o.status === 'filled' && o.fill) {
-    return `Filled: ${o.fill.shares} at $${o.fill.priceUsd} for $${o.fill.usd}${
-      o.fill.realizedUsd ? `, realized ${o.fill.realizedUsd}` : ''
-    }. (${o.mode === 'live' ? 'Real swap, verified on chain' : 'Paper trade'}.)`;
-  }
-  if (o.status === 'halted')
-    return `Halted: ${o.reason ?? ''}. No more buys this session; selling stays open.`;
-  return `Refused (${o.code ?? ''}): ${o.reason ?? ''}. Do not retry with a workaround; the vault rules are sealed.`;
-}
 
 /** What the `pay` tool needs: the agent SDK's `pay` (x402: 402 -> policy check -> sign -> retry). */
 export interface Payer {
@@ -142,28 +108,6 @@ function payTool(payer: Payer): ToolDef {
 }
 
 export function buildTools(client: AetherPayClient, payer?: Payer): ToolDef[] {
-  const order = (preview: boolean) =>
-    wrap(async (a) => {
-      const body = {
-        side: a.side,
-        symbol: String(a.symbol).toUpperCase(),
-        ...(a.amountUsd === undefined ? {} : { amountUsd: a.amountUsd }),
-        ...(a.all === true ? { all: true } : {}),
-      };
-      const path = `/v1/agent/vaults/${encodeURIComponent(String(a.vaultId))}/orders`;
-      const r = preview
-        ? await client.postReadOnly<OrderView>(`${path}/preview`, body)
-        : await client.post<OrderView>(path, body);
-      return ok(r, orderSummary(r));
-    });
-  const orderInput = {
-    vaultId,
-    side: z.enum(['buy', 'sell']),
-    symbol,
-    amountUsd: amountUsd.optional(),
-    all: z.boolean().optional().describe('Sell the whole position (sell only)'),
-  };
-
   return [
     {
       name: 'budget',
@@ -175,163 +119,198 @@ export function buildTools(client: AetherPayClient, payer?: Payer): ToolDef[] {
     },
     {
       name: 'vaults_list',
-      title: 'List vaults',
+      title: 'List spend vaults',
       description:
-        "This agent's vaults: spending vaults (sealed payment limits) and trading vaults (sealed risk limits; PAPER money, or LIVE swaps signed by the agent's own wallet). Shows each vault's phase: draft, sealed or ended.",
+        "This agent's spend vaults: payment limits sealed for a fixed time, which nobody can loosen until the seal ends. Shows each vault's phase: draft, sealed or ended.",
       input: {},
       run: wrap(async () => ok(await client.get('/v1/agent/vaults'))),
     },
     {
       name: 'vault_status',
       title: 'Vault status',
-      description:
-        'A vault in detail. For a trading vault: cash, positions at live prices, session P&L, how much of the loss limit is used, whether buying is halted, and recent orders.',
+      description: 'A spend vault in detail: its sealed rules, phase and when the seal ends.',
       input: { vaultId },
       run: wrap(async (a) =>
         ok(await client.get(`/v1/agent/vaults/${encodeURIComponent(String(a.vaultId))}`)),
-      ),
-    },
-    {
-      name: 'markets_list',
-      title: 'List markets',
-      description: 'Tradable markets: Robinhood stock tokens (stock) and major coins (crypto).',
-      input: {},
-      run: wrap(async () => ok(await client.get('/v1/agent/markets'))),
-    },
-    {
-      name: 'market_quote',
-      title: 'Quote',
-      description:
-        'Latest Chainlink price for a market, with when it last updated. Stock prices pause outside US market hours.',
-      input: { symbol },
-      run: wrap(async (a) =>
-        ok(
-          await client.get(
-            `/v1/agent/markets/${encodeURIComponent(String(a.symbol).toUpperCase())}/quote`,
-          ),
-        ),
-      ),
-    },
-    {
-      name: 'order_preview',
-      title: 'Preview an order',
-      description:
-        'Runs an order through the vault rules without placing it. Returns whether it would fill and every rule check.',
-      input: orderInput,
-      run: order(true),
-    },
-    {
-      name: 'order_place',
-      title: 'Place an order',
-      description:
-        'Places an order in a sealed trading vault. Buys take amountUsd; sells take amountUsd or all: true. PAPER vaults fill at once. LIVE vaults answer status "awaiting_signature" with Uniswap transactions for the vault wallet to sign; then call order_confirm. Refused orders are recorded with the rule that stopped them.',
-      input: orderInput,
-      run: order(false),
-    },
-    {
-      name: 'order_confirm',
-      title: 'Confirm a LIVE swap',
-      description: `LIVE vaults only: after sending an order's transactions, report the swap transaction's hash. ${BRAND} checks on chain that the vault wallet sent exactly that swap and it succeeded, then records the fill from the real token transfers.`,
-      input: {
-        vaultId,
-        orderId: z.string().min(1).max(64).describe('orderId from order_place'),
-        txHash: z
-          .string()
-          .regex(/^0x[0-9a-fA-F]{64}$/)
-          .describe('Hash of the swap transaction (the last one in live.transactions)'),
-      },
-      run: wrap(async (a) => {
-        const r = await client.postReadOnly<OrderView>(
-          `/v1/agent/vaults/${encodeURIComponent(String(a.vaultId))}/orders/${encodeURIComponent(String(a.orderId))}/confirm`,
-          { txHash: a.txHash },
-        );
-        return ok(r, orderSummary(r));
-      }),
-    },
-    {
-      name: 'orders_pending',
-      title: 'LIVE swaps waiting for a signature',
-      description:
-        'LIVE vaults only: swaps waiting for the vault wallet to sign, with their transactions and deadlines.',
-      input: { vaultId },
-      run: wrap(async (a) =>
-        ok(
-          await client.get(
-            `/v1/agent/vaults/${encodeURIComponent(String(a.vaultId))}/orders/pending`,
-          ),
-        ),
       ),
     },
     ...(payer ? [payTool(payer)] : []),
   ];
 }
 
-interface BoardView {
-  markets: { symbol: string; priceE8: string; updatedAt: string }[];
+/** A bonded guarantee as GET /v1/guarantees returns it. */
+export interface GuaranteeView {
+  id: string;
+  name: string;
+  endpointUrl: string;
+  method: string;
+  status: string;
+  bonded: boolean;
+  bondUsd: string;
+  minBondUsd: string;
+  provider: { name: string };
+  terms: {
+    uptimePct: string;
+    p95LatencyMs: number;
+    maxErrorRatePct: string;
+    maxSchemaFailPct: string;
+    payoutMultiple: number;
+    epochCapUsd: string;
+    epochSeconds: number;
+  };
+  score30d: {
+    uptimePct: string | null;
+    p95LatencyMs: number | null;
+    errorRatePct: string | null;
+    epochs: number;
+    breachedEpochs: number;
+    paidOutUsd: string;
+  } | null;
+  reliabilityUrl: string;
 }
-interface BacktestView {
-  symbol: string;
-  results: { strategy: string; returnBps: number }[];
+
+interface PayoutsView {
+  buyer: string;
+  claimableUsd: string;
+  pendingUsd: string;
+  payouts: {
+    guaranteeId: string;
+    epoch: number;
+    amountUsd: string;
+    state: string;
+    claimable: boolean;
+    claimedTx: string | null;
+  }[];
 }
+
+function guaranteeLine(g: GuaranteeView): string {
+  const s = g.score30d;
+  const score = s
+    ? `30 days: ${s.uptimePct ?? '?'}% up, p95 ${s.p95LatencyMs === null ? '?' : String(s.p95LatencyMs)} ms, ${String(s.breachedEpochs)}/${String(s.epochs)} epochs broken, $${s.paidOutUsd} paid out`
+    : 'no history yet';
+  return `${g.name} (${g.method} ${g.endpointUrl}): ${
+    g.bonded ? `bonded $${g.bondUsd}` : `NOT bonded (holds $${g.bondUsd}, floor $${g.minBondUsd})`
+  }; promises ${g.terms.uptimePct}% uptime, p95 under ${String(g.terms.p95LatencyMs)} ms, errors under ${g.terms.maxErrorRatePct}%; pays ${String(g.terms.payoutMultiple)}x spend in broken periods, up to $${g.terms.epochCapUsd} per epoch. ${score}.`;
+}
+
+/** Bonded-guarantee tools: no key needed. */
+export function buildGuaranteeTools(client: AetherPayClient): ToolDef[] {
+  return [
+    {
+      name: 'guarantee_lookup',
+      title: 'Check a seller before paying',
+      description: `Looks up the bonded guarantee behind an x402 API URL (or by id): the USDC bond backing it, the promised uptime, 95th-percentile response time and error rate, and the payout if a promise breaks. Call it before paying an unfamiliar seller. A seller with no guarantee, or one marked NOT bonded, has nothing backing its promises.`,
+      input: {
+        url: z.url().max(2000).optional().describe('The API URL you are about to pay'),
+        id: z.string().min(1).max(64).optional().describe('Guarantee id'),
+      },
+      run: wrap(async (a) => {
+        if (typeof a.id === 'string') {
+          const g = await client.get<GuaranteeView>(
+            `/v1/guarantees/${encodeURIComponent(a.id)}`,
+          );
+          return ok(g, guaranteeLine(g));
+        }
+        if (typeof a.url !== 'string') throw new Error('Give url or id');
+        const r = await client.get<{ guarantees: GuaranteeView[] }>(
+          `/v1/guarantees?url=${encodeURIComponent(a.url)}`,
+        );
+        if (r.guarantees.length === 0) {
+          return ok(r, 'No bonded guarantee covers this URL. Nothing refunds a failed call.');
+        }
+        return ok(r, r.guarantees.map(guaranteeLine).join('\n'));
+      }),
+    },
+    {
+      name: 'reliability_score',
+      title: 'Measured reliability',
+      description:
+        "A guarantee's measured record per epoch over a range (7d, 30d or 90d): down minutes, 95th-percentile response time, error rate, which promises broke and what buyers were paid. Measured by monitors in several regions; a minute counts as down only when two thirds of regions saw it fail.",
+      input: {
+        id: z.string().min(1).max(64).describe('Guarantee id from guarantee_lookup'),
+        range: z.enum(['7d', '30d', '90d']).default('30d'),
+      },
+      run: wrap(async (a) => {
+        const range = typeof a.range === 'string' ? a.range : '30d';
+        const r = await client.get<{
+          summary: GuaranteeView['score30d'];
+          epochs: unknown[];
+        }>(`/v1/guarantees/${encodeURIComponent(String(a.id))}/reliability?range=${range}`);
+        const s = r.summary;
+        return ok(
+          r,
+          s
+            ? `${range}: ${s.uptimePct ?? '?'}% up, p95 ${s.p95LatencyMs === null ? '?' : String(s.p95LatencyMs)} ms, errors ${s.errorRatePct ?? '?'}%, ${String(s.breachedEpochs)} of ${String(s.epochs)} epochs broke a promise, $${s.paidOutUsd} paid to buyers.`
+            : `No measured epochs in ${range}.`,
+        );
+      }),
+    },
+    {
+      name: 'claim_status',
+      title: 'Payouts owed to a wallet',
+      description:
+        "Payouts a buyer wallet is owed from broken guarantees: claimable now (the 24-hour challenge window passed), still in the challenge window or held by a dispute, and already claimed. Payouts stay claimable for 90 days.",
+      input: { buyer: address },
+      run: wrap(async (a) => {
+        const r = await client.get<PayoutsView>(`/v1/payouts/${String(a.buyer)}`);
+        return ok(
+          r,
+          `$${r.claimableUsd} claimable now, $${r.pendingUsd} waiting for the challenge window or a dispute.`,
+        );
+      }),
+    },
+    {
+      name: 'claim_payout',
+      title: 'Claim payouts',
+      description:
+        "Gets everything a buyer needs to claim its payouts on Base: one Settlement.claim transaction per payout, with the Merkle proof, for the buyer's own wallet to send. With relay: true the protocol's relayer sends them instead and pays the gas; the USDC goes to the buyer wallet either way.",
+      input: {
+        buyer: address,
+        relay: z.boolean().default(false).describe('Let the relayer send the claims'),
+      },
+      run: wrap(async (a) => {
+        const r = await client.postReadOnly<{
+          claims: unknown[];
+          totalUsd: string;
+          relayed: boolean;
+        }>(`/v1/payouts/${String(a.buyer)}/claim`, { relay: a.relay === true });
+        return ok(
+          r,
+          r.claims.length === 0
+            ? 'Nothing to claim right now.'
+            : r.relayed
+              ? `The relayer will claim $${r.totalUsd} to ${String(a.buyer)}.`
+              : `Send these ${String(r.claims.length)} transaction(s) from any wallet to pay $${r.totalUsd} to ${String(a.buyer)}.`,
+        );
+      }),
+    },
+  ];
+}
+
 interface ServiceView {
   name: string;
   live: boolean;
+  guarantee?: { bonded: boolean; bondUsd: string; uptimePct: string } | null;
   endpoints: { url: string; method: string; prices: { usd: string; networkName: string }[] }[];
 }
 
-/** Tools that need no API key: live oracle prices, backtests, and payable x402 services. */
+/** Tools that need no API key: payable x402 services and the guarantee tools. */
 export function buildPublicTools(client: AetherPayClient): ToolDef[] {
   return [
     {
-      name: 'live_prices',
-      title: 'Live oracle prices',
-      description:
-        'Latest Chainlink prices for the featured stock tokens and coins, read on chain, with when each last updated. Stock prices pause outside US market hours.',
-      input: {},
-      run: wrap(async () => {
-        const b = await client.get<BoardView>('/v1/public/board');
-        const line = b.markets
-          .slice(0, 20)
-          .map((m) => `${m.symbol} ${(Number(m.priceE8) / 1e8).toString()}`)
-          .join(', ');
-        return ok(b, line ? `Prices (USD): ${line}` : 'No prices right now.');
-      }),
-    },
-    {
-      name: 'backtest',
-      title: 'Backtest strategies',
-      description:
-        "Runs every built-in strategy (moving-average cross, breakout, momentum, RSI, Bollinger, buy and hold) on about six months of a market's real Chainlink history, with fees, and ranks them. Past results do not predict future ones; not investment advice.",
-      input: {
-        symbol,
-        feeBps: z.number().int().min(0).max(500).default(10).describe('Fee per trade in bps'),
-      },
-      run: wrap(async (a) => {
-        const sym = String(a.symbol).toUpperCase();
-        const fee = typeof a.feeBps === 'number' ? a.feeBps : 10;
-        const r = await client.get<BacktestView>(
-          `/v1/public/backtest?symbol=${encodeURIComponent(sym)}&feeBps=${String(fee)}`,
-        );
-        const top = r.results
-          .slice(0, 3)
-          .map((x) => `${x.strategy} ${(x.returnBps / 100).toFixed(1)}%`)
-          .join(', ');
-        return ok(
-          r,
-          `${sym} backtest, best first: ${top}. Past results do not predict future ones.`,
-        );
-      }),
-    },
-    {
       name: 'x402_services',
       title: 'Payable x402 services',
-      description: `Real pay-per-call (x402) APIs a ${BRAND} agent can pay for in USDC through its policies, read from each provider's own manifest: URL, method and price per network. Pay one with the \`pay\` tool (local server with a wallet key) or the agent SDK.`,
+      description: `Real pay-per-call (x402) APIs a ${BRAND} agent can pay for in USDC through its policies, read from each provider's own manifest: URL, method, price per network, and the bond behind it when the seller posted one. Check a seller with guarantee_lookup, then pay with the \`pay\` tool (local server with a wallet key) or the agent SDK.`,
       input: {},
       run: wrap(async () => {
         const list = await client.get<{ services: ServiceView[] }>('/v1/public/services');
         const lines = list.services.map(
           (s) =>
-            `${s.name}${s.live ? '' : ' (not live)'}: ${s.endpoints
+            `${s.name}${s.live ? '' : ' (not live)'}${
+              s.guarantee?.bonded
+                ? ` [bonded $${s.guarantee.bondUsd}, ${s.guarantee.uptimePct}% uptime promised]`
+                : ''
+            }: ${s.endpoints
               .slice(0, 6)
               .map(
                 (e) =>
@@ -342,5 +321,6 @@ export function buildPublicTools(client: AetherPayClient): ToolDef[] {
         return ok(list, lines.join('\n') || 'No services right now.');
       }),
     },
+    ...buildGuaranteeTools(client),
   ];
 }

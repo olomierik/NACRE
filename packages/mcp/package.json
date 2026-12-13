@@ -1,7 +1,7 @@
 {
   "name": "@aetherpay/mcp",
   "version": "0.2.0",
-  "description": "MCP server for AetherPay vaults: lets an AI agent in Claude Code, Cursor or Codex check its vault, quote markets and place orders under sealed rules.",
+  "description": "MCP server for AetherPay: lets an AI agent in Claude Code, Cursor or Codex find x402 APIs, check the bond behind a seller before paying, claim payouts from broken guarantees, and spend within sealed limits.",
   "license": "Apache-2.0",
   "type": "module",
   "bin": {

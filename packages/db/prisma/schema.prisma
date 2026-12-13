@@ -103,6 +103,7 @@ model Project {
   approvals        PaymentApproval[]
   planPayments     PlanPayment[]
   listings         ServiceListing[]
+  provider         Provider?
 }
 
 enum Plan {
@@ -435,58 +436,37 @@ model AuditEvent {
 }
 
 // ---------------------------------------------------------------------------
-// Vaults: an agent's rules sealed for a fixed time (spend) or a paper trading
-// account with sealed risk rules (trade). Logic lives in @aetherpay/core/vaults.
+// Spend vaults: an agent's payment rules sealed for a fixed time (sealed limits). Logic
+// lives in @aetherpay/core/vaults.
 // ---------------------------------------------------------------------------
 
 enum VaultKind {
   SPEND
-  TRADE
 }
 
 model Vault {
-  id                 String            @id @default(cuid())
-  projectId          String
-  agentId            String
-  name               String
-  kind               VaultKind
-  /// SpendVaultRules or TradeVaultRules (validated by @aetherpay/core on every read).
-  rules              Json
+  id          String            @id @default(cuid())
+  projectId   String
+  agentId     String
+  name        String
+  kind        VaultKind         @default(SPEND)
+  /// SpendVaultRules (validated by @aetherpay/core on every read).
+  rules       Json
   /// Set once when sealed; never changed afterwards.
-  sealedAt           DateTime?
-  sealedUntil        DateTime?
-  /// Trade vaults: paper cash at the seal, in micro-USD. The account itself (cash,
-  /// positions, P&L) is derived from the FILLED orders, never stored.
-  startingCashMicros BigInt            @default(0)
-  /// Trade vaults: when buying was halted for the rest of the session, and why.
-  haltedAt           DateTime?
-  haltReason         String?
-  /// Trade vaults: PAPER or LIVE. The account replays only the current mode's fills.
-  mode               TradeMode         @default(PAPER)
-  /// LIVE: the agent's wallet that signs swaps, same address on every LIVE chain (checksummed).
-  liveWallet         String?
-  /// LIVE: the dollar budget the rules apply to, in micro-USD, set when LIVE was turned on.
-  liveStartingCashMicros BigInt        @default(0)
-  /// LIVE: when the current LIVE book started (fills before this belong to an older one).
-  liveSince          DateTime?
-  /// LIVE: on-chain vault contracts (AetherVault) by chain id, { "42161": "0x…" }. Orders on
-  /// a chain with one swap through it, and its balance is the LIVE cash there.
-  liveContracts      Json?
-  /// Retired trading-bot settings (no longer read; kept so no data is dropped).
-  bot                Json?
-  createdAt          DateTime          @default(now())
-  updatedAt          DateTime          @updatedAt
-  project            Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  agent              Agent             @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  events             VaultEvent[]
-  orders             TradeOrder[]
-  approvals          PaymentApproval[]
+  sealedAt    DateTime?
+  sealedUntil DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  project     Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agent       Agent             @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  events      VaultEvent[]
+  approvals   PaymentApproval[]
 
   @@index([projectId, createdAt(sort: Desc)])
   @@index([agentId, kind, sealedUntil])
 }
 
-/// Append-only history of a vault: created, rules changed (before/after), sealed, halted.
+/// Append-only history of a vault: created, rules changed (before/after), sealed.
 model VaultEvent {
   id        String   @id @default(cuid())
   vaultId   String
@@ -497,85 +477,6 @@ model VaultEvent {
   createdAt DateTime @default(now())
   vault     Vault    @relation(fields: [vaultId], references: [id], onDelete: Cascade)
 
-  @@index([vaultId, createdAt])
-}
-
-enum MarketKind {
-  STOCK
-  CRYPTO
-}
-
-/// Tradable markets, seeded from the verified list in @aetherpay/core (markets.ts).
-model Market {
-  symbol       String     @id
-  name         String
-  kind         MarketKind
-  /// EVM chain id the Chainlink feed is read from.
-  priceChainId Int
-  feed         String
-  /// Robinhood Chain token address, when one exists.
-  token        String?
-  enabled      Boolean    @default(true)
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
-}
-
-enum OrderResult {
-  FILLED
-  REFUSED
-  HALTED
-  /// LIVE: rules passed, swap built, waiting for the agent's signed transaction.
-  PENDING
-  /// LIVE: never confirmed on chain (or the transaction failed).
-  EXPIRED
-}
-
-/// PAPER trades fill at the Chainlink price on a virtual balance; LIVE trades are real
-/// Uniswap swaps on Arbitrum signed by the agent's own wallet.
-enum TradeMode {
-  PAPER
-  LIVE
-}
-
-/// Every order attempt, filled or not, with the checks it went through. Append-only,
-/// except a LIVE order's one transition from PENDING to FILLED or EXPIRED.
-model TradeOrder {
-  id             String      @id @default(cuid())
-  vaultId        String
-  /// "agent" or "owner".
-  actor          String
-  /// "buy" or "sell".
-  side           String
-  symbol         String
-  result         OrderResult
-  /// Refusal code (CheckCode) when not filled.
-  code           String?
-  reason         String?
-  /// Filled USD value, micro-USD.
-  micros         BigInt?
-  /// Filled quantity, 18-decimal units (integer string).
-  qty            String?
-  /// Price used, 8 decimals (integer string).
-  priceE8        String?
-  priceUpdatedAt DateTime?
-  /// Realized P&L of a sell, micro-USD.
-  realizedMicros BigInt?
-  /// Whether the buy counts toward the session's order limit.
-  countsAsOrder  Boolean     @default(false)
-  checks         Json
-  idempotencyKey String?
-  mode           TradeMode   @default(PAPER)
-  /// LIVE: the swap plan (tokens, amounts, deadline, calldata, transactions to sign).
-  live           Json?
-  /// LIVE: the confirmed swap transaction.
-  txHash         String?     @unique
-  /// LIVE: the swap's deadline.
-  expiresAt      DateTime?
-  createdAt      DateTime    @default(now())
-  vault          Vault       @relation(fields: [vaultId], references: [id], onDelete: Cascade)
-
-  @@unique([vaultId, idempotencyKey])
-  @@index([vaultId, result])
   @@index([vaultId, createdAt])
 }
 
@@ -617,4 +518,269 @@ model PaymentApproval {
 
   @@index([projectId, status, createdAt(sort: Desc)])
   @@index([agentId, status])
+}
+
+// ---------------------------------------------------------------------------
+// Bonded API guarantees. Money is micro-USD (USDC has 6 decimals, so 1 micro-USD is one
+// atomic USDC unit). The chain (GuaranteeRegistry, BondVault, Settlement on Base) is the
+// source of truth for money; these tables hold receipts, probes and what dashboards read.
+// Logic lives in @aetherpay/core/guarantees.
+// ---------------------------------------------------------------------------
+
+/// A seller who bonds its promises. One per project.
+model Provider {
+  id               String      @id @default(cuid())
+  projectId        String      @unique
+  /// Wallet that owns the bond in BondVault (checksummed).
+  ownerAddress     String
+  name             String
+  contactEmail     String?
+  privexListingUrl String?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+  project          Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  guarantees       Guarantee[]
+}
+
+enum GuaranteeStatus {
+  /// Saved here, not registered on chain yet.
+  DRAFT
+  /// Registered and bonded at or above the floor: shown with the bonded badge.
+  ACTIVE
+  /// Bond below the registered minimum: listed without the badge.
+  UNDER_BONDED
+  /// Paused by the provider or the protocol: no new epochs are settled.
+  PAUSED
+}
+
+/// One provider promise on one endpoint (GuaranteeRegistry terms).
+model Guarantee {
+  id                 String              @id @default(cuid())
+  providerId         String
+  /// GuaranteeRegistry id once registered on chain.
+  onchainId          BigInt?             @unique
+  name               String
+  /// The paid endpoint the promise covers (monitors call it every 10 minutes).
+  endpointUrl        String
+  method             String              @default("GET")
+  /// Free health endpoint monitors call every minute (/bonded/health by default).
+  healthUrl          String
+  /// GuaranteeTerms in force (validated by @aetherpay/core on every read).
+  terms              Json
+  /// Changed terms and the epoch they apply from (always a later epoch).
+  pendingTerms       Json?
+  pendingFromEpoch   Int?
+  /// Key that signs receipts, separate from the bond owner (rotatable).
+  signerAddress      String
+  /// Declared response format (JSON Schema subset) used for schemaOk.
+  responseSchema     Json?
+  status             GuaranteeStatus     @default(DRAFT)
+  /// Last bond seen on chain, micro-USD.
+  bondMicros         BigInt              @default(0)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  provider           Provider            @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  bondSnapshots      BondSnapshot[]
+  receipts           Receipt[]
+  probes             Probe[]
+  epochResults       EpochResult[]
+  payouts            Payout[]
+  disputes           Dispute[]
+  maintenanceWindows MaintenanceWindow[]
+
+  @@unique([providerId, endpointUrl, method])
+  @@index([status])
+}
+
+/// The bond at an epoch close, as read from BondVault.
+model BondSnapshot {
+  id          String    @id @default(cuid())
+  guaranteeId String
+  epoch       Int
+  bondMicros  BigInt
+  underBonded Boolean
+  createdAt   DateTime  @default(now())
+  guarantee   Guarantee @relation(fields: [guaranteeId], references: [id], onDelete: Cascade)
+
+  @@unique([guaranteeId, epoch])
+}
+
+/// A paid call's EIP-712 receipt: signed by the provider and countersigned by the buyer.
+/// Raw rows are kept 180 days (see pruneGuaranteeData).
+model Receipt {
+  id           String    @id @default(cuid())
+  guaranteeId  String
+  epoch        Int
+  requestHash  String
+  /// x402 settlement transaction: one receipt per payment, ever.
+  paymentTx    String    @unique
+  buyerAddress String
+  amountMicros BigInt
+  tStart       DateTime
+  tEnd         DateTime
+  latencyMs    Int
+  status       Int
+  schemaOk     Boolean
+  /// Null when the provider did not sign (one-sided receipt; counts only if monitors confirm).
+  providerSig  String?
+  buyerSig     String
+  createdAt    DateTime  @default(now())
+  guarantee    Guarantee @relation(fields: [guaranteeId], references: [id], onDelete: Cascade)
+
+  @@index([guaranteeId, epoch])
+  @@index([buyerAddress])
+  @@index([createdAt])
+}
+
+/// One monitor test call. Raw rows are kept 180 days.
+model Probe {
+  id          BigInt    @id @default(autoincrement())
+  guaranteeId String
+  monitorId   String
+  region      String
+  /// Minute the probe belongs to (start of the minute, UTC).
+  at          DateTime
+  /// "health" (free, every minute) or "paid" (sample endpoint, every 10 minutes).
+  kind        String
+  /// HTTP status, 0 for a timeout or network failure.
+  status      Int
+  ok          Boolean
+  latencyMs   Int?
+  schemaOk    Boolean?
+  signature   String
+  createdAt   DateTime  @default(now())
+  guarantee   Guarantee @relation(fields: [guaranteeId], references: [id], onDelete: Cascade)
+  monitor     Monitor   @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+
+  @@unique([monitorId, guaranteeId, kind, at])
+  @@index([guaranteeId, at])
+  @@index([createdAt])
+}
+
+/// A monitor operator's signing key and region (team-run in version 1).
+model Monitor {
+  id        String   @id @default(cuid())
+  address   String   @unique
+  region    String
+  operator  String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  probes    Probe[]
+}
+
+enum EpochState {
+  /// Results computed; root not on chain yet.
+  COMPUTED
+  /// Root submitted; the 24-hour challenge window is open.
+  CHALLENGE
+  /// A dispute holds this provider's payouts for the epoch.
+  DISPUTED
+  /// Claims open.
+  FINALIZED
+  /// A dispute upheld the provider: no payouts for this epoch.
+  VOIDED
+}
+
+/// What monitors and receipts showed for one guarantee in one epoch.
+model EpochResult {
+  id                  String     @id @default(cuid())
+  guaranteeId         String
+  epoch               Int
+  minutesObserved     Int
+  downMinutes         Int
+  /// Down minutes so far in the calendar month, maintenance excluded.
+  monthDownMinutes    Int        @default(0)
+  p95LatencyMs        Int?
+  errorRateBps        Int
+  schemaFailBps       Int
+  breached            Boolean
+  /// Which promises broke: "uptime", "latency", "errors", "format".
+  breaches            String[]
+  /// Receipts in the epoch, and those paid during breached minutes (micro-USD).
+  coveredMicros       BigInt     @default(0)
+  breachedSpendMicros BigInt     @default(0)
+  totalPayoutMicros   BigInt     @default(0)
+  /// Covered-volume fee owed to the protocol (0 while fees are off).
+  feeMicros           BigInt     @default(0)
+  merkleRoot          String?
+  /// Monitor signatures over the root.
+  monitorSigs         Json?
+  rootTx              String?
+  state               EpochState @default(COMPUTED)
+  challengeEndsAt     DateTime?
+  finalizedAt         DateTime?
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+  guarantee           Guarantee  @relation(fields: [guaranteeId], references: [id], onDelete: Cascade)
+
+  @@unique([guaranteeId, epoch])
+  @@index([state, challengeEndsAt])
+}
+
+/// One buyer's share of an epoch's payouts, with its Merkle proof.
+model Payout {
+  id           String    @id @default(cuid())
+  guaranteeId  String
+  epoch        Int
+  buyerAddress String
+  amountMicros BigInt
+  /// Merkle proof (hex hashes) against the epoch root.
+  proof        Json
+  /// Buyer asked the relayer to claim and pay the gas.
+  relay        Boolean   @default(false)
+  claimedTx    String?
+  claimedAt    DateTime?
+  /// Unclaimed payouts return to the bond after this (90 days after finalization).
+  expiresAt    DateTime?
+  createdAt    DateTime  @default(now())
+  guarantee    Guarantee @relation(fields: [guaranteeId], references: [id], onDelete: Cascade)
+
+  @@unique([guaranteeId, epoch, buyerAddress])
+  @@index([buyerAddress])
+}
+
+enum DisputeOutcome {
+  PENDING
+  /// The provider was right: the epoch's results are voided, the buyers' side pays the fee.
+  UPHELD
+  /// The results stand: payouts go ahead, the provider pays the fee.
+  REJECTED
+}
+
+model Dispute {
+  id           String         @id @default(cuid())
+  guaranteeId  String
+  epoch        Int
+  /// Address or user id that raised it.
+  raisedBy     String
+  /// keccak256 of the evidence bundle (logs, maintenance proof).
+  evidenceHash String
+  evidenceUrl  String?
+  reason       String
+  outcome      DisputeOutcome @default(PENDING)
+  /// DisputeCourt id once raised on chain.
+  onchainId    BigInt?
+  decidedBy    String?
+  decidedAt    DateTime?
+  /// The arbitrator decides within 72 hours.
+  decideBy     DateTime
+  createdAt    DateTime       @default(now())
+  guarantee    Guarantee      @relation(fields: [guaranteeId], references: [id], onDelete: Cascade)
+
+  @@index([guaranteeId, epoch])
+  @@index([outcome, decideBy])
+}
+
+/// Announced maintenance: at least 24 hours ahead, at most 4 hours a month. Not counted.
+model MaintenanceWindow {
+  id          String    @id @default(cuid())
+  guaranteeId String
+  startsAt    DateTime
+  endsAt      DateTime
+  note        String?
+  createdAt   DateTime  @default(now())
+  guarantee   Guarantee @relation(fields: [guaranteeId], references: [id], onDelete: Cascade)
+
+  @@index([guaranteeId, startsAt])
 }

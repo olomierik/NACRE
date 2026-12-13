@@ -20,10 +20,6 @@ const envSchema = z.object({
   AUTHORIZATION_TTL_SECONDS: z.coerce.number().int().min(10).max(3600).default(600),
   /** Comma-separated origins allowed by CORS (the dashboard). Empty = none. */
   CORS_ORIGINS: z.string().default(''),
-  /** Robinhood Chain RPC for stock and coin prices (default: rate-limited public RPC). */
-  ROBINHOOD_RPC_URL: z.url().optional(),
-  /** Arbitrum One RPC for coin prices not on Robinhood Chain (default: public RPC). */
-  ARBITRUM_RPC_URL: z.url().optional(),
   /** Public dashboard URL, for links in alert messages. */
   DASHBOARD_URL: z.url().default('https://privex.world'),
   /** Run the webhook delivery worker in this process (default true). */

@@ -12,9 +12,12 @@ export const WEBHOOK_EVENT_TYPES = [
   'payment.failed',
   'agent.paused',
   'agent.resumed',
-  'vault.halted',
   'approval.requested',
-  'order.pending_signature',
+  'guarantee.breached',
+  'guarantee.under_bonded',
+  'dispute.raised',
+  'dispute.resolved',
+  'payout.claimable',
   'webhook.test',
 ] as const;
 export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];

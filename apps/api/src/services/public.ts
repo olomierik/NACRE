@@ -15,8 +15,6 @@ export interface PublicRouteDeps {
   dashboardUrl?: string;
   /** Chain checks for /v1/public/status: chain id -> RPC URLs to try. */
   rpcUrls?: (chainId: number) => readonly string[];
-  /** Board freshness for /v1/public/status. */
-  boardRefreshedAt?: () => Promise<string | null>;
   fetchImpl?: typeof fetch;
 }
 
@@ -89,7 +87,7 @@ export function registerPublicRoutes(app: Hono<any>, deps: PublicRouteDeps): voi
     );
   });
 
-  // What is up right now: database, price board, and each chain's RPC.
+  // What is up right now: database, webhooks, monitors, and each chain's RPC.
   app.get('/v1/public/status', async (c) => {
     const f = deps.fetchImpl ?? fetch;
     const timed = async <T>(fn: () => Promise<T>) => {
@@ -102,18 +100,23 @@ export function registerPublicRoutes(app: Hono<any>, deps: PublicRouteDeps): voi
       }
     };
     const chains: Record<number, string> = {
-      4663: 'Robinhood Chain',
-      42161: 'Arbitrum',
       8453: 'Base',
+      84532: 'Base Sepolia',
     };
-    const [db, queue, boardAt, ...rpcs] = await Promise.all([
+    const [db, queue, lastProbe, ...rpcs] = await Promise.all([
       timed(() => prisma.$queryRaw`SELECT 1`),
       timed(() =>
         prisma.webhookDelivery.count({
           where: { status: 'PENDING', nextAttemptAt: { lt: new Date(Date.now() - 300_000) } },
         }),
       ),
-      timed(async () => (deps.boardRefreshedAt ? await deps.boardRefreshedAt() : null)),
+      timed(async () => {
+        const [monitors, probe] = await Promise.all([
+          prisma.monitor.count({ where: { active: true } }),
+          prisma.probe.findFirst({ orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
+        ]);
+        return { monitors, at: probe?.createdAt ?? null };
+      }),
       ...Object.keys(chains).map((id) =>
         timed(async () => {
           const url = deps.rpcUrls?.(Number(id))[0];
@@ -130,10 +133,10 @@ export function registerPublicRoutes(app: Hono<any>, deps: PublicRouteDeps): voi
         }),
       ),
     ]);
-    const boardAge =
-      typeof boardAt.v === 'string'
-        ? Math.round((Date.now() - Date.parse(boardAt.v)) / 1000)
-        : null;
+    const probeAge = lastProbe.v?.at
+      ? Math.round((Date.now() - lastProbe.v.at.getTime()) / 1000)
+      : null;
+    const monitors = lastProbe.v?.monitors ?? 0;
     const checks = [
       { name: 'API', ok: true, detail: 'Answering' },
       { name: 'Database', ok: db.ok, detail: db.ok ? `${String(db.ms)} ms` : 'Not answering' },
@@ -143,9 +146,15 @@ export function registerPublicRoutes(app: Hono<any>, deps: PublicRouteDeps): voi
         detail: queue.ok ? `${String(queue.v ?? 0)} deliveries overdue` : 'Unknown',
       },
       {
-        name: 'Price board',
-        ok: boardAge !== null && boardAge < 900,
-        detail: boardAge === null ? 'No reading yet' : `Refreshed ${String(boardAge)} s ago`,
+        name: 'Monitors',
+        // With no monitor registered yet there is nothing to be late.
+        ok: lastProbe.ok && (monitors === 0 || (probeAge !== null && probeAge < 300)),
+        detail:
+          monitors === 0
+            ? 'No monitors registered'
+            : probeAge === null
+              ? `${String(monitors)} active, no probe yet`
+              : `${String(monitors)} active, last probe ${String(probeAge)} s ago`,
       },
       ...Object.values(chains).map((name, i) => {
         const r = rpcs[i];

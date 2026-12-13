@@ -1,11 +1,4 @@
-import {
-  ARBITRUM_CHAIN_ID,
-  FEATURED_SYMBOLS,
-  MarketBoard,
-  ROBINHOOD_CHAIN_ID,
-  SeriesCache,
-} from '@aetherpay/core';
-import { createPrisma, loadEncryptionKey, PriceSource, viemLiveChain } from '@aetherpay/db';
+import { createPrisma, loadEncryptionKey } from '@aetherpay/db';
 import { parseFacilitatorList, X402_ORG_FACILITATOR } from '@aetherpay/router';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
@@ -31,47 +24,11 @@ const registry = new FacilitatorRegistry({
     : [X402_ORG_FACILITATOR],
 });
 
-const prices = new PriceSource({
-  rpcUrls: {
-    ...(env.ROBINHOOD_RPC_URL ? { [ROBINHOOD_CHAIN_ID]: env.ROBINHOOD_RPC_URL } : {}),
-    ...(env.ARBITRUM_RPC_URL ? { [ARBITRUM_CHAIN_ID]: env.ARBITRUM_RPC_URL } : {}),
-  },
-});
-// Landing-page market board: warmed at boot, refreshed every minute, one feed at a time.
-const board = new MarketBoard({
-  rpcUrls: (id) => prices.rpcUrls(id),
-  onError: (symbol, err) => {
-    logger.warn(
-      { symbol, err: err instanceof Error ? err.message : String(err) },
-      'board read failed',
-    );
-  },
-});
-void board.refresh();
-// Backtest histories: warmed for the featured markets after the board's first pass.
-const series = new SeriesCache({ rpcUrls: (id) => prices.rpcUrls(id) });
-setTimeout(() => {
-  for (const s of FEATURED_SYMBOLS) void series.get(s);
-}, 90_000).unref();
-setInterval(() => {
-  void board.refresh();
-}, 60_000).unref();
-// Keep them fresh without a visitor paying for the re-read (stale ones are served meanwhile).
-setInterval(() => {
-  for (const s of FEATURED_SYMBOLS) void series.get(s);
-}, 30 * 60_000).unref();
-
-const live = viemLiveChain((id) => prices.rpcUrls(id));
-
 const app = createApp({
   prisma,
   logger,
   registry,
   authorizationTtlSeconds: env.AUTHORIZATION_TTL_SECONDS,
-  prices,
-  board,
-  series,
-  live,
   dashboardUrl: env.DASHBOARD_URL,
   corsOrigins: env.CORS_ORIGINS.split(',')
     .map((s) => s.trim())

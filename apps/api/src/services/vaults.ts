@@ -1,6 +1,6 @@
 /**
  * Vaults in the API: sealed spend vaults are an extra policy on every agent payment
- * (and may require a person's approval); trade vault views for the agent.
+ * (and may require a person's approval).
  */
 import {
   evaluatePolicies,
@@ -149,7 +149,7 @@ export async function listAgentVaults(prisma: PrismaClient, agentId: string, now
   return rows.map((v) => ({
     id: v.id,
     name: v.name,
-    kind: v.kind === 'SPEND' ? 'spend' : 'trade',
+    kind: 'spend' as const,
     phase: vaultPhase(v, now),
     sealedAt: v.sealedAt?.toISOString() ?? null,
     sealedUntil: v.sealedUntil?.toISOString() ?? null,

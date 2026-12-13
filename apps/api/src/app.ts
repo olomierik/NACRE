@@ -3,27 +3,9 @@ import {
   authorizeRequestSchema,
   completeRequestSchema,
   facilitatorObservationSchema,
-  microsToDecimal,
-  orderRequestSchema,
-  parseUsd,
-  priceMicros,
   sellerEventBatchSchema,
-  MarketBoard,
-  compareStrategies,
-  runBacktest,
-  SeriesCache,
-  STRATEGY_IDS,
 } from '@aetherpay/core';
-import {
-  confirmLiveOrder,
-  placeOrder,
-  PriceSource,
-  tradeVaultStatus,
-  VaultError,
-  viemLiveChain,
-  type LiveChain,
-  type PrismaClient,
-} from '@aetherpay/db';
+import { type PrismaClient } from '@aetherpay/db';
 import { createServer as createMcpServer } from '@aetherpay/mcp';
 import { paymentKey } from '@aetherpay/router';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -34,7 +16,7 @@ import {
   type PaymentPayload,
   type PaymentRequirements,
 } from '@x402/core/types';
-import { Hono, type Context } from 'hono';
+import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
@@ -64,30 +46,14 @@ export interface AppDeps {
   corsOrigins?: string[];
   /** Requests per second per API key (burst = 2x). Default 50. */
   rateLimitPerSecond?: number;
-  /** Chainlink price reader for trade vaults (default: public RPC endpoints). */
-  prices?: PriceSource;
-  /** Public market board (landing page charts). Default: built on `prices`. */
-  board?: MarketBoard;
-  /** Long oracle histories for backtests. Default: built on `prices`. */
-  series?: SeriesCache;
   /** Public URLs (links in agent registration files). Defaults: the production hosts. */
   publicApiUrl?: string;
   dashboardUrl?: string;
   /** Directory of payable x402 services. Default: the curated list in services/directory. */
   directory?: ServiceDirectory;
-  /** Arbitrum + Robinhood Chain access for LIVE trade vaults. Default: viem over the public endpoints. */
-  live?: LiveChain;
 }
 
 type Env = { Variables: AppVariables };
-
-const confirmSchema = z.object({ txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/) }).strict();
-
-const backtestQuerySchema = z.object({
-  symbol: z.string().regex(/^[A-Za-z0-9.]{1,12}$/),
-  strategy: z.enum(STRATEGY_IDS).optional(),
-  feeBps: z.coerce.number().int().min(0).max(500).default(10),
-});
 
 const HTTP_CODES: Partial<Record<number, string>> = {
   400: 'BAD_REQUEST',
@@ -130,10 +96,6 @@ export function createApp(deps: AppDeps): Hono<Env> {
   const { prisma, logger, registry } = deps;
   const app = new Hono<Env>();
   const limiter = new RateLimiter(deps.rateLimitPerSecond ?? 50);
-  const prices = deps.prices ?? new PriceSource();
-  const board = deps.board ?? new MarketBoard({ rpcUrls: (id) => prices.rpcUrls(id) });
-  const series = deps.series ?? new SeriesCache({ rpcUrls: (id) => prices.rpcUrls(id) });
-  const live = deps.live ?? viemLiveChain((id) => prices.rpcUrls(id));
   const directory = deps.directory ?? new ServiceDirectory({ prisma });
 
   app.use('*', async (c, next) => {
@@ -179,29 +141,18 @@ export function createApp(deps: AppDeps): Hono<Env> {
 
   app.get('/health', (c) => c.json({ ok: true }));
 
-  // Public, read-only: featured markets' last Chainlink updates (no account data).
-  app.get('/v1/public/board', async (c) => {
-    const snap = await board.snapshot();
-    c.header('Cache-Control', 'public, max-age=30');
-    return c.json(snap);
-  });
-
-  // Public: ~180 days of a market's real oracle rounds (for charts and backtests).
-  app.get('/v1/public/series/:symbol', async (c) => {
-    const snap = await series.get(c.req.param('symbol'));
-    if (!snap) throw new HTTPException(404, { message: 'No history for this market right now' });
-    c.header('Cache-Control', 'public, max-age=300');
-    return c.json(snap);
-  });
-
   // Public: metrics, agent leaderboard and profiles (ERC-8004 files), status.
   registerPublicRoutes(app, {
     prisma,
     ...(deps.publicApiUrl ? { apiUrl: deps.publicApiUrl } : {}),
     ...(deps.dashboardUrl ? { dashboardUrl: deps.dashboardUrl } : {}),
-    // Base is not a price chain; its official public RPC is https://mainnet.base.org.
-    rpcUrls: (id) => (id === 8453 ? ['https://mainnet.base.org'] : prices.rpcUrls(id)),
-    boardRefreshedAt: async () => (await board.snapshot()).refreshedAt,
+    // Official public RPCs (https://docs.base.org/base-chain/network-information).
+    rpcUrls: (id) =>
+      id === 8453
+        ? ['https://mainnet.base.org']
+        : id === 84532
+          ? ['https://sepolia.base.org']
+          : [],
   });
 
   // Public: real pay-per-call (x402) services an agent can pay in USDC, from their manifests.
@@ -211,10 +162,10 @@ export function createApp(deps: AppDeps): Hono<Env> {
   });
 
   // Remote MCP server (Streamable HTTP, stateless, JSON responses). Without a key it offers
-  // the public tools (prices, backtests, x402 services); with `Authorization: Bearer <agent
-  // key>` also the agent's budget, vault and order tools. Its API calls run in-process
-  // against this same app, so they pass the same auth, rules and rate limits as REST calls.
-  // It never signs anything: LIVE swaps come back as transactions for the agent's own wallet.
+  // the public tools (x402 services, guarantee lookups, reliability, claims); with
+  // `Authorization: Bearer <agent key>` also the agent's budget and vault tools. Its API calls
+  // run in-process against this same app, so they pass the same auth, rules and rate limits
+  // as REST calls. It never signs anything.
   app.all('/mcp', bodyLimit({ maxSize: 64 * 1024 }), async (c) => {
     if (c.req.method !== 'POST') {
       return c.json(
@@ -240,27 +191,6 @@ export function createApp(deps: AppDeps): Hono<Env> {
     return transport.handleRequest(c.req.raw);
   });
 
-  // Public: backtest one strategy (or all of them) on that history.
-  app.get('/v1/public/backtest', async (c) => {
-    const q = backtestQuerySchema.safeParse(c.req.query());
-    if (!q.success)
-      throw new HTTPException(400, { message: 'Bad query: symbol, strategy, feeBps' });
-    const snap = await series.get(q.data.symbol);
-    if (!snap) throw new HTTPException(404, { message: 'No history for this market right now' });
-    const pts = snap.points.map((x) => ({ t: x.t, p: Number(x.p) / 1e8 }));
-    const params: Record<string, number> = {};
-    for (const [k, v] of Object.entries(c.req.query())) {
-      if (/^p_[a-z]{1,20}$/.test(k) && /^\d{1,4}$/.test(v)) params[k.slice(2)] = Number(v);
-    }
-    c.header('Cache-Control', 'public, max-age=300');
-    return c.json({
-      symbol: snap.symbol,
-      refreshedAt: snap.refreshedAt,
-      results: q.data.strategy
-        ? [runBacktest(pts, q.data.strategy, params, q.data.feeBps)]
-        : compareStrategies(pts, q.data.feeBps),
-    });
-  });
   app.get('/ready', async (c) => {
     await prisma.$queryRaw`SELECT 1`;
     return c.json({ ok: true });
@@ -306,12 +236,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
     return c.json(await agentSummary(prisma, projectId, agentId as string, logger));
   });
 
-  // --- Vaults and paper trading -------------------------------------------------------
-  const vaultError = (err: unknown): never => {
-    if (err instanceof VaultError) throw new HTTPException(err.status, { message: err.message });
-    throw err;
-  };
-
+  // --- Spend vaults (sealed limits) ---------------------------------------------------
   agent.get('/vaults', async (c) => {
     return c.json({ vaults: await listAgentVaults(prisma, c.var.auth.agentId as string) });
   });
@@ -322,142 +247,16 @@ export function createApp(deps: AppDeps): Hono<Env> {
       where: { id: c.req.param('id'), projectId, agentId: agentId as string },
     });
     if (!v) throw new HTTPException(404, { message: 'Vault not found' });
-    const base = {
+    const [one] = await listAgentVaults(prisma, v.agentId).then((xs) =>
+      xs.filter((x) => x.id === v.id),
+    );
+    return c.json({
       id: v.id,
       name: v.name,
-      kind: v.kind === 'SPEND' ? 'spend' : 'trade',
+      kind: 'spend',
       rules: v.rules,
-    };
-    if (v.kind === 'SPEND') {
-      const [one] = await listAgentVaults(prisma, v.agentId).then((xs) =>
-        xs.filter((x) => x.id === v.id),
-      );
-      return c.json({ ...base, phase: one?.phase, sealedUntil: one?.sealedUntil ?? null });
-    }
-    try {
-      const status = await tradeVaultStatus(prisma, prices, v);
-      const orders = await prisma.tradeOrder.findMany({
-        where: { vaultId: v.id },
-        orderBy: { createdAt: 'desc' },
-        take: 20,
-        select: {
-          id: true,
-          side: true,
-          symbol: true,
-          result: true,
-          code: true,
-          reason: true,
-          createdAt: true,
-        },
-      });
-      return c.json({ ...base, ...status, recentOrders: orders });
-    } catch (err) {
-      return vaultError(err);
-    }
-  });
-
-  agent.get('/markets', async (c) => {
-    const markets = await prisma.market.findMany({
-      where: { enabled: true },
-      orderBy: [{ kind: 'asc' }, { symbol: 'asc' }],
-      select: { symbol: true, name: true, kind: true },
-    });
-    return c.json({
-      markets: markets.map((m) => ({ ...m, kind: m.kind === 'STOCK' ? 'stock' : 'crypto' })),
-    });
-  });
-
-  agent.get('/markets/:symbol/quote', async (c) => {
-    const m = await prisma.market.findUnique({
-      where: { symbol: c.req.param('symbol').toUpperCase() },
-    });
-    if (!m || !m.enabled) throw new HTTPException(404, { message: 'Unknown market' });
-    const q = await prices.quote(m);
-    if (!q) {
-      return c.json(
-        { error: { code: 'PRICE_UNAVAILABLE', message: 'Price feed unreachable' } },
-        502,
-      );
-    }
-    return c.json({
-      symbol: m.symbol,
-      priceUsd: microsToDecimal(priceMicros(q.priceE8)),
-      priceE8: q.priceE8.toString(),
-      updatedAt: q.updatedAt.toISOString(),
-      source: 'chainlink',
-    });
-  });
-
-  const order = async (c: Context<Env>, preview: boolean) => {
-    const body = await parseBody(c, orderRequestSchema);
-    const { projectId, agentId } = c.var.auth;
-    try {
-      const r = await placeOrder(prisma, prices, {
-        vaultId: c.req.param('id') ?? '',
-        projectId,
-        actor: 'agent',
-        agentId: agentId as string,
-        side: body.side,
-        symbol: body.symbol,
-        ...(body.amountUsd === undefined ? {} : { micros: parseUsd(body.amountUsd) }),
-        ...(body.all ? { all: true } : {}),
-        ...(body.idempotencyKey ? { idempotencyKey: body.idempotencyKey } : {}),
-        preview,
-        live,
-      });
-      return c.json(r);
-    } catch (err) {
-      return vaultError(err);
-    }
-  };
-  agent.post('/vaults/:id/orders/preview', (c) => order(c, true));
-  agent.post('/vaults/:id/orders', (c) => order(c, false));
-
-  // LIVE: after signing and sending the swap, report its hash; the fill is read on chain.
-  agent.post('/vaults/:id/orders/:orderId/confirm', async (c) => {
-    const body = await parseBody(c, confirmSchema);
-    const { projectId, agentId } = c.var.auth;
-    try {
-      return c.json(
-        await confirmLiveOrder(prisma, prices, live, {
-          vaultId: c.req.param('id'),
-          orderId: c.req.param('orderId'),
-          projectId,
-          agentId: agentId as string,
-          txHash: body.txHash,
-        }),
-      );
-    } catch (err) {
-      return vaultError(err);
-    }
-  });
-
-  // LIVE: swaps waiting for this agent's signature.
-  agent.get('/vaults/:id/orders/pending', async (c) => {
-    const { projectId, agentId } = c.var.auth;
-    const rows = await prisma.tradeOrder.findMany({
-      where: {
-        vaultId: c.req.param('id'),
-        result: 'PENDING',
-        expiresAt: { gt: new Date() },
-        vault: { projectId, agentId: agentId as string },
-      },
-      orderBy: { createdAt: 'asc' },
-      select: { id: true, side: true, symbol: true, live: true, expiresAt: true, createdAt: true },
-    });
-    return c.json({
-      orders: rows.map((o) => {
-        const plan = o.live as { transactions?: unknown; wallet?: string } | null;
-        return {
-          orderId: o.id,
-          side: o.side,
-          symbol: o.symbol,
-          wallet: plan?.wallet ?? null,
-          transactions: plan?.transactions ?? [],
-          expiresAt: o.expiresAt?.toISOString() ?? null,
-          confirmPath: `/v1/agent/vaults/${c.req.param('id')}/orders/${o.id}/confirm`,
-        };
-      }),
+      phase: one?.phase,
+      sealedUntil: one?.sealedUntil ?? null,
     });
   });
   app.route('/v1/agent', agent);
