@@ -8,17 +8,14 @@
  * Monitors (signed requests): targets, probe reports, epoch inputs, root signatures.
  */
 import {
-  DISPUTE_FEE_MICROS,
   epochOf,
   MONITOR_AUTH_SKEW_SECONDS,
   monitorAuthMessage,
   probeBatchSchema,
   receiptBatchSchema,
   termsAt,
-  validateMaintenance,
   type RootToSign,
 } from '@aetherpay/core';
-import { disputeCourtAbi, guaranteeRegistryAbi } from '@aetherpay/contracts';
 import {
   addRootSignature,
   epochInputs,
@@ -29,6 +26,8 @@ import {
   isAddress,
   linkRegistration,
   listGuarantees,
+  maintenanceCall,
+  openDispute,
   payoutsFor,
   prepareClaims,
   reliability,
@@ -41,14 +40,7 @@ import {
 } from '@aetherpay/db';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import {
-  encodeFunctionData,
-  erc20Abi,
-  keccak256,
-  recoverMessageAddress,
-  stringToHex,
-  type Hex,
-} from 'viem';
+import { recoverMessageAddress, type Hex } from 'viem';
 import { z } from 'zod';
 import { requireApiKey, type AppVariables } from '../auth.js';
 import type { Logger } from '../logger.js';
@@ -227,31 +219,15 @@ export function registerGuaranteeRoutes(app: Hono<any>, deps: GuaranteeRouteDeps
         }),
       );
       const g = await ownGuarantee(c.var.auth.projectId, c.req.param('id'));
-      if (g.onchainId === null)
-        throw new HTTPException(409, { message: 'Register the guarantee first' });
-      const existing = await prisma.maintenanceWindow.findMany({ where: { guaranteeId: g.id } });
-      const w = { start: Date.parse(body.startsAt), end: Date.parse(body.endsAt) };
-      if (w.start % 1000 !== 0 || w.end % 1000 !== 0) {
-        throw new HTTPException(400, { message: 'Use whole seconds' });
-      }
-      const error = validateMaintenance(
-        existing.map((x) => ({ start: x.startsAt.getTime(), end: x.endsAt.getTime() })),
-        w,
-        now().getTime(),
+      const r = await maintenanceCall(
+        prisma,
+        needChain().deployment,
+        g,
+        { start: Date.parse(body.startsAt), end: Date.parse(body.endsAt) },
+        now(),
       );
-      if (error) throw new HTTPException(400, { message: error });
-      const ch = needChain();
-      return c.json({
-        ok: true,
-        transaction: {
-          to: ch.deployment.registry,
-          data: encodeFunctionData({
-            abi: guaranteeRegistryAbi,
-            functionName: 'announceMaintenance',
-            args: [g.onchainId, BigInt(w.start / 1000), BigInt(w.end / 1000)],
-          }),
-        },
-      });
+      if ('error' in r) throw new HTTPException(r.status, { message: r.error });
+      return c.json({ ok: true, transaction: r.transaction });
     },
   );
 
@@ -274,49 +250,17 @@ export function registerGuaranteeRoutes(app: Hono<any>, deps: GuaranteeRouteDeps
         .refine((b) => b.evidenceHash ?? b.evidence, { error: 'Send evidence or evidenceHash' }),
     );
     const g = await ownGuarantee(c.var.auth.projectId, body.guaranteeId);
-    if (g.onchainId === null) throw new HTTPException(409, { message: 'Not registered on chain' });
-    const r = await prisma.epochResult.findUnique({
-      where: { guaranteeId_epoch: { guaranteeId: g.id, epoch: body.epoch } },
+    const r = await openDispute(prisma, needChain().deployment, g, {
+      epoch: body.epoch,
+      reason: body.reason,
+      raisedBy: c.var.auth.projectId,
+      evidenceUrl: body.evidenceUrl,
+      evidenceHash: body.evidenceHash as Hex | undefined,
+      evidence: body.evidence,
+      now: now(),
     });
-    const t = now();
-    if (r?.state !== 'CHALLENGE' || !r.challengeEndsAt || r.challengeEndsAt <= t) {
-      throw new HTTPException(409, { message: 'This epoch is not in its challenge window' });
-    }
-    const evidenceHash = (body.evidenceHash ?? keccak256(stringToHex(body.evidence ?? ''))) as Hex;
-    const ch = needChain();
-    const dispute = await prisma.dispute.create({
-      data: {
-        guaranteeId: g.id,
-        epoch: body.epoch,
-        raisedBy: c.var.auth.projectId,
-        evidenceHash,
-        evidenceUrl: body.evidenceUrl ?? null,
-        reason: body.reason,
-        decideBy: new Date(t.getTime() + 72 * 3_600_000),
-      },
-    });
-    return c.json({
-      ok: true,
-      dispute: { id: dispute.id, evidenceHash, decideBy: dispute.decideBy.toISOString() },
-      transactions: [
-        {
-          to: ch.deployment.usdc,
-          data: encodeFunctionData({
-            abi: erc20Abi,
-            functionName: 'approve',
-            args: [ch.deployment.disputeCourt, DISPUTE_FEE_MICROS],
-          }),
-        },
-        {
-          to: ch.deployment.disputeCourt,
-          data: encodeFunctionData({
-            abi: disputeCourtAbi,
-            functionName: 'raise',
-            args: [g.onchainId, BigInt(body.epoch), evidenceHash],
-          }),
-        },
-      ],
-    });
+    if ('error' in r) throw new HTTPException(r.status, { message: r.error });
+    return c.json({ ok: true, dispute: r.dispute, transactions: r.transactions });
   });
 
   // --- Monitors ----------------------------------------------------------------------------

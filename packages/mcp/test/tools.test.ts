@@ -189,7 +189,9 @@ describe('public tools', () => {
     expect(p.seen[0]?.url).toBe(
       'https://api.test/v1/guarantees?url=https%3A%2F%2Fsvc.test%2Fv1%2Fx%3Fq%3D1',
     );
-    expect(r.content[0]?.text).toMatch(/^Weather API \(GET https:\/\/svc.test\/v1\/x\): bonded \$10000/);
+    expect(r.content[0]?.text).toMatch(
+      /^Weather API \(GET https:\/\/svc.test\/v1\/x\): bonded \$10000/,
+    );
     expect(r.content[0]?.text).toContain('pays 10x spend in broken periods, up to $5000 per epoch');
     const none = await p.tool('guarantee_lookup').run({ url: 'https://nobody.test/' });
     expect(none.content[0]?.text).toMatch(/^No bonded guarantee covers this URL/);

@@ -10,26 +10,19 @@ import 'server-only';
  *   checked on the chain named in the message, for the chains listed below.
  */
 import { randomBytes } from 'node:crypto';
-import { PUBLIC_RPC_BY_CHAIN, ROBINHOOD_CHAIN_ID } from '@aetherpay/core';
-import { createPublicClient, defineChain, getAddress, http, verifyMessage, type Chain } from 'viem';
-import { arbitrum, base, mainnet } from 'viem/chains';
+import { createPublicClient, getAddress, http, verifyMessage, type Chain } from 'viem';
+import { arbitrum, base, baseSepolia, mainnet } from 'viem/chains';
 import { parseSiweMessage, validateSiweMessage } from 'viem/siwe';
 import { prisma } from '@/lib/db';
 
 const NONCE_TTL_MS = 10 * 60_000;
 const IDENTIFIER = 'siwe';
 
-const robinhood = defineChain({
-  id: ROBINHOOD_CHAIN_ID,
-  name: 'Robinhood Chain',
-  nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-  rpcUrls: { default: { http: [PUBLIC_RPC_BY_CHAIN[ROBINHOOD_CHAIN_ID] ?? ''] } },
-});
 const SMART_WALLET_CHAINS: Record<number, Chain> = {
   [mainnet.id]: mainnet,
   [base.id]: base,
   [arbitrum.id]: arbitrum,
-  [robinhood.id]: robinhood,
+  [baseSepolia.id]: baseSepolia,
 };
 
 /** A fresh single-use nonce (alphanumeric, as EIP-4361 requires). */

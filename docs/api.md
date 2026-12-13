@@ -83,6 +83,15 @@ served by the project's Smart Router. Point any x402 resource server at
 `<api>/facilitator` and add the server key as a bearer header. Every verify and settle is
 recorded as a payment and fires webhooks.
 
+## Bonded guarantees
+
+Public (no key): `GET /v1/guarantees?url=`, `GET /v1/guarantees/:id`,
+`GET /v1/guarantees/:id/reliability?range=7d|30d|90d`, `GET /v1/payouts/:buyerAddress`,
+`POST /v1/payouts/:buyerAddress/claim`, `POST /v1/receipts`. Server key:
+`POST /v1/guarantees/:id/link`, `POST /v1/guarantees/:id/maintenance`, `POST /v1/disputes`.
+Monitors sign their requests instead of using a key. Bodies, answers and the settlement
+rules are in [guarantees.md](guarantees.md#rest-api).
+
 ## Health
 
 - `GET /health` returns `200` while the process is up.

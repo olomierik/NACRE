@@ -21,7 +21,8 @@
     "generate": "hardhat build && node scripts/export.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
-    "test": "hardhat test"
+    "test": "hardhat test",
+    "deploy": "node scripts/deploy.mjs"
   },
   "devDependencies": {
     "@aetherpay/core": "workspace:*",

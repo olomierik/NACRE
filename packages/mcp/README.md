@@ -1,8 +1,10 @@
 # aetherpay-mcp
 
-MCP server for [Privex Labs](../../docs/vaults.md) vaults. It gives an AI agent running in
-Claude Code, Cursor or Codex tools to check its vaults, quote markets and place orders.
-Every rule is enforced by the Privex Labs API, so the model cannot get around a sealed vault.
+MCP server for [Privex Labs](../../docs/guarantees.md). It gives an AI agent running in
+Claude Code, Cursor or Codex tools to check whether an x402 API is bonded, read its
+reliability, claim payouts from broken guarantees, and spend inside its sealed
+[vault](../../docs/vaults.md). Every spending rule is enforced by the Privex Labs API, so the
+model cannot get around a sealed vault.
 
 No install: use the hosted server (public tools without a key, agent tools with one).
 
@@ -22,11 +24,10 @@ claude mcp add privex --env AETHERPAY_AGENT_KEY=ap_ak_… -- npx aetherpay-mcp
 | `AETHERPAY_API_URL`    | API base URL, default `https://api.privex.world` (https only)                   |
 | `AETHERPAY_WALLET_KEY` | Optional: the agent wallet's private key. Turns on `pay`; stays in this process |
 
-Public tools: `live_prices`, `backtest`, `x402_services`. Agent tools: `budget`, `vaults_list`, `vault_status`, `markets_list`, `market_quote`,
-`order_preview`, `order_place`, `order_confirm`, `orders_pending`, and `pay` when a wallet
-key is set: it fetches an https URL and, on 402 Payment Required, has the Privex Labs API check
-the payment against the agent's policies and sealed vault before signing it locally. Orders carry an idempotency key, so a
-retried call never places a second order. PAPER vaults trade paper money at live Chainlink
-prices. In a LIVE vault, `order_place` returns Uniswap transactions for the vault wallet to
-sign; the agent sends them, then calls `order_confirm` with the swap hash, and the fill is
-recorded once Privex Labs has checked it on chain.
+Public tools (no key): `guarantee_lookup` (is this endpoint bonded, by how much, on what
+terms), `reliability_score` (uptime, p95 and payouts over 7, 30 or 90 days),
+`claim_status` (what a wallet is owed), `claim_payout` (the claim calls, or relay them) and
+`x402_services`. Agent tools: `budget`, `vaults_list`, `vault_status`, and `pay` when a
+wallet key is set: it fetches an https URL and, on 402 Payment Required, has the Privex Labs
+API check the payment against the agent's policies and sealed vault before signing it
+locally.

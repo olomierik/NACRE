@@ -24,12 +24,23 @@ import {
   type ProbeReport,
   type SignedReceipt,
   computeEpoch,
+  DISPUTE_FEE_MICROS,
+  validateMaintenance,
   type EpochInputs,
 } from '@aetherpay/core';
-import { settlementAbi, type BondedDeployment } from '@aetherpay/contracts';
+import {
+  bondVaultAbi,
+  disputeCourtAbi,
+  guaranteeRegistryAbi,
+  settlementAbi,
+  type BondedDeployment,
+} from '@aetherpay/contracts';
 import {
   encodeFunctionData,
+  erc20Abi,
   getAddress,
+  keccak256,
+  stringToHex,
   recoverMessageAddress,
   recoverTypedDataAddress,
   type Hex,
@@ -1305,4 +1316,167 @@ export async function linkRegistration(
     },
   });
   return { onchainId: id };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Provider actions (shared by the API and the dashboard)
+// ---------------------------------------------------------------------------------------------
+
+export interface WalletCall {
+  to: string;
+  data: Hex;
+}
+
+export type ProviderResult<T> = T | { error: string; status: 400 | 409 };
+
+/**
+ * Records a provider's dispute of an epoch and returns the two calls its wallet sends: approve
+ * the $25 fee, then DisputeCourt.raise with the evidence hash. Only during the challenge window.
+ */
+export async function openDispute(
+  db: PrismaClient,
+  deployment: BondedDeployment,
+  g: Guarantee,
+  input: {
+    epoch: number;
+    reason: string;
+    raisedBy: string;
+    evidenceUrl?: string | undefined;
+    /** keccak256 of the evidence bundle; computed from `evidence` when omitted. */
+    evidenceHash?: Hex | undefined;
+    evidence?: string | undefined;
+    now?: Date;
+  },
+): Promise<
+  ProviderResult<{
+    dispute: { id: string; evidenceHash: Hex; decideBy: string };
+    transactions: WalletCall[];
+  }>
+> {
+  if (g.onchainId === null) return { error: 'Not registered on chain', status: 409 };
+  const r = await db.epochResult.findUnique({
+    where: { guaranteeId_epoch: { guaranteeId: g.id, epoch: input.epoch } },
+  });
+  const t = input.now ?? new Date();
+  if (r?.state !== 'CHALLENGE' || !r.challengeEndsAt || r.challengeEndsAt <= t) {
+    return { error: 'This epoch is not in its challenge window', status: 409 };
+  }
+  const evidenceHash = input.evidenceHash ?? keccak256(stringToHex(input.evidence ?? ''));
+  const dispute = await db.dispute.create({
+    data: {
+      guaranteeId: g.id,
+      epoch: input.epoch,
+      raisedBy: input.raisedBy,
+      evidenceHash,
+      evidenceUrl: input.evidenceUrl ?? null,
+      reason: input.reason,
+      decideBy: new Date(t.getTime() + 72 * 3_600_000),
+    },
+  });
+  const provider = await db.provider.findUnique({
+    where: { id: g.providerId },
+    select: { projectId: true },
+  });
+  if (provider) {
+    await enqueueEvent(db, provider.projectId, 'dispute.raised', {
+      disputeId: dispute.id,
+      guaranteeId: g.id,
+      guaranteeName: g.name,
+      epoch: input.epoch,
+      reason: input.reason.slice(0, 280),
+    });
+  }
+  return {
+    dispute: { id: dispute.id, evidenceHash, decideBy: dispute.decideBy.toISOString() },
+    transactions: [
+      {
+        to: deployment.usdc,
+        data: encodeFunctionData({
+          abi: erc20Abi,
+          functionName: 'approve',
+          args: [getAddress(deployment.disputeCourt), DISPUTE_FEE_MICROS],
+        }),
+      },
+      {
+        to: deployment.disputeCourt,
+        data: encodeFunctionData({
+          abi: disputeCourtAbi,
+          functionName: 'raise',
+          args: [g.onchainId, BigInt(input.epoch), evidenceHash],
+        }),
+      },
+    ],
+  };
+}
+
+/**
+ * Checks a maintenance window (24 h notice, 4 h per 30-day period, no overlap) and returns the
+ * GuaranteeRegistry.announceMaintenance call. It counts only once announced on chain.
+ */
+export async function maintenanceCall(
+  db: PrismaClient,
+  deployment: BondedDeployment,
+  g: Guarantee,
+  window: { start: number; end: number },
+  now = new Date(),
+): Promise<ProviderResult<{ transaction: WalletCall }>> {
+  if (g.onchainId === null) return { error: 'Register the guarantee first', status: 409 };
+  if (window.start % 1000 !== 0 || window.end % 1000 !== 0) {
+    return { error: 'Use whole seconds', status: 400 };
+  }
+  const existing = await db.maintenanceWindow.findMany({ where: { guaranteeId: g.id } });
+  const error = validateMaintenance(
+    existing.map((x) => ({ start: x.startsAt.getTime(), end: x.endsAt.getTime() })),
+    window,
+    now.getTime(),
+  );
+  if (error) return { error, status: 400 };
+  return {
+    transaction: {
+      to: deployment.registry,
+      data: encodeFunctionData({
+        abi: guaranteeRegistryAbi,
+        functionName: 'announceMaintenance',
+        args: [g.onchainId, BigInt(window.start / 1000), BigInt(window.end / 1000)],
+      }),
+    },
+  };
+}
+
+/** GuaranteeRegistry.register for a draft, exactly as linkRegistration will check it. */
+export function registerCall(deployment: BondedDeployment, g: Guarantee): WalletCall {
+  return {
+    to: deployment.registry,
+    data: encodeFunctionData({
+      abi: guaranteeRegistryAbi,
+      functionName: 'register',
+      args: [toOnchainTerms(termsAt(g, 0), g.method, g.endpointUrl), getAddress(g.signerAddress)],
+    }),
+  };
+}
+
+/** Approve USDC, then BondVault.deposit: adds to a registered guarantee's bond. */
+export function depositCalls(
+  deployment: BondedDeployment,
+  onchainId: bigint,
+  amountMicros: bigint,
+): WalletCall[] {
+  return [
+    {
+      to: deployment.usdc,
+      data: encodeFunctionData({
+        abi: erc20Abi,
+        functionName: 'approve',
+        args: [getAddress(deployment.bondVault), amountMicros],
+      }),
+    },
+    {
+      to: deployment.bondVault,
+      data: encodeFunctionData({
+        abi: bondVaultAbi,
+        functionName: 'deposit',
+        args: [onchainId, amountMicros],
+      }),
+    },
+  ];
 }

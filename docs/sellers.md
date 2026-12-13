@@ -125,7 +125,15 @@ improves the router's network-wide health view, which every project's router can
 Serve your price list at `https://<your-host>/.well-known/x402` (x402 v2 manifest: `name` and
 `endpoints[]` with `path`, `method` and `accepts[]`), then add the host under **Developer →
 Marketplace listing** in your desk. Endpoints that take USDC with the `exact` scheme on Base,
-Arbitrum, Ethereum or Robinhood Chain are listed on `/services`, in `GET /v1/public/services` and
+Arbitrum or Ethereum are listed on `/services`, in `GET /v1/public/services` and
 in the MCP `x402_services` tool. The manifest is re-read every hour; a listing that stops
 answering is marked broken and hidden until it answers again. Payments go straight to your
 `payTo`; Privex Labs takes no cut. Free projects can list one API, Pro projects 20.
+
+## Back your API with a bond
+
+Listed APIs can post a USDC bond on Base behind a promise (uptime, p95 response time, error
+rate, valid format) and get the bonded badge in the marketplace, the MCP tools and the x402
+manifest. Buyers are paid from the bond when an epoch breaks the promise. Add
+`@bonded/x402-seller` after your payment middleware so every paid call produces a signed
+receipt. See [Bonded API Guarantees](guarantees.md).

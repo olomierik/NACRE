@@ -3,7 +3,7 @@
 import { startTransition, useActionState, useState } from 'react';
 import { encodeFunctionData, erc20Abi, getAddress } from 'viem';
 import type { ActionState } from '@/actions/state';
-import { switchChain, waitForReceipt } from '@/components/live-trading';
+import { switchChain, waitForReceipt } from '@/lib/eip1193';
 import { Button, FormMessage, Input, Label, Select } from '@/components/ui';
 import { getWallet, walletError, type WalletKind } from '@/lib/browser-wallet';
 

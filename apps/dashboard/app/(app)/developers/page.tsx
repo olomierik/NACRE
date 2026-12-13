@@ -38,9 +38,9 @@ async with MCPServerStreamableHttp(
     params={"url": "${MCP}",
             "headers": {"Authorization": f"Bearer {AETHERPAY_AGENT_KEY}"}},
 ) as privex:
-    agent = Agent(name="Trader", instructions="Trade only inside the vault rules.",
+    agent = Agent(name="Buyer", instructions="Only pay bonded APIs, inside the vault rules.",
                   mcp_servers=[privex])
-    result = await Runner.run(agent, "Backtest NVDA, then check my trading vault.")`,
+    result = await Runner.run(agent, "Is the forecast API bonded? Then check my payouts.")`,
   },
   {
     name: 'OpenAI Agents SDK (TypeScript)',
@@ -49,8 +49,8 @@ async with MCPServerStreamableHttp(
 
 const privex = new MCPServerStreamableHttp({ url: '${MCP}', name: 'privex' });
 await privex.connect();
-const agent = new Agent({ name: 'Trader', mcpServers: [privex] });
-const result = await run(agent, 'Show live prices for TSLA and ETH.');
+const agent = new Agent({ name: 'Buyer', mcpServers: [privex] });
+const result = await run(agent, 'How reliable was api.example.com this month?');
 await privex.close();`,
     note: 'Public tools need no key. For the agent tools, pass the Authorization header through the requestInit option (see the SDK docs).',
   },
@@ -89,8 +89,8 @@ tools = await client.get_tools()`,
     code: `from crewai_tools import MCPServerAdapter
 
 with MCPServerAdapter({"url": "${MCP}", "transport": "streamable-http"}) as tools:
-    analyst = Agent(role="Market analyst", tools=tools, ...)`,
-    note: 'Public tools (prices, backtests, x402 services) without a key.',
+    buyer = Agent(role="API buyer", tools=tools, ...)`,
+    note: 'Public tools (guarantees, reliability, payouts, x402 services) without a key.',
   },
 ];
 
@@ -106,29 +106,30 @@ export default function Developers() {
   return (
     <PublicPage
       label="Developers"
-      title="Give your agent a budget it cannot break"
+      title="Pay APIs that pay you back"
       intro={
         <>
-          One remote MCP server works with every major agent framework. Without a key it offers live
-          prices, backtests and the API marketplace. With an agent key from your desk it adds the
-          vault tools: budgets, order previews and orders, all checked against sealed rules on our
-          server before anything is signed.
+          One remote MCP server works with every major agent framework. Without a key it looks up
+          bonded guarantees, reliability scores and payouts, and lists the API marketplace. With an
+          agent key from your desk it adds the budget tools: sealed spending limits checked on our
+          server before any payment is signed. Limits cap what an agent spends; bonds refund bad
+          calls.
         </>
       }
     >
       <section className="grid gap-4 md:grid-cols-3">
         {[
           [
-            '1. Try it free',
-            'Paper vaults trade at live Chainlink prices with no money at all. x402 payments default to Base Sepolia test USDC.',
+            '1. Check the bond',
+            'Before paying, ask guarantee_lookup or GET /v1/guarantees?url= whether the endpoint is bonded and how it did over 30 days.',
           ],
           [
-            '2. Seal limits',
-            'In your desk: create an agent, a vault, and seal its limits for a set time. Copy the agent key.',
+            '2. Send receipts',
+            'Wrap your x402 fetch with @bonded/x402-client: every paid call gets a receipt signed by you and the seller.',
           ],
           [
-            '3. Connect',
-            'Add the MCP server below, or call the REST API. LIVE swaps come back as transactions for the agent’s own wallet.',
+            '3. Get paid back',
+            'When an epoch breaks its promise you are owed k × your spend. Claim with claim_payout or on the payouts page.',
           ],
         ].map(([t, b]) => (
           <div key={t} className="panel p-5">
@@ -141,8 +142,8 @@ export default function Developers() {
       <h2 className="mt-12 text-2xl font-semibold">Connect a framework</h2>
       <p className="mt-2 text-sm text-[var(--l-dim)]">
         Server: <span className="font-mono">{MCP}</span> (Streamable HTTP, stateless). Tools:
-        live_prices, backtest, x402_services; with a key also budget, vaults_list, vault_status,
-        markets_list, market_quote, order_preview, order_place, order_confirm, orders_pending.
+        guarantee_lookup, reliability_score, claim_status, claim_payout, x402_services; with a key
+        also budget, pay, vaults_list, vault_status.
       </p>
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         {SNIPPETS.map((s) => (
@@ -158,21 +159,22 @@ export default function Developers() {
       <div className="mt-4 grid gap-6 lg:grid-cols-2">
         <div>
           <p className="mb-2 font-medium">Public, no key</p>
-          <Code>{`curl https://api.privex.world/v1/public/board
-curl "https://api.privex.world/v1/public/backtest?symbol=BTC"
+          <Code>{`curl "https://api.privex.world/v1/guarantees?url=https://api.example.com/v1/x"
+curl "https://api.privex.world/v1/guarantees/ID/reliability?range=30d"
+curl https://api.privex.world/v1/payouts/0xYOUR_WALLET
 curl https://api.privex.world/v1/public/services
 curl https://api.privex.world/v1/public/agents
 curl https://api.privex.world/v1/public/stats`}</Code>
         </div>
         <div>
-          <p className="mb-2 font-medium">Agent key</p>
-          <Code>{`curl -H "Authorization: Bearer ap_ak_…" \\
-  https://api.privex.world/v1/agent/vaults
+          <p className="mb-2 font-medium">Buyer SDK</p>
+          <Code>{`import { createBondedClient } from '@bonded/x402-client';
 
-curl -X POST -H "Authorization: Bearer ap_ak_…" \\
-  -H "content-type: application/json" \\
-  -d '{"side":"buy","symbol":"ETH","amountUsd":"25"}' \\
-  https://api.privex.world/v1/agent/vaults/VAULT_ID/orders/preview`}</Code>
+// paidFetch: your x402 fetch (e.g. wrapFetchWithPayment)
+const bonded = createBondedClient({ account, fetch: paidFetch });
+const g = await bonded.checkGuarantee('https://api.example.com/v1/x');
+if (g?.bonded) await bonded.fetch('https://api.example.com/v1/x');
+await bonded.flush(); // receipts go out in batches`}</Code>
         </div>
       </div>
 
@@ -180,15 +182,16 @@ curl -X POST -H "Authorization: Bearer ap_ak_…" \\
         <div>
           <p className="font-medium">Selling an API?</p>
           <p className="text-sm text-[var(--l-dim)]">
-            Publish a <span className="font-mono">/.well-known/x402</span> manifest and list it in
-            the marketplace, where agents with budgets look for services.
+            Post a USDC bond behind your promise and add{' '}
+            <span className="font-mono">@bonded/x402-seller</span> to sign receipts. Bonded APIs
+            show the badge in the marketplace, the MCP tools and the x402 manifest.
           </p>
         </div>
         <Link
-          href="/go/listings"
+          href="/go/guarantees"
           className="rounded-lg bg-[var(--l-cyan)] px-4 py-2 text-sm font-semibold text-[#04060c] hover:bg-white"
         >
-          List your API
+          Bond your API
         </Link>
       </div>
     </PublicPage>

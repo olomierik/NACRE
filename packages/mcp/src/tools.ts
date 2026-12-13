@@ -206,9 +206,7 @@ export function buildGuaranteeTools(client: AetherPayClient): ToolDef[] {
       },
       run: wrap(async (a) => {
         if (typeof a.id === 'string') {
-          const g = await client.get<GuaranteeView>(
-            `/v1/guarantees/${encodeURIComponent(a.id)}`,
-          );
+          const g = await client.get<GuaranteeView>(`/v1/guarantees/${encodeURIComponent(a.id)}`);
           return ok(g, guaranteeLine(g));
         }
         if (typeof a.url !== 'string') throw new Error('Give url or id');
@@ -249,7 +247,7 @@ export function buildGuaranteeTools(client: AetherPayClient): ToolDef[] {
       name: 'claim_status',
       title: 'Payouts owed to a wallet',
       description:
-        "Payouts a buyer wallet is owed from broken guarantees: claimable now (the 24-hour challenge window passed), still in the challenge window or held by a dispute, and already claimed. Payouts stay claimable for 90 days.",
+        'Payouts a buyer wallet is owed from broken guarantees: claimable now (the 24-hour challenge window passed), still in the challenge window or held by a dispute, and already claimed. Payouts stay claimable for 90 days.',
       input: { buyer: address },
       run: wrap(async (a) => {
         const r = await client.get<PayoutsView>(`/v1/payouts/${String(a.buyer)}`);

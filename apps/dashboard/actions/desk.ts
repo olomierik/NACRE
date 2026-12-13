@@ -178,7 +178,7 @@ export async function addListing(
     if (m.endpoints.length === 0) {
       return {
         error:
-          'No endpoint takes USDC with the “exact” scheme on Base, Arbitrum, Ethereum or Robinhood Chain, so agents could not pay it.',
+          'No endpoint takes USDC with the “exact” scheme on Base, Arbitrum or Ethereum, so agents could not pay it.',
       };
     }
     const listing = await prisma.serviceListing.create({

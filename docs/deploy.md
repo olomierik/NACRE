@@ -106,12 +106,20 @@ The public site is `https://privex.world` (`www` redirects to it) and the API is
 sign-in is refused on any other host. `https://api.ericacfo.com` stays attached to the
 API so agents connected before the move keep working; don't remove it.
 
-## Price feeds (vaults)
+## Bonded guarantees
 
-Trading vaults read Chainlink prices on Robinhood Chain and Arbitrum One. Set
-`ROBINHOOD_RPC_URL` and `ARBITRUM_RPC_URL` on the API **and** the dashboard to dedicated
-RPC endpoints; without them the rate-limited public endpoints are used. See
-[vaults.md](vaults.md).
+1. Deploy the contracts to Base Sepolia with `pnpm --filter @aetherpay/contracts deploy`
+   (see [guarantees.md](guarantees.md#contracts)); the multisig accepts ownership.
+2. Set `BONDED_CHAIN_ID`, `BONDED_REGISTRY`, `BONDED_BOND_VAULT`, `BONDED_MONITOR_STAKING`,
+   `BONDED_SETTLEMENT`, `BONDED_DISPUTE_COURT` and `BONDED_RPC_URLS` (a dedicated Base RPC)
+   on the API **and** the dashboard.
+3. On the API only, set `RELAYER_PRIVATE_KEY` in the host's secret store (never in a file):
+   the wallet that submits monitor-signed roots, finalizes epochs and relays claims. Keep a
+   little ETH on it for gas.
+4. Run at least three monitors (`apps/monitor`, Dockerfile included), each in its own
+   region with its own `MONITOR_PRIVATE_KEY`, registered in `MonitorStaking` and in the
+   `Monitor` table (`address`, `region`, `active`).
+5. Leave `FEES_ENABLED=false` for the pilot.
 
 ## 4. After deploying
 

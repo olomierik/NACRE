@@ -34,7 +34,7 @@ export default async function Stats() {
         <Stat
           label="Weekly active agents"
           value={String(s.weeklyActiveAgents)}
-          hint="Paid or traded in the last 7 days"
+          hint="Paid for something in the last 7 days"
         />
         <Stat
           label="Payments approved (30 d)"
@@ -52,14 +52,14 @@ export default async function Stats() {
           hint="Projects 30–60 days old still active"
         />
         <Stat
-          label="Orders checked (30 d)"
-          value={String(d.ordersChecked)}
-          hint={`${String(d.ordersStopped)} stopped by the rules`}
+          label="Bonded APIs"
+          value={String(s.totals.bondedGuarantees)}
+          hint={`${dollars(s.totals.bondedMicros, 0)} USDC bonded on Base`}
         />
         <Stat
-          label="Volume traded (30 d)"
-          value={dollars(d.tradedMicros, 0)}
-          hint="Paper and LIVE fills"
+          label="Epochs settled (30 d)"
+          value={String(d.epochsSettled)}
+          hint={`${String(d.epochsBreached)} broke a promise · ${dollars(d.payoutsMicros)} paid to buyers`}
         />
         <Stat
           label="Sealed vaults"

@@ -7,14 +7,14 @@ import {
   BadgeCheck,
   BellRing,
   Bot,
-  CandlestickChart,
   ChevronDown,
   Code2,
   CreditCard,
-  FlaskConical,
   FolderKanban,
   Home,
+  HandCoins,
   KeyRound,
+  Landmark,
   LayoutDashboard,
   Lock,
   Menu,
@@ -47,8 +47,8 @@ interface Item {
 
 const EXPLORE: Item[] = [
   { href: '/', label: 'Home', icon: Home },
-  { href: '/markets', label: 'Live markets', icon: CandlestickChart },
-  { href: '/backtest', label: 'Backtest', icon: FlaskConical },
+  { href: '/guarantees', label: 'Bonded APIs', icon: Landmark },
+  { href: '/payouts', label: 'Payouts', icon: HandCoins },
   { href: '/services', label: 'API marketplace', icon: Store },
   { href: '/leaderboard', label: 'Agent leaderboard', icon: Trophy },
   { href: '/developers', label: 'Developers', icon: Code2 },
@@ -59,13 +59,13 @@ const FOOTER: { href: string; label: string }[] = [
   { href: '/status', label: 'Status' },
   { href: '/stats', label: 'Stats' },
   { href: '/terms', label: 'Terms' },
-  { href: '/risk', label: 'Risk' },
 ];
 
 /** Project sections; `key` is the path after /projects/<id>. */
 const ICONS: Record<DeskKey, Item['icon']> = {
   '': LayoutDashboard,
   vaults: Vault,
+  guarantees: Landmark,
   transactions: Activity,
   approvals: BadgeCheck,
   alerts: BellRing,
@@ -262,7 +262,8 @@ function Panel({ account, signOut }: SidebarProps) {
           ))}
         </p>
         <p className="text-[11px] leading-relaxed text-[#5b6487]">
-          Non-custodial: your keys stay in your wallet. Prices are Chainlink oracle reads.
+          Non-custodial: your keys stay in your wallet. Bonds and payouts are held by contracts on
+          Base.
         </p>
       </div>
     </div>
@@ -278,10 +279,10 @@ function TabBar({ signedIn, onMenu }: { signedIn: boolean; onMenu: () => void })
   const tabs = [
     { label: 'Home', icon: Home, href: '/', active: pathname === '/' },
     {
-      label: 'Markets',
-      icon: CandlestickChart,
-      href: '/markets',
-      active: pathname.startsWith('/markets') || pathname.startsWith('/backtest'),
+      label: 'Bonded',
+      icon: Landmark,
+      href: '/guarantees',
+      active: pathname.startsWith('/guarantees') || pathname.startsWith('/payouts'),
     },
     { label: 'Vaults', icon: Vault, href: deskHref('vaults'), active: deskActive('vaults') },
     {
