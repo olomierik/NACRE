@@ -1,12 +1,12 @@
 import { BRAND } from '@aetherpay/core';
-import type { GuaranteeView, PlatformStats } from '@aetherpay/db';
+import type { GuaranteeView } from '@aetherpay/db';
 import { Activity, Landmark, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { ConnectWallet } from '@/components/connect-wallet';
 import { GuaranteeCard } from '@/components/guarantees/guarantee-card';
 import { currentSession } from '@/lib/access';
-import { dollars, publicGet } from '@/lib/public-api';
+import { dollars, platformStats, publicGet } from '@/lib/public-api';
 
 const STEPS = [
   {
@@ -51,7 +51,7 @@ async function BondedApis() {
 }
 
 async function Numbers() {
-  const s = await publicGet<PlatformStats>('/v1/public/stats', 300);
+  const s = await platformStats();
   if (!s) return null;
   const items = [
     ['Bonded APIs', String(s.totals.bondedGuarantees)],

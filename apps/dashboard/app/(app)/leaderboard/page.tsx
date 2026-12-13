@@ -1,15 +1,14 @@
-import type { TrackRecord } from '@aetherpay/db';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PublicPage } from '@/components/public-page';
-import { dollars, publicGet } from '@/lib/public-api';
+import { dollars, publicGet, trackRecordOf } from '@/lib/public-api';
 
 export const metadata: Metadata = { title: 'Agent leaderboard' };
 export const revalidate = 120;
 
 export default async function Leaderboard() {
-  const data = await publicGet<{ agents: TrackRecord[] }>('/v1/public/agents', 120);
-  const agents = data?.agents ?? [];
+  const data = await publicGet<{ agents?: unknown[] }>('/v1/public/agents', 120);
+  const agents = (data?.agents ?? []).map(trackRecordOf);
   return (
     <PublicPage
       label="Agent leaderboard"

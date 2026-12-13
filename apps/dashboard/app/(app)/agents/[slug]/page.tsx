@@ -1,9 +1,8 @@
 import { BRAND, ERC8004_CHAINS } from '@aetherpay/core';
-import type { TrackRecord } from '@aetherpay/db';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { PublicPage, Stat } from '@/components/public-page';
-import { API_URL, dollars, publicGet } from '@/lib/public-api';
+import { API_URL, dollars, publicGet, trackRecordOf } from '@/lib/public-api';
 
 export const revalidate = 60;
 
@@ -19,8 +18,9 @@ export async function generateMetadata({
 export default async function AgentProfile({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   if (!/^[a-z0-9-]{1,40}$/.test(slug)) notFound();
-  const r = await publicGet<TrackRecord>(`/v1/public/agents/${slug}`, 60);
-  if (!r) notFound();
+  const raw = await publicGet<unknown>(`/v1/public/agents/${slug}`, 60);
+  if (!raw) notFound();
+  const r = trackRecordOf(raw);
   const chain = r.erc8004 ? ERC8004_CHAINS[r.erc8004.chainId] : undefined;
   return (
     <PublicPage

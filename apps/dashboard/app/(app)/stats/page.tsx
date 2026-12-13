@@ -1,14 +1,13 @@
 import { BRAND } from '@aetherpay/core';
-import type { PlatformStats } from '@aetherpay/db';
 import type { Metadata } from 'next';
 import { PublicPage, Stat } from '@/components/public-page';
-import { dollars, publicGet } from '@/lib/public-api';
+import { dollars, platformStats } from '@/lib/public-api';
 
 export const metadata: Metadata = { title: 'Stats' };
 export const revalidate = 300;
 
 export default async function Stats() {
-  const s = await publicGet<PlatformStats>('/v1/public/stats', 300);
+  const s = await platformStats();
   if (!s) {
     return (
       <PublicPage label="Stats" title="Usage, in the open">
