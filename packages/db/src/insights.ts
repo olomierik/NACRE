@@ -176,51 +176,42 @@ export async function platformStats(
   const d7 = new Date(now.getTime() - 7 * 86_400_000);
   const d30 = new Date(now.getTime() - 30 * 86_400_000);
   const d60 = new Date(now.getTime() - 60 * 86_400_000);
-  const [
-    payAgents,
-    pay30,
-    epochs30,
-    projects,
-    agents,
-    sealedVaults,
-    publicAgents,
-    bonded,
-    cohort,
-  ] = await Promise.all([
-    prisma.payment.findMany({
-      where: { createdAt: { gte: d7 }, agentId: { not: null }, direction: 'OUTBOUND' },
-      distinct: ['agentId'],
-      select: { agentId: true },
-    }),
-    prisma.payment.groupBy({
-      by: ['status'],
-      where: { createdAt: { gte: d30 }, direction: 'OUTBOUND' },
-      _count: { _all: true },
-      _sum: { amountMicros: true },
-    }),
-    prisma.epochResult.groupBy({
-      by: ['breached'],
-      where: { createdAt: { gte: d30 }, state: { in: ['FINALIZED', 'CHALLENGE', 'DISPUTED'] } },
-      _count: { _all: true },
-      _sum: { totalPayoutMicros: true },
-    }),
-    prisma.project.count(),
-    prisma.agent.count(),
-    prisma.vault.count({ where: { sealedAt: { not: null } } }),
-    prisma.agent.count({ where: { publicSlug: { not: null } } }),
-    prisma.guarantee.aggregate({
-      where: { status: 'ACTIVE' },
-      _count: { _all: true },
-      _sum: { bondMicros: true },
-    }),
-    prisma.project.findMany({
-      where: { createdAt: { gte: d60, lt: d30 } },
-      select: {
-        id: true,
-        payments: { where: { createdAt: { gte: d30 } }, select: { id: true }, take: 1 },
-      },
-    }),
-  ]);
+  const [payAgents, pay30, epochs30, projects, agents, sealedVaults, publicAgents, bonded, cohort] =
+    await Promise.all([
+      prisma.payment.findMany({
+        where: { createdAt: { gte: d7 }, agentId: { not: null }, direction: 'OUTBOUND' },
+        distinct: ['agentId'],
+        select: { agentId: true },
+      }),
+      prisma.payment.groupBy({
+        by: ['status'],
+        where: { createdAt: { gte: d30 }, direction: 'OUTBOUND' },
+        _count: { _all: true },
+        _sum: { amountMicros: true },
+      }),
+      prisma.epochResult.groupBy({
+        by: ['breached'],
+        where: { createdAt: { gte: d30 }, state: { in: ['FINALIZED', 'CHALLENGE', 'DISPUTED'] } },
+        _count: { _all: true },
+        _sum: { totalPayoutMicros: true },
+      }),
+      prisma.project.count(),
+      prisma.agent.count(),
+      prisma.vault.count({ where: { sealedAt: { not: null } } }),
+      prisma.agent.count({ where: { publicSlug: { not: null } } }),
+      prisma.guarantee.aggregate({
+        where: { status: 'ACTIVE' },
+        _count: { _all: true },
+        _sum: { bondMicros: true },
+      }),
+      prisma.project.findMany({
+        where: { createdAt: { gte: d60, lt: d30 } },
+        select: {
+          id: true,
+          payments: { where: { createdAt: { gte: d30 } }, select: { id: true }, take: 1 },
+        },
+      }),
+    ]);
   const active = new Set(payAgents.map((r) => r.agentId));
   const approved = pay30.filter((p) => p.status === 'AUTHORIZED' || p.status === 'SETTLED');
   const blocked = pay30.filter((p) => p.status === 'DENIED');
@@ -239,9 +230,7 @@ export async function platformStats(
       paymentsBlockedMicros: sum(blocked),
       epochsSettled: count(epochs30),
       epochsBreached: count(epochs30.filter((e) => e.breached)),
-      payoutsMicros: epochs30
-        .reduce((n, e) => n + (e._sum.totalPayoutMicros ?? 0n), 0n)
-        .toString(),
+      payoutsMicros: epochs30.reduce((n, e) => n + (e._sum.totalPayoutMicros ?? 0n), 0n).toString(),
     },
     totals: {
       projects,

@@ -105,8 +105,12 @@ export function bondedDeployment(cfg: BondedChainConfig): BondedDeployment {
 }
 
 export function viemBondedChain(cfg: BondedChainConfig): BondedChain {
-  const chain = CHAINS[cfg.chainId as keyof typeof CHAINS] as (typeof CHAINS)[keyof typeof CHAINS] | undefined;
-  if (!chain) throw new Error(`Guarantees run on Base (8453) or Base Sepolia (84532), not ${String(cfg.chainId)}`);
+  const chain = CHAINS[cfg.chainId as keyof typeof CHAINS] as
+    (typeof CHAINS)[keyof typeof CHAINS] | undefined;
+  if (!chain)
+    throw new Error(
+      `Guarantees run on Base (8453) or Base Sepolia (84532), not ${String(cfg.chainId)}`,
+    );
   const d = bondedDeployment(cfg);
   const urls = cfg.rpcUrls ?? [];
   const transport =
@@ -130,7 +134,12 @@ export function viemBondedChain(cfg: BondedChainConfig): BondedChain {
       }
     },
     bondOf: (id) =>
-      pub.readContract({ address: d.bondVault, abi: bondVaultAbi, functionName: 'bondOf', args: [id] }),
+      pub.readContract({
+        address: d.bondVault,
+        abi: bondVaultAbi,
+        functionName: 'bondOf',
+        args: [id],
+      }),
     signerOf: (id) => pub.readContract({ ...reg, functionName: 'signerOf', args: [id] }),
     providerOf: (id) => pub.readContract({ ...reg, functionName: 'providerOf', args: [id] }),
     isPaused: (id) => pub.readContract({ ...reg, functionName: 'isPaused', args: [id] }),
@@ -182,8 +191,14 @@ export function viemBondedChain(cfg: BondedChainConfig): BondedChain {
       try {
         const r = await pub.getTransactionReceipt({ hash: tx });
         if (r.status !== 'success') return null;
-        const ev = parseEventLogs({ abi: guaranteeRegistryAbi, eventName: 'Registered', logs: r.logs }).find(
-          (e) => getAddress(e.address) === d.registry && getAddress(e.args.provider) === getAddress(provider),
+        const ev = parseEventLogs({
+          abi: guaranteeRegistryAbi,
+          eventName: 'Registered',
+          logs: r.logs,
+        }).find(
+          (e) =>
+            getAddress(e.address) === d.registry &&
+            getAddress(e.args.provider) === getAddress(provider),
         );
         return ev ? ev.args.id : null;
       } catch {

@@ -16,5 +16,10 @@ export type { PlanPaymentReader, ReceiptView } from './billing.js';
 export { leaderboard, platformStats, slugify, trackRecord } from './insights.js';
 export type { PlatformStats, TrackRecord } from './insights.js';
 export { bondedDeployment, viemBondedChain } from './bonded-chain.js';
-export type { BondedChain, BondedChainConfig, EpochChainState, UsdcTransfer } from './bonded-chain.js';
+export type {
+  BondedChain,
+  BondedChainConfig,
+  EpochChainState,
+  UsdcTransfer,
+} from './bonded-chain.js';
 export * from './guarantees.js';

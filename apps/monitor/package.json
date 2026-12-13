@@ -1,0 +1,25 @@
+{
+  "name": "@aetherpay/monitor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bonded guarantee monitor: probes every bonded endpoint from one region each minute (paid sample every 10 minutes), reports signed results, and checks and signs epoch roots.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=.env src/main.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aetherpay/agent": "workspace:*",
+    "@aetherpay/core": "workspace:*",
+    "viem": "2.58.12",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15"
+  }
+}

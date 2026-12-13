@@ -4,10 +4,7 @@
  * runs the worker and serves the public endpoints) and the dashboard (which reads views).
  */
 import {
-  aggregateEpoch,
-  buildPayoutTree,
   bpsToPct,
-  computePayouts,
   coveredVolumeFee,
   epochEnd,
   epochOf,
@@ -23,12 +20,11 @@ import {
   termsAt,
   toOnchainTerms,
   verifyReceipt,
-  type EpochOutcome,
   type GuaranteeTerms,
   type ProbeReport,
-  type ProbeSample,
-  type ReceiptSample,
   type SignedReceipt,
+  computeEpoch,
+  type EpochInputs,
 } from '@aetherpay/core';
 import { settlementAbi, type BondedDeployment } from '@aetherpay/contracts';
 import {
@@ -123,21 +119,31 @@ function termsView(t: GuaranteeTerms): GuaranteeView['terms'] {
 export function scoreOf(
   rows: readonly Pick<
     EpochResult,
-    'minutesObserved' | 'downMinutes' | 'p95LatencyMs' | 'errorRateBps' | 'breached' | 'state' | 'totalPayoutMicros'
+    | 'minutesObserved'
+    | 'downMinutes'
+    | 'p95LatencyMs'
+    | 'errorRateBps'
+    | 'breached'
+    | 'state'
+    | 'totalPayoutMicros'
   >[],
 ): GuaranteeScore | null {
   if (rows.length === 0) return null;
   const observed = rows.reduce((n, r) => n + r.minutesObserved, 0);
   const down = rows.reduce((n, r) => n + r.downMinutes, 0);
-  const latencies = rows.flatMap((r) => (r.p95LatencyMs === null ? [] : [r.p95LatencyMs])).sort((a, b) => a - b);
+  const latencies = rows
+    .flatMap((r) => (r.p95LatencyMs === null ? [] : [r.p95LatencyMs]))
+    .sort((a, b) => a - b);
   const errorRows = rows.filter((r) => r.minutesObserved > 0);
   const paid = rows
     .filter((r) => r.state !== 'VOIDED')
     .reduce((n, r) => n + r.totalPayoutMicros, 0n);
   return {
-    uptimePct: observed > 0 ? (((observed - down) / observed) * 100).toFixed(3).replace(/\.?0+$/, '') : null,
+    uptimePct:
+      observed > 0 ? (((observed - down) / observed) * 100).toFixed(3).replace(/\.?0+$/, '') : null,
     // The middle epoch's p95: a typical epoch, not the single worst one.
-    p95LatencyMs: latencies.length > 0 ? (latencies[Math.floor(latencies.length / 2)] ?? null) : null,
+    p95LatencyMs:
+      latencies.length > 0 ? (latencies[Math.floor(latencies.length / 2)] ?? null) : null,
     errorRatePct:
       errorRows.length > 0
         ? bpsToPct(Math.round(errorRows.reduce((n, r) => n + r.errorRateBps, 0) / errorRows.length))
@@ -167,7 +173,10 @@ export async function guaranteeViews(
     ids.length === 0
       ? []
       : await db.epochResult.findMany({
-          where: { guaranteeId: { in: ids }, createdAt: { gte: new Date(now.getTime() - 30 * DAY_MS) } },
+          where: {
+            guaranteeId: { in: ids },
+            createdAt: { gte: new Date(now.getTime() - 30 * DAY_MS) },
+          },
           select: {
             guaranteeId: true,
             minutesObserved: true,
@@ -218,7 +227,8 @@ export async function guaranteeViews(
 export function normalizeEndpointUrl(raw: string): string {
   const u = new URL(raw);
   u.hash = '';
-  if (u.pathname.length > 1 && u.pathname.endsWith('/')) u.pathname = u.pathname.replace(/\/+$/, '');
+  if (u.pathname.length > 1 && u.pathname.endsWith('/'))
+    u.pathname = u.pathname.replace(/\/+$/, '');
   return u.toString();
 }
 
@@ -228,7 +238,9 @@ export async function findGuarantee(
   id: string,
   opts: { includeDrafts?: boolean } = {},
 ): Promise<GuaranteeWithProvider | null> {
-  const where: Prisma.GuaranteeWhereInput = /^\d{1,30}$/.test(id) ? { onchainId: BigInt(id) } : { id };
+  const where: Prisma.GuaranteeWhereInput = /^\d{1,30}$/.test(id)
+    ? { onchainId: BigInt(id) }
+    : { id };
   const g = await db.guarantee.findFirst({ where, include: { provider: true } });
   if (!g || (!opts.includeDrafts && (g.status === 'DRAFT' || g.onchainId === null))) return null;
   return g;
@@ -247,10 +259,16 @@ export async function listGuarantees(
     } catch {
       return [];
     }
-    const exact = await db.guarantee.findMany({ where: { ...base, endpointUrl: url }, include: { provider: true } });
+    const exact = await db.guarantee.findMany({
+      where: { ...base, endpointUrl: url },
+      include: { provider: true },
+    });
     if (exact.length > 0) return exact;
     const noQuery = url.split('?')[0] ?? url;
-    return db.guarantee.findMany({ where: { ...base, endpointUrl: noQuery }, include: { provider: true } });
+    return db.guarantee.findMany({
+      where: { ...base, endpointUrl: noQuery },
+      include: { provider: true },
+    });
   }
   return db.guarantee.findMany({
     where: base,
@@ -287,7 +305,12 @@ export async function reliability(
   g: GuaranteeWithProvider,
   range: ReliabilityRange,
   opts: ViewOptions,
-): Promise<{ guarantee: GuaranteeView; range: ReliabilityRange; summary: GuaranteeScore | null; epochs: EpochView[] }> {
+): Promise<{
+  guarantee: GuaranteeView;
+  range: ReliabilityRange;
+  summary: GuaranteeScore | null;
+  epochs: EpochView[];
+}> {
   const now = opts.now ?? new Date();
   const terms = termsAt(g, 0);
   const fromEpoch = epochOf(now.getTime() - RELIABILITY_RANGES[range] * DAY_MS, terms.epochSeconds);
@@ -308,7 +331,9 @@ export async function reliability(
       downMinutes: r.downMinutes,
       uptimePct:
         r.minutesObserved > 0
-          ? (((r.minutesObserved - r.downMinutes) / r.minutesObserved) * 100).toFixed(2).replace(/\.?0+$/, '')
+          ? (((r.minutesObserved - r.downMinutes) / r.minutesObserved) * 100)
+              .toFixed(2)
+              .replace(/\.?0+$/, '')
           : null,
       p95LatencyMs: r.p95LatencyMs,
       errorRatePct: bpsToPct(r.errorRateBps),
@@ -385,7 +410,13 @@ export async function payoutsFor(
   db: PrismaClient,
   buyer: string,
   now = new Date(),
-): Promise<{ buyer: string; claimableUsd: string; pendingUsd: string; claimedUsd: string; payouts: PayoutView[] }> {
+): Promise<{
+  buyer: string;
+  claimableUsd: string;
+  pendingUsd: string;
+  claimedUsd: string;
+  payouts: PayoutView[];
+}> {
   const rows = await payoutRows(db, buyer, now);
   const sum = (s: PayoutState) =>
     microsToDecimal(rows.filter((r) => r.state === s).reduce((n, r) => n + r.row.amountMicros, 0n));
@@ -444,7 +475,13 @@ export async function prepareClaims(
         data: encodeFunctionData({
           abi: settlementAbi,
           functionName: 'claim',
-          args: [p.guarantee.onchainId, BigInt(p.epoch), getAddress(p.buyerAddress), p.amountMicros, proof],
+          args: [
+            p.guarantee.onchainId,
+            BigInt(p.epoch),
+            getAddress(p.buyerAddress),
+            p.amountMicros,
+            proof,
+          ],
         }),
       },
     ];
@@ -485,7 +522,11 @@ export async function ingestReceipts(
 ): Promise<IntakeResult> {
   const out: IntakeResult = { accepted: 0, rejected: [] };
   const domain = receiptDomain(chain.deployment.chainId, chain.deployment.registry);
-  const byId = new Map<string, (GuaranteeWithProvider & { provider: Provider & { project: { payToEvm: string | null } } }) | null>();
+  const byId = new Map<
+    string,
+    | (GuaranteeWithProvider & { provider: Provider & { project: { payToEvm: string | null } } })
+    | null
+  >();
 
   for (const [index, r] of receipts.entries()) {
     const reject = (reason: string) => out.rejected.push({ index, reason });
@@ -524,7 +565,10 @@ export async function ingestReceipts(
       reject(check.reason);
       continue;
     }
-    const exists = await db.receipt.findUnique({ where: { paymentTx: r.paymentTx.toLowerCase() }, select: { id: true } });
+    const exists = await db.receipt.findUnique({
+      where: { paymentTx: r.paymentTx.toLowerCase() },
+      select: { id: true },
+    });
     if (exists) {
       reject('Payment already has a receipt');
       continue;
@@ -574,10 +618,13 @@ export async function ingestProbes(
 ): Promise<IntakeResult | { error: string }> {
   const monitor = await db.monitor.findUnique({ where: { address: batch.monitor.toLowerCase() } });
   if (!monitor?.active) return { error: 'Unknown or inactive monitor' };
-  if (monitor.region !== batch.region) return { error: `This monitor reports from ${monitor.region}` };
+  if (monitor.region !== batch.region)
+    return { error: `This monitor reports from ${monitor.region}` };
 
   const out: IntakeResult = { accepted: 0, rejected: [] };
-  const ids = [...new Set(batch.probes.map((p) => p.guaranteeId))].filter((id) => /^\d{1,30}$/.test(id));
+  const ids = [...new Set(batch.probes.map((p) => p.guaranteeId))].filter((id) =>
+    /^\d{1,30}$/.test(id),
+  );
   const guarantees = await db.guarantee.findMany({
     where: { onchainId: { in: ids.map((id) => BigInt(id)) } },
     select: { id: true, onchainId: true },
@@ -597,7 +644,10 @@ export async function ingestProbes(
     const { signature, ...body } = p;
     let signer: string;
     try {
-      signer = await recoverMessageAddress({ message: probeMessage(batch.region, body), signature: signature as Hex });
+      signer = await recoverMessageAddress({
+        message: probeMessage(batch.region, body),
+        signature: signature as Hex,
+      });
     } catch {
       out.rejected.push({ index, reason: 'Malformed signature' });
       continue;
@@ -631,28 +681,29 @@ export async function ingestProbes(
 // ---------------------------------------------------------------------------------------------
 
 /** Everything an epoch result is computed from (served to monitors so they can recompute it). */
-export interface EpochInputs {
-  guaranteeId: string;
-  onchainId: string;
-  epoch: number;
-  terms: GuaranteeTerms;
-  activeRegions: number;
-  priorMonthDownMinutes: number;
-  maintenance: { start: number; end: number }[];
-  probes: ProbeSample[];
-  receipts: (Omit<ReceiptSample, 'amountMicros'> & { amountMicros: string })[];
-}
-
-export async function epochInputs(db: PrismaClient, g: Guarantee, epoch: number): Promise<EpochInputs> {
+export async function epochInputs(
+  db: PrismaClient,
+  g: Guarantee,
+  epoch: number,
+): Promise<EpochInputs> {
   if (g.onchainId === null) throw new Error('Guarantee is not registered on chain');
   const terms = termsAt(g, epoch);
   const start = epochStart(epoch, terms.epochSeconds);
   const end = epochEnd(epoch, terms.epochSeconds);
   const [probes, receipts, windows, regions, prior] = await Promise.all([
-    db.probe.findMany({ where: { guaranteeId: g.id, at: { gte: start, lt: end } }, orderBy: { at: 'asc' } }),
+    db.probe.findMany({
+      where: { guaranteeId: g.id, at: { gte: start, lt: end } },
+      orderBy: { at: 'asc' },
+    }),
     db.receipt.findMany({ where: { guaranteeId: g.id, epoch }, orderBy: { tStart: 'asc' } }),
-    db.maintenanceWindow.findMany({ where: { guaranteeId: g.id, startsAt: { lt: end }, endsAt: { gt: start } } }),
-    db.monitor.findMany({ where: { active: true }, distinct: ['region'], select: { region: true } }),
+    db.maintenanceWindow.findMany({
+      where: { guaranteeId: g.id, startsAt: { lt: end }, endsAt: { gt: start } },
+    }),
+    db.monitor.findMany({
+      where: { active: true },
+      distinct: ['region'],
+      select: { region: true },
+    }),
     db.epochResult.aggregate({
       where: {
         guaranteeId: g.id,
@@ -690,29 +741,6 @@ export async function epochInputs(db: PrismaClient, g: Guarantee, epoch: number)
   };
 }
 
-export interface ComputedEpoch {
-  outcome: EpochOutcome;
-  payouts: Map<string, bigint>;
-  tree: ReturnType<typeof buildPayoutTree>;
-}
-
-/** The pure computation every monitor can repeat: aggregation, payouts, Merkle tree. */
-export function computeEpoch(inputs: EpochInputs): ComputedEpoch {
-  const outcome = aggregateEpoch({
-    epoch: inputs.epoch,
-    terms: inputs.terms,
-    activeRegions: inputs.activeRegions,
-    probes: inputs.probes,
-    receipts: inputs.receipts.map((r) => ({ ...r, amountMicros: BigInt(r.amountMicros) })),
-    maintenance: inputs.maintenance,
-    priorMonthDownMinutes: inputs.priorMonthDownMinutes,
-  });
-  const payouts = outcome.breached
-    ? computePayouts(outcome.breachedSpend, inputs.terms.payoutMultiple, parseUsd(inputs.terms.epochCapUsd))
-    : new Map<string, bigint>();
-  return { outcome, payouts, tree: buildPayoutTree(BigInt(inputs.onchainId), inputs.epoch, payouts) };
-}
-
 export interface CloseOptions {
   feesEnabled: boolean;
   now?: Date;
@@ -725,7 +753,9 @@ export async function closeEpoch(
   epoch: number,
   opts: CloseOptions,
 ): Promise<EpochResult> {
-  const existing = await db.epochResult.findUnique({ where: { guaranteeId_epoch: { guaranteeId: g.id, epoch } } });
+  const existing = await db.epochResult.findUnique({
+    where: { guaranteeId_epoch: { guaranteeId: g.id, epoch } },
+  });
   if (existing) return existing;
   const inputs = await epochInputs(db, g, epoch);
   const { outcome, tree } = computeEpoch(inputs);
@@ -805,7 +835,10 @@ export async function closeEpoch(
 // Monitor signatures over epoch roots
 // ---------------------------------------------------------------------------------------------
 
-export function epochRootMessage(g: { onchainId: bigint }, r: Pick<EpochResult, 'epoch' | 'merkleRoot' | 'totalPayoutMicros' | 'coveredMicros'>) {
+export function epochRootMessage(
+  g: { onchainId: bigint },
+  r: Pick<EpochResult, 'epoch' | 'merkleRoot' | 'totalPayoutMicros' | 'coveredMicros'>,
+) {
   if (!r.merkleRoot) throw new Error('Epoch has no root');
   return {
     guaranteeId: g.onchainId,
@@ -826,7 +859,11 @@ export async function rootsToSign(db: PrismaClient, monitorAddress: string, limi
   });
   const me = monitorAddress.toLowerCase();
   return rows
-    .filter((r) => r.guarantee.onchainId !== null && !(me in ((r.monitorSigs ?? {}) as Record<string, string>)))
+    .filter(
+      (r) =>
+        r.guarantee.onchainId !== null &&
+        !(me in ((r.monitorSigs ?? {}) as Record<string, string>)),
+    )
     .slice(0, limit)
     .map((r) => {
       const m = epochRootMessage({ onchainId: r.guarantee.onchainId as bigint }, r);
@@ -853,7 +890,8 @@ export async function addRootSignature(
   const r = await db.epochResult.findUnique({
     where: { guaranteeId_epoch: { guaranteeId: g.id, epoch: input.epoch } },
   });
-  if (r?.state !== 'COMPUTED' || !r.merkleRoot) return { error: 'This epoch is not waiting for signatures' };
+  if (r?.state !== 'COMPUTED' || !r.merkleRoot)
+    return { error: 'This epoch is not waiting for signatures' };
   let signer: string;
   try {
     signer = await recoverTypedDataAddress({
@@ -866,8 +904,12 @@ export async function addRootSignature(
   } catch {
     return { error: 'Malformed signature' };
   }
-  if (signer.toLowerCase() !== monitor.address) return { error: 'Signature is not from this monitor' };
-  const sigs = { ...((r.monitorSigs ?? {}) as Record<string, string>), [monitor.address]: input.signature };
+  if (signer.toLowerCase() !== monitor.address)
+    return { error: 'Signature is not from this monitor' };
+  const sigs = {
+    ...((r.monitorSigs ?? {}) as Record<string, string>),
+    [monitor.address]: input.signature,
+  };
   await db.epochResult.update({ where: { id: r.id }, data: { monitorSigs: sigs } });
   return { ok: true, signatures: Object.keys(sigs).length };
 }
@@ -903,7 +945,12 @@ function statusFor(paused: boolean, bond: bigint, minBond: bigint): Guarantee['s
   return bond < minBond ? 'UNDER_BONDED' : 'ACTIVE';
 }
 
-async function syncGuarantee(db: PrismaClient, chain: BondedChain, g: GuaranteeWithProvider, now: Date) {
+async function syncGuarantee(
+  db: PrismaClient,
+  chain: BondedChain,
+  g: GuaranteeWithProvider,
+  now: Date,
+) {
   if (g.onchainId === null) return false;
   const [bond, paused, signer] = await Promise.all([
     chain.bondOf(g.onchainId),
@@ -926,7 +973,11 @@ async function syncGuarantee(db: PrismaClient, chain: BondedChain, g: GuaranteeW
       now,
     );
   }
-  if (status !== g.status || bond !== g.bondMicros || getAddress(signer) !== getAddress(g.signerAddress)) {
+  if (
+    status !== g.status ||
+    bond !== g.bondMicros ||
+    getAddress(signer) !== getAddress(g.signerAddress)
+  ) {
     await db.guarantee.update({
       where: { id: g.id },
       data: { status, bondMicros: bond, signerAddress: getAddress(signer) },
@@ -942,7 +993,9 @@ async function syncGuarantee(db: PrismaClient, chain: BondedChain, g: GuaranteeW
       where: { guaranteeId: g.id },
       select: { startsAt: true, endsAt: true },
     });
-    const have = new Set(known.map((w) => `${String(w.startsAt.getTime())}-${String(w.endsAt.getTime())}`));
+    const have = new Set(
+      known.map((w) => `${String(w.startsAt.getTime())}-${String(w.endsAt.getTime())}`),
+    );
     const missing = windows.filter((w) => !have.has(`${String(w.start)}-${String(w.end)}`));
     if (missing.length > 0) {
       await db.maintenanceWindow.createMany({
@@ -1018,7 +1071,14 @@ export async function runGuaranteeTick(db: PrismaClient, opts: TickOptions): Pro
   const now = opts.now ?? new Date();
   const log = opts.log ?? (() => undefined);
   const chain = opts.chain;
-  const report: TickReport = { synced: 0, closed: 0, submitted: 0, finalized: 0, relayed: 0, pruned: 0 };
+  const report: TickReport = {
+    synced: 0,
+    closed: 0,
+    submitted: 0,
+    finalized: 0,
+    relayed: 0,
+    pruned: 0,
+  };
 
   const guarantees = await db.guarantee.findMany({
     where: { onchainId: { not: null }, status: { not: 'DRAFT' } },
@@ -1048,7 +1108,9 @@ export async function runGuaranteeTick(db: PrismaClient, opts: TickOptions): Pro
       take: 50,
     });
     const active = new Set(
-      (await db.monitor.findMany({ where: { active: true }, select: { address: true } })).map((m) => m.address),
+      (await db.monitor.findMany({ where: { active: true }, select: { address: true } })).map(
+        (m) => m.address,
+      ),
     );
     for (const r of ready) {
       const sigs = Object.entries((r.monitorSigs ?? {}) as Record<string, string>)
@@ -1067,7 +1129,11 @@ export async function runGuaranteeTick(db: PrismaClient, opts: TickOptions): Pro
         });
         await db.epochResult.update({
           where: { id: r.id },
-          data: { state: 'CHALLENGE', rootTx: tx, challengeEndsAt: new Date(now.getTime() + CHALLENGE_WINDOW_MS) },
+          data: {
+            state: 'CHALLENGE',
+            rootTx: tx,
+            challengeEndsAt: new Date(now.getTime() + CHALLENGE_WINDOW_MS),
+          },
         });
         report.submitted++;
       } catch (err) {
@@ -1090,7 +1156,12 @@ export async function runGuaranteeTick(db: PrismaClient, opts: TickOptions): Pro
       if (id === null) continue;
       try {
         let state = await chain.epochState(id, r.epoch);
-        if (state === 'challenge' && chain.writer && r.challengeEndsAt && r.challengeEndsAt <= now) {
+        if (
+          state === 'challenge' &&
+          chain.writer &&
+          r.challengeEndsAt &&
+          r.challengeEndsAt <= now
+        ) {
           await chain.writer.finalize(id, r.epoch);
           state = 'finalized';
         }
@@ -1157,9 +1228,17 @@ async function finalizeLocally(
 ): Promise<void> {
   const expiresAt = new Date(now.getTime() + CLAIM_PERIOD_MS);
   await db.$transaction(async (tx) => {
-    await tx.epochResult.update({ where: { id: r.id }, data: { state: 'FINALIZED', finalizedAt: now } });
-    await tx.payout.updateMany({ where: { guaranteeId: r.guaranteeId, epoch: r.epoch }, data: { expiresAt } });
-    const payouts = await tx.payout.findMany({ where: { guaranteeId: r.guaranteeId, epoch: r.epoch } });
+    await tx.epochResult.update({
+      where: { id: r.id },
+      data: { state: 'FINALIZED', finalizedAt: now },
+    });
+    await tx.payout.updateMany({
+      where: { guaranteeId: r.guaranteeId, epoch: r.epoch },
+      data: { expiresAt },
+    });
+    const payouts = await tx.payout.findMany({
+      where: { guaranteeId: r.guaranteeId, epoch: r.epoch },
+    });
     if (payouts.length === 0) return;
     // Buyers that are agents on this platform hear about it on their project's webhooks.
     const agents = await tx.agent.findMany({
@@ -1195,7 +1274,10 @@ export async function linkRegistration(
   guaranteeId: string,
   txHash: Hex,
 ): Promise<{ onchainId: bigint } | { error: string }> {
-  const g = await db.guarantee.findUnique({ where: { id: guaranteeId }, include: { provider: true } });
+  const g = await db.guarantee.findUnique({
+    where: { id: guaranteeId },
+    include: { provider: true },
+  });
   if (!g) return { error: 'Unknown guarantee' };
   if (g.onchainId !== null) return { onchainId: g.onchainId };
   const id = await chain.registeredIn(txHash, g.provider.ownerAddress);

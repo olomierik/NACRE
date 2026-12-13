@@ -1,13 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import {
-  call,
-  createFixture,
-  db,
-  intent,
-  resetDb,
-  startApi,
-  type RunningApi,
-} from './helpers.js';
+import { call, createFixture, db, intent, resetDb, startApi, type RunningApi } from './helpers.js';
 
 let api: RunningApi;
 beforeAll(async () => {
@@ -111,4 +103,3 @@ describe('spend vaults', () => {
     });
   });
 });
-
