@@ -39,6 +39,8 @@ Policies attach to a **project** (they apply to every agent in it) or to a singl
     "hours": { "start": 8, "end": 20 },
   },
   "testnetOnly": true,
+  // only pay endpoints covered by a Bonded API Guarantee (both fields optional)
+  "requireBond": { "minBondUsd": "5000", "minUptimePct": 99.5 },
 }
 ```
 
@@ -51,6 +53,14 @@ Things to know about how rules are applied:
   domain.
 - `"USDC"` in `assets` is resolved to the right USDC contract or mint on each network.
 - An empty list (`"domains": []`) allows nothing.
+- `requireBond` only allows endpoints covered by an active, registered
+  [Bonded API Guarantee](guarantees.md) whose bond is at or above its floor. The guarantee
+  is found by URL (exact, then without the query string) and HTTP method. `minBondUsd`
+  sets a higher bond, and `minUptimePct` (90–100) a measured uptime over the last 30 days;
+  an API with no measured record yet fails `minUptimePct`. Deny codes: `NOT_BONDED`,
+  `BOND_TOO_SMALL`, `UPTIME_TOO_LOW`. The API looks the bond up on every authorization;
+  the agent SDK's local pre-check cannot, so it skips this rule and leaves it to the API.
+  In plain English: "only pay bonded APIs with a $5,000 bond and 99.5% uptime".
 - Policies are parsed with the strict schema in `@aetherpay/core`. A stored policy that no
   longer parses blocks payments instead of being ignored.
 

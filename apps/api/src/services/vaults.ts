@@ -10,6 +10,7 @@ import {
   rateLimitWindows,
   spendVaultRulesSchema,
   vaultPhase,
+  type BondFacts,
   type PaymentIntent,
 } from '@aetherpay/core';
 import { enqueueEvent, getUsage, type Prisma, type PrismaClient } from '@aetherpay/db';
@@ -33,6 +34,8 @@ export interface SpendVaultArgs {
   projectId: string;
   agentId: string;
   intent: PaymentIntent;
+  /** Looks up the bond covering the endpoint (memoized by the caller) for `requireBond`. */
+  bondFacts: () => Promise<BondFacts | null>;
   /** Payment fields an approval is matched on (exact). */
   request: {
     url: string;
@@ -77,7 +80,11 @@ export async function checkSpendVaults(tx: Tx, a: SpendVaultArgs): Promise<Spend
       rateLimitWindows([policy]),
       a.now,
     );
-    const d = evaluatePolicies([policy], a.intent, usage);
+    const intent =
+      rules.policy.requireBond && a.intent.bond === undefined
+        ? { ...a.intent, bond: await a.bondFacts() }
+        : a.intent;
+    const d = evaluatePolicies([policy], intent, usage);
     if (!d.allowed) return { deny: { code: d.code, reason: `${d.reason} [${d.policy}]` } };
 
     if (needsApproval(rules, a.amountMicros)) {

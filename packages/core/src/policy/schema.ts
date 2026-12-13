@@ -43,6 +43,17 @@ const listSchema = z
   })
   .strict();
 
+export const requireBondSchema = z
+  .object({
+    /** The guarantee's bond must hold at least this much USDC. */
+    minBondUsd: usdAmountSchema.optional(),
+    /** Measured uptime over the last 30 days, in percent (e.g. 99.5). No record yet = refused. */
+    minUptimePct: z.number().min(90).max(100).optional(),
+  })
+  .strict();
+
+export type RequireBond = z.output<typeof requireBondSchema>;
+
 export const PERIODS = ['hourly', 'daily', 'weekly', 'monthly'] as const;
 export type Period = (typeof PERIODS)[number];
 
@@ -96,6 +107,12 @@ export const policyRulesSchema = z
       .optional(),
     /** Refuse mainnet payments (useful while developing an agent). */
     testnetOnly: z.boolean().optional(),
+    /**
+     * Only pay endpoints backed by a Bonded API Guarantee that shows the bonded badge
+     * (registered on Base, not paused, bond at or above its floor). Optionally also a
+     * minimum bond and a minimum measured uptime over the last 30 days.
+     */
+    requireBond: requireBondSchema.optional(),
   })
   .strict();
 

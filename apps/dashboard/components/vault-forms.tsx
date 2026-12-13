@@ -107,6 +107,44 @@ export function SpendFields({ rules }: { rules?: SpendVaultRules | undefined }) 
         />
         Test networks only
       </label>
+      <div className="space-y-3 rounded-md border p-3 sm:col-span-3">
+        <label className="inline-flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            name="requireBond"
+            defaultChecked={rules?.policy.requireBond !== undefined}
+          />
+          Only pay bonded APIs
+        </label>
+        <p className="text-xs text-muted-foreground">
+          The agent can only pay endpoints covered by an active Bonded API Guarantee, so a bad call
+          can be paid back from the provider&apos;s bond.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field id="minBondUsd" label="Minimum bond (USD, optional)">
+            <Input
+              id="minBondUsd"
+              name="minBondUsd"
+              inputMode="decimal"
+              placeholder="5000"
+              defaultValue={rules?.policy.requireBond?.minBondUsd ?? ''}
+            />
+          </Field>
+          <Field
+            id="minUptimePct"
+            label="Minimum 30-day uptime (%, optional)"
+            hint="Between 90 and 100. APIs with no record yet are refused."
+          >
+            <Input
+              id="minUptimePct"
+              name="minUptimePct"
+              inputMode="decimal"
+              placeholder="99.5"
+              defaultValue={rules?.policy.requireBond?.minUptimePct ?? ''}
+            />
+          </Field>
+        </div>
+      </div>
     </div>
   );
 }

@@ -60,6 +60,7 @@ function emptyWire(): WirePolicy {
     deny: lists(),
     schedule: null,
     testnetOnly: null,
+    requireBond: null,
     explanation: [],
     unsupported: [],
   };
@@ -112,6 +113,26 @@ function domainsIn(text: string): string[] {
   return out;
 }
 
+/** A dollar amount that may use thousands separators ("$5,000"). */
+const BOND_NUM = String.raw`\$\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)|(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:usdc?|dollars?)\b`;
+
+/**
+ * An amount right next to the word "bond" is a bond size, not a spending limit:
+ * "$5,000 bond", "5000 USDC in bond", "bond of at least $5000", "bonded with over $5k".
+ */
+function isBondAmount(clause: string, index: number, length: number): boolean {
+  const before = clause.slice(Math.max(0, index - 40), index);
+  const after = clause.slice(index + length, index + length + 30);
+  return (
+    /^(?:,\d{3})*(?:\.\d+)?\s*(?:usdc?\s+|dollars?\s+)?(?:or more\s+)?(?:in\s+)?bond/i.test(
+      after,
+    ) ||
+    /\bbond(?:ed)?\s+(?:(?:of|with|size|amount|above|over|minimum|min|at least|more than|>=|≥)\s*)+$/i.test(
+      before,
+    )
+  );
+}
+
 const SENTENCE_SPLIT =
   /(?<=[.;!?\n])\s+|\s*,\s*(?:and\s+)?(?=(?:never|don'?t|do not|only|no more|max|at most|limit|cap|block|deny|allow|up to|spend)\b)/i;
 
@@ -130,8 +151,8 @@ export function heuristicCompile(text: string): WirePolicy {
     // Each amount takes the period phrase that follows it ("$0.10 per request and $25 a
     // day"); an amount with no period after a "max"-style phrase is a per-request cap.
     const amountRe = new RegExp(NUM, 'gi');
-    const amounts = [...clause.matchAll(amountRe)].filter((m) =>
-      /\$|usd|dollar|buck|cent/i.test(m[0]),
+    const amounts = [...clause.matchAll(amountRe)].filter(
+      (m) => /\$|usd|dollar|buck|cent/i.test(m[0]) && !isBondAmount(clause, m.index, m[0].length),
     );
     for (const [idx, m] of amounts.entries()) {
       const value = m[1];
@@ -168,6 +189,34 @@ export function heuristicCompile(text: string): WirePolicy {
       w.rateLimit = { maxRequests: Number(rate[1]), windowSeconds: seconds };
       w.explanation.push(
         `At most ${rate[1]} paid requests per ${unit.replace(/^(sec|min|hr)$/, (u) => ({ sec: 'second', min: 'minute', hr: 'hour' })[u] ?? u)}.`,
+      );
+      understood = true;
+    }
+
+    // --- Bonded APIs only ------------------------------------------------------------
+    if (
+      /\bbond(?:ed|s)?\b/i.test(clause) &&
+      /\b(?:only|just|require[sd]?|must|need|backed|with)\b/i.test(clause) &&
+      !/\b(?:don'?t|do not|no need|not required|needn'?t)\b/i.test(clause)
+    ) {
+      const rb: NonNullable<WirePolicy['requireBond']> = { minBondUsd: null, minUptimePct: null };
+      const bondAmount = [...clause.matchAll(new RegExp(BOND_NUM, 'gi'))].find((m) =>
+        isBondAmount(clause, m.index, m[0].length),
+      );
+      const bondValue = bondAmount?.[1] ?? bondAmount?.[2];
+      if (bondValue) rb.minBondUsd = fmt(bondValue.replace(/,/g, ''));
+      const uptime =
+        /(\d{2,3}(?:\.\d+)?)\s*%\s*(?:uptime|up\b|availability)|(?:uptime|availability)[^\d%]{0,20}(\d{2,3}(?:\.\d+)?)\s*%/i.exec(
+          clause,
+        );
+      const pct = uptime?.[1] ?? uptime?.[2];
+      if (pct) rb.minUptimePct = Number(pct);
+      w.requireBond = rb;
+      const parts: string[] = [];
+      if (rb.minBondUsd) parts.push(`a bond of at least $${rb.minBondUsd}`);
+      if (rb.minUptimePct !== null) parts.push(`at least ${String(rb.minUptimePct)}% uptime`);
+      w.explanation.push(
+        `Only pay bonded APIs${parts.length > 0 ? ` with ${parts.join(' and ')}` : ''}.`,
       );
       understood = true;
     }

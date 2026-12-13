@@ -12,10 +12,11 @@ Every vault starts as a **draft**: edit freely, replay history, then seal.
 The agent's payments (`POST /v1/agent/authorize`) run through the sealed vault after the
 project and agent policies. The rules are an ordinary [policy](policies.md) plus:
 
-| Rule            | Meaning                                                                |
-| --------------- | ---------------------------------------------------------------------- |
-| `approvalAbove` | Payments above this USD amount need a person's approval                |
-| `limits.total`  | Counted from the moment of sealing, not from the agent's first payment |
+| Rule            | Meaning                                                                                 |
+| --------------- | --------------------------------------------------------------------------------------- |
+| `approvalAbove` | Payments above this USD amount need a person's approval                                 |
+| `limits.total`  | Counted from the moment of sealing, not from the agent's first payment                  |
+| `requireBond`   | Only pay [bonded APIs](guarantees.md), optionally with a minimum bond and 30-day uptime |
 
 Only one sealed spending vault per agent at a time.
 
@@ -24,8 +25,13 @@ and an `approvalId`. It appears on the dashboard's Approvals page. Once approved
 retries the _same_ request (same URL, recipient, network, asset and amount) within one
 hour; the approval is used once. Requests not decided within 24 hours expire.
 
+**Bonded APIs only.** While a vault with `requireBond` is sealed, removing the rule or
+lowering its minimum bond or uptime counts as loosening and is refused, like raising a
+limit.
+
 **Replay.** A draft spending vault shows the agent's last 30 days of payments replayed
 against its rules: what would have gone through, waited for approval, or been blocked.
+The replay does not look up bonds, so `requireBond` is not reflected in it.
 
 Coin and stock trading vaults were removed (migration `20261213090000_bonded_guarantees`
 deletes trade vaults, their orders and the market list). Spend vaults pair with

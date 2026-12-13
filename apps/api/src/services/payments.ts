@@ -8,6 +8,9 @@
  */
 import {
   evaluatePolicies,
+  needsBondFacts,
+  type BondFacts,
+  type PaymentIntent,
   formatUsd,
   hostOf,
   microsToDecimal,
@@ -19,7 +22,7 @@ import {
   type AuthorizeResponse,
   type NamedPolicy,
 } from '@aetherpay/core';
-import { getUsage, Prisma, type PrismaClient } from '@aetherpay/db';
+import { bondFactsFor, getUsage, Prisma, type PrismaClient } from '@aetherpay/db';
 import type { z } from 'zod';
 import type { authorizeRequestSchema, completeRequestSchema } from '@aetherpay/core';
 import type { Logger } from '../logger.js';
@@ -120,7 +123,10 @@ export async function authorizePayment(
           };
         } else {
           const policies = await loadPolicies(tx, projectId, agentId, logger);
-          const intent = {
+          // Bond facts are looked up once, and only if a policy or sealed vault asks for them.
+          let bondLookup: Promise<BondFacts | null> | undefined;
+          const bondFacts = () => (bondLookup ??= bondFactsFor(tx, input.url, input.method, now));
+          const intent: PaymentIntent = {
             url: input.url,
             network: input.network,
             asset: input.asset,
@@ -128,6 +134,9 @@ export async function authorizePayment(
             amountMicros,
             at: now,
           };
+          if (needsBondFacts([...policies.project, ...policies.agent])) {
+            intent.bond = await bondFacts();
+          }
           const windows = rateLimitWindows([...policies.project, ...policies.agent]);
           decision = { allowed: true };
           if (policies.project.length > 0) {
@@ -144,6 +153,7 @@ export async function authorizePayment(
               projectId,
               agentId,
               intent,
+              bondFacts,
               request: {
                 url: input.url.slice(0, 2048),
                 host,

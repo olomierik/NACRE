@@ -35,6 +35,7 @@ function wire(partial: Partial<WirePolicy> = {}): WirePolicy {
     deny: lists(),
     schedule: null,
     testnetOnly: null,
+    requireBond: null,
     explanation: [],
     unsupported: [],
     ...partial,
@@ -217,6 +218,39 @@ describe('heuristic compiler', () => {
     expect(w.testnetOnly).toBe(true);
     expect(w.limits.total).toBe('100');
     expect(w.unsupported).toEqual(['Ask me before buying anything expensive.']);
+  });
+
+  it('reads "only pay bonded APIs"', () => {
+    expect(heuristicCompile('Only pay bonded APIs.').requireBond).toEqual({
+      minBondUsd: null,
+      minUptimePct: null,
+    });
+    expect(heuristicCompile('Pay any API.').requireBond).toBe(null);
+    expect(heuristicCompile("Don't require bonded APIs.").requireBond).toBe(null);
+  });
+
+  it('reads the bond size and uptime without taking them as spending limits', () => {
+    const w = heuristicCompile(
+      'Only use bonded APIs with a bond of at least $5,000 and 99.5% uptime. Max $5 a day.',
+    );
+    expect(w.requireBond).toEqual({ minBondUsd: '5000', minUptimePct: 99.5 });
+    expect(w.limits).toMatchObject({ daily: '5', perRequest: null, total: null });
+  });
+
+  it('compiles and describes the bonded rule', async () => {
+    const r = await compilePolicy('Only pay bonded APIs with a $5,000 bond and 99.5% uptime.', {
+      provider: new HeuristicProvider(),
+    });
+    expect(r.policy.requireBond).toEqual({ minBondUsd: '5000', minUptimePct: 99.5 });
+    expect(describePolicy(r.policy)).toContain(
+      'Only pay bonded APIs with a bond of at least $5000 and at least 99.5% uptime over 30 days (refunded from the bond if they break their promise).',
+    );
+  });
+
+  it('keeps limits that follow a bonded clause', () => {
+    const w = heuristicCompile('Only bonded APIs and max $5 a day.');
+    expect(w.requireBond).toEqual({ minBondUsd: null, minUptimePct: null });
+    expect(w.limits).toMatchObject({ daily: '5', perRequest: null, total: null });
   });
 
   it('maps testnet chain names', () => {
