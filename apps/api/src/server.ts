@@ -1,4 +1,4 @@
-import { createPrisma, loadEncryptionKey } from '@aetherpay/db';
+import { createPrisma, loadEncryptionKey, viemBondedChain } from '@aetherpay/db';
 import { parseFacilitatorList, X402_ORG_FACILITATOR } from '@aetherpay/router';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
@@ -6,6 +6,7 @@ import { loadEnv } from './env.js';
 import { createLogger } from './logger.js';
 import { FacilitatorRegistry } from './services/facilitators.js';
 import { installOutboundGuard } from './services/outbound.js';
+import { startGuaranteeWorker } from './services/guarantees.js';
 import { startWebhookWorker } from './services/webhooks.js';
 
 const env = loadEnv();
@@ -24,7 +25,29 @@ const registry = new FacilitatorRegistry({
     : [X402_ORG_FACILITATOR],
 });
 
+const bondedChain =
+  env.BONDED_REGISTRY &&
+  env.BONDED_BOND_VAULT &&
+  env.BONDED_MONITOR_STAKING &&
+  env.BONDED_SETTLEMENT &&
+  env.BONDED_DISPUTE_COURT
+    ? viemBondedChain({
+        chainId: env.BONDED_CHAIN_ID,
+        registry: env.BONDED_REGISTRY,
+        bondVault: env.BONDED_BOND_VAULT,
+        monitorStaking: env.BONDED_MONITOR_STAKING,
+        settlement: env.BONDED_SETTLEMENT,
+        disputeCourt: env.BONDED_DISPUTE_COURT,
+        rpcUrls: env.BONDED_RPC_URLS.split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        ...(env.RELAYER_PRIVATE_KEY ? { relayerKey: env.RELAYER_PRIVATE_KEY } : {}),
+      })
+    : null;
+if (!bondedChain) logger.warn('Guarantee contracts not configured: receipts and claims are off');
+
 const app = createApp({
+  bondedChain,
   prisma,
   logger,
   registry,
@@ -49,6 +72,10 @@ const server = serve({ fetch: app.fetch, port: env.PORT }, (info) => {
   logger.info({ port: info.port }, 'AetherPay API listening');
 });
 
+const guaranteeWorker = env.RUN_GUARANTEE_WORKER
+  ? startGuaranteeWorker({ prisma, chain: bondedChain, feesEnabled: env.FEES_ENABLED, logger })
+  : undefined;
+
 let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
@@ -58,6 +85,7 @@ async function shutdown(signal: string): Promise<void> {
   force.unref();
   server.close();
   await worker?.stop();
+  await guaranteeWorker?.stop();
   await registry.flush();
   await prisma.$disconnect();
   process.exit(0);

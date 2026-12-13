@@ -164,7 +164,9 @@ export function aggregateEpoch(input: EpochInput): EpochOutcome {
   let breachedMinutes: number[] = [];
   const allowed = allowedDownMinutes(terms.uptimeTargetBps);
   const monthDown = input.priorMonthDownMinutes + down.length;
-  if (monthDown > allowed) {
+  // Breached only by downtime in this epoch that goes past the month's allowance: an epoch
+  // with no downtime is not a breach just because earlier epochs used the allowance up.
+  if (down.length > 0 && monthDown > allowed) {
     breaches.push('uptime');
     const left = Math.max(0, allowed - input.priorMonthDownMinutes);
     breachedMinutes = down.slice(left);

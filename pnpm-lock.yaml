@@ -41,6 +41,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@aetherpay/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@aetherpay/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -71,6 +74,9 @@ importers:
       undici:
         specifier: 6.29.2
         version: 6.29.2
+      viem:
+        specifier: 2.58.12
+        version: 2.58.12(typescript@6.0.3)(zod@4.6.7)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -93,9 +99,6 @@ importers:
       tsx:
         specifier: 4.23.15
         version: 4.23.15
-      viem:
-        specifier: 2.58.12
-        version: 2.58.12(typescript@6.0.3)(zod@4.6.7)
 
   apps/dashboard:
     dependencies:

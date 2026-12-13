@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
-  addAgent,
   call,
   createFixture,
   db,
@@ -113,9 +112,3 @@ describe('spend vaults', () => {
   });
 });
 
-const tradeRules = {
-  maxSessionLoss: '10',
-  maxOrder: '50',
-  maxExposure: '200',
-  maxPriceAgeSec: 600,
-};

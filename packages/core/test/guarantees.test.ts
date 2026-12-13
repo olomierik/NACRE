@@ -177,6 +177,13 @@ describe('aggregation', () => {
     expect(out.coveredMicros).toBe(22n * USD);
   });
 
+  it('does not mark a clean epoch breached after the allowance is spent', () => {
+    const probes = mins.flatMap((m) => regions.map((r) => probe(r, m, true)));
+    const out = aggregateEpoch({ ...base, probes, priorMonthDownMinutes: 100 });
+    expect(out.downMinutes).toBe(0);
+    expect(out.breached).toBe(false);
+  });
+
   it('ignores announced maintenance', () => {
     const probes = mins.flatMap((m) => regions.map((r) => probe(r, m, false)));
     const out = aggregateEpoch({

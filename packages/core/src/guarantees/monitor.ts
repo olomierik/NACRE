@@ -49,3 +49,24 @@ export function probeMessage(region: string, p: Omit<ProbeReport, 'signature'>):
     p.schemaOk === null ? '-' : p.schemaOk ? '1' : '0',
   ].join(':');
 }
+
+/**
+ * Monitors authenticate their API calls by signing this line (EIP-191) with their key, sent
+ * as `X-Monitor-Address`, `X-Monitor-Time` (Unix seconds) and `X-Monitor-Signature`.
+ * The API accepts a time within 5 minutes of its clock.
+ */
+export function monitorAuthMessage(method: string, path: string, unixSeconds: number): string {
+  return `bonded-monitor:v1:${method.toUpperCase()}:${path}:${String(unixSeconds)}`;
+}
+
+export const MONITOR_AUTH_SKEW_SECONDS = 300;
+
+/** A root a monitor is asked to check and sign (GET /v1/monitor/roots). */
+export interface RootToSign {
+  guaranteeId: string;
+  onchainId: string;
+  epoch: number;
+  root: `0x${string}`;
+  total: string;
+  coveredVolume: string;
+}

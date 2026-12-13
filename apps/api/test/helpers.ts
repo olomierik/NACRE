@@ -21,7 +21,7 @@ export function db(): PrismaClient {
 
 export async function resetDb(): Promise<void> {
   await db().$executeRawUnsafe(
-    `TRUNCATE "Project", "User", "FacilitatorObservation" RESTART IDENTITY CASCADE`,
+    `TRUNCATE "Project", "User", "FacilitatorObservation", "Monitor" RESTART IDENTITY CASCADE`,
   );
 }
 

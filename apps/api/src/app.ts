@@ -5,7 +5,13 @@ import {
   facilitatorObservationSchema,
   sellerEventBatchSchema,
 } from '@aetherpay/core';
-import { type PrismaClient } from '@aetherpay/db';
+import {
+  guaranteeViews,
+  listGuarantees,
+  normalizeEndpointUrl,
+  type BondedChain,
+  type PrismaClient,
+} from '@aetherpay/db';
 import { createServer as createMcpServer } from '@aetherpay/mcp';
 import { paymentKey } from '@aetherpay/router';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -23,6 +29,7 @@ import { HTTPException } from 'hono/http-exception';
 import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
 import { ServiceDirectory } from './services/directory.js';
+import { registerGuaranteeRoutes } from './services/guarantees.js';
 import { registerPublicRoutes } from './services/public.js';
 import { requireApiKey, type AppVariables } from './auth.js';
 import type { Logger } from './logger.js';
@@ -51,6 +58,9 @@ export interface AppDeps {
   dashboardUrl?: string;
   /** Directory of payable x402 services. Default: the curated list in services/directory. */
   directory?: ServiceDirectory;
+  /** Guarantee contracts on Base (null or absent: guarantee reads work, writes answer 503). */
+  bondedChain?: BondedChain | null;
+  now?: () => Date;
 }
 
 type Env = { Variables: AppVariables };
@@ -97,6 +107,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
   const app = new Hono<Env>();
   const limiter = new RateLimiter(deps.rateLimitPerSecond ?? 50);
   const directory = deps.directory ?? new ServiceDirectory({ prisma });
+  const dashboardUrl = (deps.dashboardUrl ?? 'https://privex.world').replace(/\/+$/, '');
 
   app.use('*', async (c, next) => {
     const requestId = c.req.header('x-request-id')?.slice(0, 64) ?? randomUUID();
@@ -148,17 +159,51 @@ export function createApp(deps: AppDeps): Hono<Env> {
     ...(deps.dashboardUrl ? { dashboardUrl: deps.dashboardUrl } : {}),
     // Official public RPCs (https://docs.base.org/base-chain/network-information).
     rpcUrls: (id) =>
-      id === 8453
-        ? ['https://mainnet.base.org']
-        : id === 84532
-          ? ['https://sepolia.base.org']
-          : [],
+      id === 8453 ? ['https://mainnet.base.org'] : id === 84532 ? ['https://sepolia.base.org'] : [],
   });
 
-  // Public: real pay-per-call (x402) services an agent can pay in USDC, from their manifests.
+  // Public: real pay-per-call (x402) services an agent can pay in USDC, from their manifests,
+  // with the bond behind each one as our records show it (never as the manifest claims it).
   app.get('/v1/public/services', async (c) => {
-    c.header('Cache-Control', 'public, max-age=600');
-    return c.json({ services: await directory.list() });
+    c.header('Cache-Control', 'public, max-age=300');
+    const [services, rows] = await Promise.all([directory.list(), listGuarantees(prisma)]);
+    const views = await guaranteeViews(prisma, rows, { siteUrl: dashboardUrl });
+    const byUrl = new Map(views.map((v) => [v.endpointUrl, v]));
+    const norm = (u: string) => {
+      try {
+        return normalizeEndpointUrl(u);
+      } catch {
+        return u;
+      }
+    };
+    return c.json({
+      services: services.map((s) => {
+        const g = s.endpoints.map((e) => byUrl.get(norm(e.url))).find((v) => v !== undefined);
+        return {
+          ...s,
+          guarantee: g
+            ? {
+                id: g.id,
+                bonded: g.bonded,
+                bondUsd: g.bondUsd,
+                uptimePct: g.terms.uptimePct,
+                p95LatencyMs: g.terms.p95LatencyMs,
+                payoutMultiple: g.terms.payoutMultiple,
+                reliabilityUrl: g.reliabilityUrl,
+              }
+            : null,
+        };
+      }),
+    });
+  });
+
+  registerGuaranteeRoutes(app, {
+    prisma,
+    chain: deps.bondedChain ?? null,
+    siteUrl: dashboardUrl,
+    parseBody,
+    rateLimit,
+    ...(deps.now ? { now: deps.now } : {}),
   });
 
   // Remote MCP server (Streamable HTTP, stateless, JSON responses). Without a key it offers

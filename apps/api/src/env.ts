@@ -5,6 +5,8 @@ const bool = z
   .optional()
   .transform((v) => v === 'true' || v === '1');
 
+const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/, 'must be a 0x address');
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
@@ -27,6 +29,28 @@ const envSchema = z.object({
     .enum(['true', 'false', '1', '0'])
     .default('true')
     .transform((v) => v === 'true' || v === '1'),
+  // --- Bonded guarantees (contracts on Base) --------------------------------------------
+  /** 8453 (Base) or 84532 (Base Sepolia, for testing). */
+  BONDED_CHAIN_ID: z.coerce.number().int().default(84532),
+  BONDED_REGISTRY: address.optional(),
+  BONDED_BOND_VAULT: address.optional(),
+  BONDED_MONITOR_STAKING: address.optional(),
+  BONDED_SETTLEMENT: address.optional(),
+  BONDED_DISPUTE_COURT: address.optional(),
+  /** Comma-separated RPC URLs (default: the chain's public RPC). */
+  BONDED_RPC_URLS: z.string().default(''),
+  /** Relayer wallet key (secret): submits roots, finalizes, sends opted-in claims. */
+  RELAYER_PRIVATE_KEY: z
+    .string()
+    .regex(/^0x[0-9a-fA-F]{64}$/, 'must be a 0x-prefixed 32-byte hex key')
+    .optional(),
+  /** Run the guarantee worker in this process (default true; run it in one instance only). */
+  RUN_GUARANTEE_WORKER: z
+    .enum(['true', 'false', '1', '0'])
+    .default('true')
+    .transform((v) => v === 'true' || v === '1'),
+  /** Charge the 0.75% covered-volume fee (off during the pilot). */
+  FEES_ENABLED: bool,
 });
 
 export type Env = z.output<typeof envSchema>;
@@ -40,5 +64,19 @@ export function loadEnv(raw: Record<string, string | undefined> = process.env): 
   if (parsed.data.NODE_ENV === 'production' && parsed.data.WEBHOOK_ALLOW_PRIVATE_URLS) {
     throw new Error('WEBHOOK_ALLOW_PRIVATE_URLS must not be enabled in production');
   }
-  return parsed.data;
+  const d = parsed.data;
+  const contracts = [
+    d.BONDED_REGISTRY,
+    d.BONDED_BOND_VAULT,
+    d.BONDED_MONITOR_STAKING,
+    d.BONDED_SETTLEMENT,
+    d.BONDED_DISPUTE_COURT,
+  ];
+  if (contracts.some(Boolean) && !contracts.every(Boolean)) {
+    throw new Error('Set all five BONDED_* contract addresses, or none');
+  }
+  if (![8453, 84532].includes(d.BONDED_CHAIN_ID)) {
+    throw new Error('BONDED_CHAIN_ID must be 8453 (Base) or 84532 (Base Sepolia)');
+  }
+  return d;
 }
