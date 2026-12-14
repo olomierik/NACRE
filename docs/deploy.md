@@ -121,6 +121,18 @@ API so agents connected before the move keep working; don't remove it.
    `Monitor` table (`address`, `region`, `active`).
 5. Leave `FEES_ENABLED=false` for the pilot.
 
+## Skills marketplace
+
+1. On the API set `PUBLIC_API_URL` to its public URL (the OAuth issuer and connector URL).
+2. To run instruction skills on the website, in the extension and in checks, set
+   `SKILLS_ANTHROPIC_API_KEY` in the secret store of both the API and the dashboard. Without
+   it, instruction skills still work inside Claude, and endpoint skills work everywhere.
+3. On the dashboard set `PLATFORM_ADMINS` (wallet addresses or emails) for `/admin/skills`,
+   and `NEXT_PUBLIC_AETHERPAY_TREASURY` to open credit top-ups.
+4. Run the skill worker (`RUN_SKILL_WORKER=true`) in one API instance only.
+5. Publish the browser extension: `NODE_ENV=production pnpm --filter ./apps/extension build`,
+   zip `apps/extension/dist`, upload it to the Chrome Web Store.
+
 ## 4. After deploying
 
 - `GET https://<api>/ready` should return `{"ok":true}`.

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Privex Skills</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <header>
+      <img src="icons/48.png" alt="" width="20" height="20" />
+      <strong>Privex Skills</strong>
+      <span id="account" class="dim"></span>
+      <button id="connect" type="button">Connect</button>
+    </header>
+
+    <section id="list-view">
+      <form id="search-form">
+        <input
+          id="q"
+          type="search"
+          placeholder="What should the skill do?"
+          aria-label="Search skills"
+        />
+        <button type="submit">Search</button>
+      </form>
+      <p id="list-note" class="dim"></p>
+      <ul id="skills"></ul>
+    </section>
+
+    <section id="detail-view" hidden>
+      <button id="back" type="button" class="link">← All skills</button>
+      <h1 id="d-name"></h1>
+      <p id="d-summary" class="dim"></p>
+      <p id="d-badge" class="badge"></p>
+      <p id="d-score" class="dim mono"></p>
+      <ul id="d-access" class="dim small"></ul>
+      <label for="d-input" class="label">Input: <span id="d-hint"></span></label>
+      <textarea id="d-input" rows="7"></textarea>
+      <div class="row">
+        <button id="use-selection" type="button" class="secondary">Use selected text</button>
+        <button id="use-page" type="button" class="secondary">Use whole page</button>
+      </div>
+      <div class="row">
+        <button id="run" type="button">Run</button>
+        <button id="pin" type="button" class="secondary">Pin</button>
+        <a id="d-link" target="_blank" rel="noreferrer">Scorecard ↗</a>
+      </div>
+      <p id="d-status" class="small"></p>
+      <pre id="d-output" hidden></pre>
+      <button id="copy" type="button" class="secondary" hidden>Copy output</button>
+    </section>
+
+    <details id="settings">
+      <summary class="dim small">Settings</summary>
+      <form id="settings-form">
+        <label for="api-url" class="label">API</label>
+        <input id="api-url" type="url" required />
+        <button type="submit" class="secondary">Save</button>
+      </form>
+      <p class="dim small">
+        Skill output comes from third-party sellers. Check it before you rely on it.
+      </p>
+    </details>
+
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>

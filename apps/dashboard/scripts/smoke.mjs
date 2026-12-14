@@ -549,7 +549,9 @@ try {
       landed.searchParams.get('state') === 'xyz',
     'Allow sends the app back with a code',
   );
-  const issued = await prisma.oAuthCode.count({ where: { clientId: client.id, projectId: project.id } });
+  const issued = await prisma.oAuthCode.count({
+    where: { clientId: client.id, projectId: project.id },
+  });
   check(issued === 1, 'the code is stored for the chosen project');
   await opens(owner, `${base}/agents/${agent.id}`);
   for (const v of vaults) await opens(owner, `${base}/vaults/${v.id}`);

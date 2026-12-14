@@ -92,6 +92,15 @@ Public (no key): `GET /v1/guarantees?url=`, `GET /v1/guarantees/:id`,
 Monitors sign their requests instead of using a key. Bodies, answers and the settlement
 rules are in [guarantees.md](guarantees.md#rest-api).
 
+## Skills marketplace
+
+Public: `GET /v1/skills?q=&category=`, `GET /v1/skills/categories`, `GET /v1/skills/:slug`.
+With a connection's agent key: `POST /v1/agent/skills/:slug/run`, `POST /v1/agent/skills/:slug/read`,
+`POST /v1/agent/skills/:slug/pin`, `GET /v1/agent/skills/mine`, `GET /v1/agent/skills/account`.
+The Claude connector is `POST /mcp/skills` (MCP, Streamable HTTP), signed in with OAuth 2.1
+(`/.well-known/oauth-authorization-server`, `/oauth/register`, `/oauth/token`). Details in
+[skills.md](skills.md).
+
 ## Health
 
 - `GET /health` returns `200` while the process is up.
