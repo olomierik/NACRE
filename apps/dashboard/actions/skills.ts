@@ -3,16 +3,19 @@
 import {
   isValidCodeChallenge,
   parseUsd,
+  skillImportSchema,
   skillTestSchema,
   type SkillCheck,
   type SkillDraftInput,
 } from '@aetherpay/core';
 import {
   addSkillTest,
+  canStartCheck,
   BillingError,
   checkRedirect,
   connectionAgent,
   createAuthorizationCode,
+  importSkills,
   publishSkill,
   recordCreditTopUp,
   requestPayout,
@@ -31,6 +34,7 @@ import {
 } from '@aetherpay/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { after } from 'next/server';
 import { audit, requireProject, requireUser } from '@/lib/access';
 import { prisma } from '@/lib/db';
 import { treasuryAddress } from '@/lib/plan';
@@ -132,6 +136,53 @@ export async function createSkill(
     return skillFail(err);
   }
   redirect(`/projects/${projectId}/skills/${id}`);
+}
+
+/** Adds skills from a JSON file. The daily checker tests the ones that go live. */
+export async function importSkillFile(
+  projectId: string,
+  _prev: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  try {
+    const { user } = await requireProject(projectId, 'ADMIN');
+    const file = form.get('file');
+    if (!(file instanceof File) || file.size === 0) return { error: 'Choose a file first.' };
+    if (file.size > 900_000) return { error: 'The file is too large (900 KB at most).' };
+    let raw: unknown;
+    try {
+      raw = JSON.parse(await file.text());
+    } catch {
+      return { error: 'That file is not valid JSON.' };
+    }
+    const parsed = skillImportSchema.safeParse(raw);
+    if (!parsed.success) {
+      const i = parsed.error.issues[0];
+      return { error: `${i?.path.join('.') ?? 'file'}: ${i?.message ?? 'invalid'}` };
+    }
+    const r = await importSkills(prisma, loadEncryptionKey(), {
+      projectId,
+      file: parsed.data,
+      publish: form.get('publish') === 'on',
+    });
+    await audit(projectId, user.id, 'skill.imported', undefined, {
+      added: r.added.map((s) => s.slug),
+      skipped: r.skipped,
+    });
+    revalidatePath(`/projects/${projectId}/skills`);
+    const live = r.added.filter((s) => s.live).length;
+    return {
+      ok: [
+        `${String(r.added.length)} added${live ? `, ${String(live)} live` : ''}.`,
+        r.skipped.length ? `Skipped, address already used: ${r.skipped.join(', ')}.` : '',
+        live ? 'Their tests run within the hour.' : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
+    };
+  } catch (err) {
+    return skillFail(err);
+  }
 }
 
 export async function updateSkill(
@@ -249,6 +300,8 @@ export async function checkDraft(
       where: { skillId, versionId: null, startedAt: { gte: new Date(Date.now() - 3_600_000) } },
     });
     if (recent >= 10) return { error: 'You can check a draft 10 times an hour.' };
+    if (!(await canStartCheck(prisma, projectId)))
+      return { error: 'This project has used today’s checks. Try again tomorrow.' };
     const run = await runSkillChecks(prisma, skillEngine(), { skillId, target: 'draft' });
     revalidatePath(`/projects/${projectId}/skills/${skillId}`);
     return run.error
@@ -269,7 +322,11 @@ export async function publish(
     const v = await publishSkill(prisma, { projectId, skillId });
     await audit(projectId, user.id, 'skill.published', skillId, { version: v.number });
     // The platform's own check of the version buyers now get; its result sets the badge.
-    void runSkillChecks(prisma, skillEngine(), { skillId, target: 'live' }).catch(() => undefined);
+    // `after` keeps the request alive for it; the API's worker checks it if this is cut off.
+    if (await canStartCheck(prisma, projectId))
+      after(() =>
+        runSkillChecks(prisma, skillEngine(), { skillId, target: 'live' }).catch(() => undefined),
+      );
     revalidatePath(`/projects/${projectId}/skills/${skillId}`);
     revalidatePath('/skills');
     return { ok: `Version ${String(v.number)} is live. The platform is checking it now.` };
@@ -488,8 +545,10 @@ export async function adminAddTest(_prev: ActionState, form: FormData): Promise<
     if (!parsed.success) return { error: 'Add an input and at least one check.' };
     await addSkillTest(prisma, { skillId: skill.id, source: 'PLATFORM', ...parsed.data });
     if (skill.liveVersionId)
-      void runSkillChecks(prisma, skillEngine(), { skillId: skill.id, target: 'live' }).catch(
-        () => undefined,
+      after(() =>
+        runSkillChecks(prisma, skillEngine(), { skillId: skill.id, target: 'live' }).catch(
+          () => undefined,
+        ),
       );
     revalidatePath('/admin/skills');
     return { ok: 'Hidden test added; the skill is being re-checked.' };

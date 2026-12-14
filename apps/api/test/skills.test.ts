@@ -1,10 +1,17 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { verifySkillRequest } from '@aetherpay/core';
+import { skillDraftSchema, skillTestSchema, verifySkillRequest } from '@aetherpay/core';
+import Anthropic from '@anthropic-ai/sdk';
 import {
   addSkillTest,
+  checkDueSkills,
+  claudeSkillModel,
+  dailyModelBudget,
   endpointPoster,
+  importSkills,
+  modelSpentMicros,
   publishSkill,
+  releaseStuckRuns,
   runSkillChecks,
   saveSkillDraft,
   setSkillLimits,
@@ -433,5 +440,143 @@ describe('skills marketplace API', () => {
     expect(d.badge).toBe('tested');
     const epDetail = await call(api, 'GET', '/v1/skills/word-count', undefined);
     expect((epDetail.json.skill as { badge: string }).badge).toBe('tested');
+  });
+
+  it('keeps every AI call inside the daily budget', async () => {
+    const budget = dailyModelBudget(db(), 1_000_000n);
+    // Free runs stop at half the budget; paid runs can use the rest.
+    const free = await budget.reserve(400_000n, false);
+    expect(free).not.toBeNull();
+    expect(await budget.reserve(200_000n, false)).toBeNull();
+    const both = await Promise.all([
+      budget.reserve(500_000n, true),
+      budget.reserve(500_000n, true),
+    ]);
+    expect(both.filter((x) => x !== null)).toHaveLength(1);
+    // Settling to the real cost frees the rest.
+    await budget.settle(free ?? '', 10_000n);
+    expect(await modelSpentMicros(db())).toBe(510_000n);
+    expect(await budget.reserve(400_000n, false)).not.toBeNull();
+  });
+
+  it('records what a Claude call cost and refuses calls over budget', async () => {
+    let calls = 0;
+    const client = new Anthropic({
+      apiKey: 'test',
+      fetch: () => {
+        calls++;
+        return Promise.resolve(
+          Response.json({
+            id: 'msg_1',
+            type: 'message',
+            role: 'assistant',
+            model: 'claude-opus-5-5',
+            content: [{ type: 'text', text: 'done' }],
+            stop_reason: 'end_turn',
+            usage: { input_tokens: 1000, output_tokens: 500 },
+          }),
+        );
+      },
+    });
+    const model = claudeSkillModel({ client, budget: dailyModelBudget(db(), 1_000_000n) });
+    expect(await model.complete('Do it', 'hi', { paid: true })).toBe('done');
+    // 1000 × $4 + 500 × $20 per million tokens.
+    expect(await modelSpentMicros(db())).toBe(14_000n);
+    const tight = claudeSkillModel({ client, budget: dailyModelBudget(db(), 20_000n) });
+    await expect(tight.complete('Do it', 'hi', { paid: true })).rejects.toMatchObject({
+      code: 'MODEL_BUDGET',
+    });
+    expect(calls).toBe(1);
+  });
+
+  it('does not mark a skill as failing when the AI model is down', async () => {
+    const sellerFx = await createFixture();
+    const skill = await listInstructionSkill(sellerFx.projectId);
+    expect(await checkDueSkills(db(), engine)).toBe(1);
+    const down: SkillEngine = {
+      ...engine,
+      model: {
+        name: 'down',
+        complete: () => Promise.reject(new SkillError('MODEL_BUSY', 'busy', 503)),
+      },
+    };
+    const run = await runSkillChecks(db(), down, { skillId: skill.id, target: 'live' });
+    expect(run.error).toBe('busy');
+    const detail = await call(api, 'GET', '/v1/skills/shout-it', undefined);
+    expect(detail.json.skill).toMatchObject({ badge: 'tested', check: { passed: 2, total: 2 } });
+    // Checked a moment ago: nothing is due until just before the badge would expire.
+    expect(await checkDueSkills(db(), engine)).toBe(0);
+    const in7Days = new Date(Date.now() + 6.5 * 86_400_000);
+    expect(await checkDueSkills(db(), engine, { now: in7Days })).toBe(1);
+  });
+
+  it('gives the charge back when a run was cut off', async () => {
+    const sellerFx = await createFixture();
+    const buyer = await createFixture();
+    const skill = await listInstructionSkill(sellerFx.projectId, { trials: 0 });
+    await credit(buyer.projectId, 1);
+    const live = await db().skill.findUniqueOrThrow({ where: { id: skill.id } });
+    const stuck = await db().skillRun.create({
+      data: {
+        skillId: skill.id,
+        versionId: live.liveVersionId ?? '',
+        buyerProjectId: buyer.projectId,
+        ok: false,
+        mode: 'RUN',
+        chargedMicros: 100_000n,
+        createdAt: new Date(Date.now() - 3_600_000),
+      },
+    });
+    await db().creditEntry.create({
+      data: {
+        projectId: buyer.projectId,
+        kind: 'CHARGE',
+        amountMicros: -100_000n,
+        skillRunId: stuck.id,
+      },
+    });
+    expect(await releaseStuckRuns(db())).toBe(1);
+    expect(await ledger(buyer.projectId, 'CHARGE')).toBe(0n);
+    expect(await releaseStuckRuns(db())).toBe(0);
+  });
+
+  it('imports a file of skills once, and lists them', async () => {
+    const fx = await createFixture();
+    const one = (slug: string) => ({
+      slug,
+      draft: skillDraftSchema.parse({
+        name: `Skill ${slug}`,
+        summary: 'Shouts the input back in capitals',
+        category: 'writing',
+        kind: 'INSTRUCTIONS',
+        instructions: 'Rewrite the input in capital letters.',
+        inputHint: 'Any text',
+        priceUsd: '0.10',
+      }),
+      tests: [
+        skillTestSchema.parse({
+          name: 't',
+          input: 'hi',
+          checks: [{ type: 'contains', value: 'HI' }],
+        }),
+      ],
+    });
+    const input = { projectId: fx.projectId, publish: true };
+    const first = await importSkills(db(), ENCRYPTION_KEY, {
+      ...input,
+      file: { skills: [one('import-a'), one('import-b')] },
+    });
+    expect(first.added.map((a) => [a.slug, a.live])).toEqual([
+      ['import-a', true],
+      ['import-b', true],
+    ]);
+    const again = await importSkills(db(), ENCRYPTION_KEY, {
+      ...input,
+      file: { skills: [one('import-b'), one('import-c')] },
+    });
+    expect(again.skipped).toEqual(['import-b']);
+    expect(again.added.map((a) => a.slug)).toEqual(['import-c']);
+    expect(await db().skillTest.count()).toBe(3);
+    expect(await checkDueSkills(db(), engine)).toBe(3);
   });
 });

@@ -27,18 +27,18 @@ export const MAX_PREPAID_MONTHS = 24;
 
 export const PLAN_FEATURES: Readonly<Record<PlanId, readonly string[]>> = {
   FREE: [
-    'Sell and buy x402 APIs, spend limits sealed on agents',
+    'Buy and sell skills, and keep 85% of each paid run',
     '3 agents, 3 spend vaults',
-    '1 bonded guarantee with a public reliability page',
-    '1 alert channel, 1 marketplace listing',
-    'Buyer payouts from broken guarantees, always free',
+    '1 bonded API in the testnet pilot, with a public record',
+    '1 alert channel, 1 API listing',
+    'Spending limits for every connected app and agent',
   ],
   PRO: [
     'Everything in Free',
     '50 agents, 100 spend vaults',
-    '20 bonded guarantees',
+    '20 bonded APIs in the testnet pilot',
     '20 alert channels (Slack, Discord, Telegram)',
-    '20 marketplace listings',
+    '20 API listings',
   ],
 };
 

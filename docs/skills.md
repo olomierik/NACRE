@@ -46,8 +46,10 @@ The platform never takes a seller's word for how good a skill is.
 2. Sellers can mark tests **hidden**: graded, but never shown to buyers. Platform admins add
    **platform tests** the seller never sees, so a skill cannot be tuned to pass only the
    visible ones.
-3. The platform runs all tests itself when a skill is published, and again every day. Only
-   checks of the live version count toward the score.
+3. The platform runs all tests itself when a skill is published, then daily for endpoint skills
+   (the seller can change them at any time) and every six days for instruction skills (frozen
+   per version). Only checks of the live version count toward the score. A check that could not
+   run, because the model was busy or the budget was used up, does not count against the skill.
 4. The **badge** combines the latest check with real use:
    - **Verified:** checked in the last 7 days, at least 3 tests, at least 80% passing, and once
      there are 10 or more real runs, at least 90% of them succeeded.
@@ -70,7 +72,13 @@ The platform never takes a seller's word for how good a skill is.
   85% and the platform 15%. On failure the hold is released and the free try is not used up.
 - **Free.** Each buyer gets the seller's number of free tries per skill. Reading an
   instruction skill again within 24 hours is free. Sellers use their own skills for free.
-  Free runs that need the platform's model are capped at 100 a day per project.
+  Free runs that need the platform's model are capped at 20 a day per project.
+- **AI budget.** Runs on the platform's own Claude key are counted at list price in
+  `SkillModelCall` and stop at `SKILLS_DAILY_BUDGET_USD` per rolling 24 hours (default $5). Free
+  tries and checks may use at most half, so paying buyers are served first. A project can start
+  20 check runs a day.
+- **Cut-off runs.** If the server stops in the middle of a run, the worker releases the hold
+  after 10 minutes.
 - **Limits per connection.** Each connected app (Claude, the extension, …) has its own daily
   limit and per-run limit, $5 and $1 by default, set on the Connect Claude page.
 - **Payouts.** Sellers withdraw earnings (not top-ups) from $10, in USDC on Base. A platform
@@ -129,8 +137,9 @@ Other MCP apps: add a remote MCP server with the URL.
   at runtime.
 
 Build: `pnpm --filter ./apps/extension build`, then load `apps/extension/dist` in
-`chrome://extensions` with **Load unpacked**. For the Chrome Web Store, build with
-`NODE_ENV=production` and zip `dist`.
+`chrome://extensions` with **Load unpacked**. The Chrome Web Store build is
+`build:store` (it can reach `api.privex.world` only); the listing text is in
+[chrome-store.md](chrome-store.md).
 
 ## 7. REST API
 
@@ -144,7 +153,13 @@ With a connection's key (`Authorization: Bearer ap_ak_…`):
 
 Errors are `{ "error": { "code", "message" } }`. Codes: `SKILL_NOT_FOUND`, `NOT_READABLE`,
 `INPUT_TOO_LONG`, `INSUFFICIENT_CREDIT`, `PRICE_ABOVE_LIMIT`, `DAILY_CAP`, `FREE_LIMIT`,
-`AI_NOT_CONFIGURED`, `AGENT_PAUSED`.
+`AI_NOT_CONFIGURED`, `MODEL_BUDGET`, `MODEL_BUSY`, `ANSWER_TOO_LONG`, `AGENT_PAUSED`.
+
+**Importing.** The seller console takes a JSON file of up to 20 skills:
+`{ "skills": [{ "slug", "draft": { name, summary, category, kind, instructions, inputHint,
+priceUsd, … }, "tests": [{ name, input, checks, hidden }] }] }`. Addresses already in use are
+skipped. Do not commit such a file here: the repository is public, and it holds paid
+instructions and hidden tests.
 
 ## 8. Configuration
 
@@ -155,10 +170,11 @@ API (`apps/api/.env`):
 | `PUBLIC_API_URL`           | The OAuth issuer and connector origin (default `https://api.privex.world`) |
 | `SKILLS_ANTHROPIC_API_KEY` | Secret. Runs instruction skills on the website and extension, and checks   |
 | `SKILLS_MODEL`             | Model for those runs (default `claude-opus-5-5`)                           |
-| `RUN_SKILL_WORKER`         | Daily re-checks in this process (one instance only)                        |
+| `SKILLS_DAILY_BUDGET_USD`  | Most that key may cost per 24 hours, in dollars (default 5)                |
+| `RUN_SKILL_WORKER`         | Re-checks and refunds in this process (one instance only)                  |
 
-Dashboard: the same `SKILLS_ANTHROPIC_API_KEY` and `SKILLS_MODEL` (for Try it and draft
-checks), `NEXT_PUBLIC_AETHERPAY_TREASURY` (credit top-ups), and `PLATFORM_ADMINS`
+Dashboard: the same `SKILLS_ANTHROPIC_API_KEY`, `SKILLS_MODEL` and `SKILLS_DAILY_BUDGET_USD`
+(for Try it and draft checks), `NEXT_PUBLIC_AETHERPAY_TREASURY` (credit top-ups), and `PLATFORM_ADMINS`
 (comma-separated wallet addresses or emails allowed on `/admin/skills`).
 
 Model calls use the official Anthropic SDK with server-side refusal fallback enabled, so a
