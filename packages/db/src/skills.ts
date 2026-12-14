@@ -271,7 +271,21 @@ function endpointOutput(r: EndpointResponse): string {
   return r.text;
 }
 
-const PLATFORM_FAULTS = new Set(['AI_NOT_CONFIGURED', 'MODEL_BUDGET', 'MODEL_BUSY', 'MODEL_ERROR']);
+type RunFault = 'SELLER' | 'PLATFORM' | 'UNCLEAR';
+
+/**
+ * Who a failed run is down to. SELLER is only for failures a buyer cannot cause with a bad
+ * input, because it may cost the seller money: refusals, over-long answers and endpoints that
+ * reject the request (HTTP 4xx) stay UNCLEAR.
+ */
+const FAULT_BY_CODE: Partial<Record<string, RunFault>> = {
+  AI_NOT_CONFIGURED: 'PLATFORM',
+  MODEL_BUDGET: 'PLATFORM',
+  MODEL_BUSY: 'PLATFORM',
+  MODEL_ERROR: 'PLATFORM',
+  ENDPOINT_FAILED: 'SELLER',
+  ENDPOINT_UNSAFE: 'SELLER',
+};
 
 /** Runs content once. Never throws: failures come back as { ok: false, error }. */
 async function execute(
@@ -283,11 +297,13 @@ async function execute(
   ok: boolean;
   output: string;
   error: string | null;
-  /** The platform's AI model was at fault, not the skill. */
-  platformFault: boolean;
+  /** Null when the run worked. */
+  fault: RunFault | null;
   ms: number;
 }> {
   const started = Date.now();
+  // Errors without a code are the seller's only once their endpoint is being called.
+  let calling = false;
   try {
     let output: string;
     if (c.kind === 'ENDPOINT') {
@@ -301,12 +317,17 @@ async function execute(
         input,
       });
       const secret = decryptSecret(c.secretEnc, engine.encryptionKey);
+      const signature = signSkillRequest(secret, body, Math.floor(Date.now() / 1000));
+      calling = true;
       const res = await engine.post(c.endpointUrl, body, {
-        [SKILL_SIGNATURE_HEADER]: signSkillRequest(secret, body, Math.floor(Date.now() / 1000)),
+        [SKILL_SIGNATURE_HEADER]: signature,
         'Privex-Skill-Run': meta.runId,
       });
       if (res.status < 200 || res.status >= 300)
-        throw new SkillError('ENDPOINT_FAILED', `The endpoint answered HTTP ${String(res.status)}`);
+        throw new SkillError(
+          res.status >= 500 ? 'ENDPOINT_FAILED' : 'ENDPOINT_REJECTED',
+          `The endpoint answered HTTP ${String(res.status)}`,
+        );
       output = endpointOutput(res);
     } else {
       if (!engine.model)
@@ -317,7 +338,7 @@ async function execute(
       ok: true,
       output: output.slice(0, MAX_SKILL_OUTPUT_CHARS),
       error: null,
-      platformFault: false,
+      fault: null,
       ms: Date.now() - started,
     };
   } catch (err) {
@@ -331,7 +352,12 @@ async function execute(
       ok: false,
       output: '',
       error: message,
-      platformFault: err instanceof SkillError && PLATFORM_FAULTS.has(err.code),
+      fault:
+        err instanceof SkillError
+          ? (FAULT_BY_CODE[err.code] ?? 'UNCLEAR')
+          : calling
+            ? 'SELLER'
+            : 'PLATFORM',
       ms: Date.now() - started,
     };
   }
@@ -685,6 +711,7 @@ export async function useSkill(
         trial,
         ok: false,
         chargedMicros: charge,
+        heldMicros: charge,
         inputChars: args.input.length,
         channel: args.channel,
         createdAt: now,
@@ -710,7 +737,7 @@ export async function useSkill(
 
   const result =
     args.mode === 'read'
-      ? { ok: true, output: readableInstructions(v), error: null, ms: 0 }
+      ? { ok: true, output: readableInstructions(v), error: null, fault: null, ms: 0 }
       : await execute(engine, { ...v, slug: skill.slug, secretEnc: skill.secretEnc }, args.input, {
           runId: hold.runId,
           test: false,
@@ -724,6 +751,7 @@ export async function useSkill(
         ok: result.ok,
         ms: result.ms,
         error: result.error,
+        fault: result.fault,
         outputChars: result.output.length,
         ...(result.ok ? {} : { chargedMicros: 0n, trial: false }),
       },
@@ -1411,7 +1439,7 @@ export async function runSkillChecks(
       test: true,
       paid: false,
     });
-    if (r.platformFault) platformError ??= r.error;
+    if (r.fault === 'PLATFORM') platformError ??= r.error;
     const checks = parseChecks(t.checks);
     const graded = r.ok ? gradeOutput(checks, r.output, r.ms) : null;
     return {
@@ -1470,7 +1498,12 @@ export async function releaseStuckRuns(prisma: PrismaClient, now = new Date()): 
     released += await prisma.$transaction(async (tx) => {
       const r = await tx.skillRun.updateMany({
         where: { id, ok: false, error: null },
-        data: { error: 'The run was cut off', chargedMicros: 0n, trial: false },
+        data: {
+          error: 'The run was cut off',
+          fault: 'PLATFORM',
+          chargedMicros: 0n,
+          trial: false,
+        },
       });
       if (r.count > 0)
         await tx.creditEntry.deleteMany({ where: { skillRunId: id, kind: 'CHARGE' } });
