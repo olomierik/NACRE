@@ -257,6 +257,42 @@ describe('skills marketplace API', () => {
     expect(runs.every((r) => r.channel === 'connector')).toBe(true);
   });
 
+  it('leaves runs by the seller, from any of their projects, out of real use', async () => {
+    const sellerFx = await createFixture();
+    const sellersOther = await createFixture();
+    const buyer = await createFixture();
+    const join = async (email: string, projectIds: string[]) => {
+      const user = await db().user.create({ data: { email } });
+      await db().projectMember.createMany({
+        data: projectIds.map((projectId) => ({ projectId, userId: user.id })),
+      });
+    };
+    await join('seller@example.com', [sellerFx.projectId, sellersOther.projectId]);
+    await join('buyer@example.com', [buyer.projectId]);
+    await listInstructionSkill(sellerFx.projectId, { price: '0', trials: 0 });
+    const run = (key: string, input: string) =>
+      call(api, 'POST', '/v1/agent/skills/shout-it/run', key, { input });
+    const shown = async () => {
+      const r = await call(api, 'GET', '/v1/skills/shout-it', undefined);
+      return (r.json.skill as { usage30d: unknown }).usage30d;
+    };
+
+    await run(sellerFx.agentKey, 'mine');
+    await run(sellersOther.agentKey, 'also mine');
+    expect(await shown()).toMatchObject({ uses: 0, runs: 0, successPct: null });
+
+    await run(buyer.agentKey, 'theirs');
+    await run(buyer.agentKey, 'please FAIL');
+    expect(await shown()).toMatchObject({ uses: 2, runs: 2, successPct: 50 });
+
+    // Older than 30 days: no longer counted.
+    await db().skillRun.updateMany({
+      where: { buyerProjectId: buyer.projectId, ok: false },
+      data: { createdAt: new Date(Date.now() - 31 * 86_400_000) },
+    });
+    expect(await shown()).toMatchObject({ uses: 1, runs: 1, successPct: 100 });
+  });
+
   it('does not charge or use a trial when the run fails', async () => {
     const sellerFx = await createFixture();
     const buyer = await createFixture();

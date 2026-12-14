@@ -1,5 +1,5 @@
 import { microsToDecimal, SKILL_CATEGORIES, SKILL_CATEGORY_LABELS } from '@aetherpay/core';
-import { withdrawableMicros } from '@aetherpay/db';
+import { buyerUse, withdrawableMicros } from '@aetherpay/db';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { createSkill, importSkillFile, withdraw } from '@/actions/skills';
@@ -34,7 +34,6 @@ export default async function SellerSkills({ params }: { params: Promise<{ proje
       orderBy: { createdAt: 'desc' },
       include: {
         liveVersion: { select: { number: true } },
-        _count: { select: { runs: { where: { createdAt: { gte: since }, ok: true } } } },
       },
     }),
     prisma.creditEntry.aggregate({
@@ -52,6 +51,12 @@ export default async function SellerSkills({ params }: { params: Promise<{ proje
       take: 10,
     }),
   ]);
+  const uses = new Map<string, number>();
+  for (const u of await buyerUse(
+    prisma,
+    skills.map((s) => s.id),
+  ))
+    if (u.ok) uses.set(u.skillId, (uses.get(u.skillId) ?? 0) + u.uses);
   const categories = SKILL_CATEGORIES.map((id) => ({ id, label: SKILL_CATEGORY_LABELS[id] }));
 
   return (
@@ -95,7 +100,7 @@ export default async function SellerSkills({ params }: { params: Promise<{ proje
                 <Th>Skill</Th>
                 <Th>Status</Th>
                 <Th>Price</Th>
-                <Th>Uses, 30 days</Th>
+                <Th>Uses by others, 30 days</Th>
               </tr>
             </thead>
             <tbody>
@@ -122,7 +127,7 @@ export default async function SellerSkills({ params }: { params: Promise<{ proje
                     )}
                   </Td>
                   <Td className="font-mono">{priceText(microsToDecimal(s.priceMicros))}</Td>
-                  <Td>{s._count.runs}</Td>
+                  <Td>{uses.get(s.id) ?? 0}</Td>
                 </tr>
               ))}
             </tbody>

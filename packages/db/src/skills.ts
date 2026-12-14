@@ -878,9 +878,47 @@ export function skillAccess(v: Pick<SkillVersion, 'kind' | 'endpointUrl'>): stri
   ];
 }
 
+export interface BuyerUse {
+  skillId: string;
+  mode: 'RUN' | 'READ';
+  ok: boolean;
+  uses: number;
+  avgMs: number | null;
+}
+
+/**
+ * Uses of these skills by other people in the last 30 days. Runs from the seller's own project,
+ * and from any other project that shares a member with it, are left out: otherwise a seller could
+ * make a skill look popular or reliable by running it themselves.
+ */
+export async function buyerUse(
+  db: Tx,
+  skillIds: readonly string[],
+  now = new Date(),
+): Promise<BuyerUse[]> {
+  if (skillIds.length === 0) return [];
+  // Milliseconds, not a Date: the columns are UTC without a zone, and the driver would send a
+  // Date in the server's local time.
+  const since = now.getTime() - 30 * DAY_MS;
+  return db.$queryRaw<BuyerUse[]>`
+    SELECT r."skillId", r."mode"::text AS "mode", r."ok",
+           count(*)::int AS "uses", avg(r."ms")::float8 AS "avgMs"
+    FROM "SkillRun" r
+    JOIN "Skill" s ON s."id" = r."skillId"
+    WHERE r."skillId" = ANY(${[...skillIds]})
+      AND r."createdAt" >= to_timestamp(${since}::float8 / 1000) AT TIME ZONE 'UTC'
+      AND r."buyerProjectId" <> s."projectId"
+      AND NOT EXISTS (
+        SELECT 1
+        FROM "ProjectMember" seller
+        JOIN "ProjectMember" buyer ON buyer."userId" = seller."userId"
+        WHERE seller."projectId" = s."projectId" AND buyer."projectId" = r."buyerProjectId"
+      )
+    GROUP BY 1, 2, 3`;
+}
+
 async function statsFor(db: Tx, skills: readonly SkillWithLive[], now: Date) {
   const versionIds = skills.flatMap((s) => (s.liveVersionId ? [s.liveVersionId] : []));
-  const ids = skills.map((s) => s.id);
   const [checks, usage] = await Promise.all([
     versionIds.length === 0
       ? []
@@ -889,17 +927,11 @@ async function statsFor(db: Tx, skills: readonly SkillWithLive[], now: Date) {
           orderBy: { finishedAt: 'desc' },
           distinct: ['versionId'],
         }),
-    ids.length === 0
-      ? []
-      : db.skillRun.groupBy({
-          by: ['skillId', 'mode', 'ok'],
-          where: {
-            skillId: { in: ids },
-            createdAt: { gte: new Date(now.getTime() - 30 * DAY_MS) },
-          },
-          _count: { _all: true },
-          _avg: { ms: true },
-        }),
+    buyerUse(
+      db,
+      skills.map((s) => s.id),
+      now,
+    ),
   ]);
   return { checks, usage };
 }
@@ -915,8 +947,8 @@ function toView(
   const c = stats.checks.find((x) => x.versionId === v.id);
   const rows = stats.usage.filter((u) => u.skillId === s.id);
   const runRows = rows.filter((u) => u.mode === 'RUN');
-  const runs = runRows.reduce((n, u) => n + u._count._all, 0);
-  const succeeded = runRows.filter((u) => u.ok).reduce((n, u) => n + u._count._all, 0);
+  const runs = runRows.reduce((n, u) => n + u.uses, 0);
+  const succeeded = runRows.filter((u) => u.ok).reduce((n, u) => n + u.uses, 0);
   const okRun = runRows.find((u) => u.ok);
   const check = c?.finishedAt
     ? {
@@ -946,11 +978,11 @@ function toView(
     ),
     check,
     usage30d: {
-      uses: rows.reduce((n, u) => n + u._count._all, 0),
+      uses: rows.reduce((n, u) => n + u.uses, 0),
       runs,
       succeeded,
       successPct: runs > 0 ? Math.round((succeeded / runs) * 1000) / 10 : null,
-      avgMs: okRun?._avg.ms == null ? null : Math.round(okRun._avg.ms),
+      avgMs: okRun?.avgMs == null ? null : Math.round(okRun.avgMs),
     },
     access: skillAccess(v),
     url: `${siteUrl.replace(/\/$/, '')}/skills/${s.slug}`,
