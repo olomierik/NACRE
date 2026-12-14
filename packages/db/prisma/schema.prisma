@@ -938,29 +938,42 @@ enum SkillRunMode {
   READ
 }
 
+enum SkillRunFault {
+  /// The seller's endpoint crashed, timed out or could not be reached.
+  SELLER
+  /// Our own side: the AI model, its budget, or a run that was cut off.
+  PLATFORM
+  /// The input may be the cause, or we cannot tell. Never held against the seller.
+  UNCLEAR
+}
+
 /// One use of a skill by a buyer. Inputs and outputs are not stored.
 model SkillRun {
-  id             String       @id @default(cuid())
+  id             String         @id @default(cuid())
   skillId        String
   versionId      String
   buyerProjectId String
   agentId        String?
   mode           SkillRunMode
   /// Counted against the skill's free trial runs.
-  trial          Boolean      @default(false)
+  trial          Boolean        @default(false)
   ok             Boolean
-  ms             Int          @default(0)
+  ms             Int            @default(0)
   error          String?
-  chargedMicros  BigInt       @default(0)
-  inputChars     Int          @default(0)
-  outputChars    Int          @default(0)
+  /// Who a failed run is down to. Null when it worked, and for runs before this was recorded.
+  fault          SkillRunFault?
+  chargedMicros  BigInt         @default(0)
+  /// What the buyer was paying for this run. Kept when it fails, unlike chargedMicros.
+  heldMicros     BigInt         @default(0)
+  inputChars     Int            @default(0)
+  outputChars    Int            @default(0)
   /// Where it came from: "connector", "extension", "web".
-  channel        String       @default("connector")
-  createdAt      DateTime     @default(now())
-  skill          Skill        @relation(fields: [skillId], references: [id], onDelete: Cascade)
-  version        SkillVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
-  buyerProject   Project      @relation("SkillPurchases", fields: [buyerProjectId], references: [id], onDelete: Cascade)
-  agent          Agent?       @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  channel        String         @default("connector")
+  createdAt      DateTime       @default(now())
+  skill          Skill          @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  version        SkillVersion   @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  buyerProject   Project        @relation("SkillPurchases", fields: [buyerProjectId], references: [id], onDelete: Cascade)
+  agent          Agent?         @relation(fields: [agentId], references: [id], onDelete: SetNull)
 
   @@index([skillId, createdAt])
   @@index([buyerProjectId, skillId])

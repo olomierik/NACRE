@@ -81,6 +81,11 @@ The platform never takes a seller's word for how good a skill is.
   20 check runs a day.
 - **Cut-off runs.** If the server stops in the middle of a run, the worker releases the hold
   after 10 minutes.
+- **Whose fault.** A failed run records who it is down to (`SkillRun.fault`) and what the buyer
+  was paying (`heldMicros`). `SELLER`: the endpoint answered HTTP 5xx, timed out or could not be
+  reached. `PLATFORM`: our AI model, its budget, or a cut-off run. `UNCLEAR`: everything a buyer
+  could cause with a bad input (HTTP 4xx, refusals, over-long answers). An outage of our own
+  network can look like `SELLER`, so nothing may cost a seller money without a dispute window.
 - **Limits per connection.** Each connected app (Claude, the extension, …) has its own daily
   limit and per-run limit, $5 and $1 by default, set on the Connect Claude page.
 - **Payouts.** Sellers withdraw earnings (not top-ups) from $10, in USDC on Base. A platform

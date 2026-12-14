@@ -72,6 +72,14 @@ beforeAll(async () => {
         res.writeHead(500).end('seller error');
         return;
       }
+      if (input === 'bad input') {
+        res.writeHead(400).end('cannot read that');
+        return;
+      }
+      if (input === 'hang up') {
+        res.destroy();
+        return;
+      }
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ output: JSON.stringify({ words: input.split(' ').length }) }));
     });
@@ -419,6 +427,22 @@ describe('skills marketplace API', () => {
     });
     expect(boom.json).toMatchObject({ ok: false, chargedUsd: '0' });
 
+    // Only failures a buyer cannot cause with a bad input are the seller's.
+    for (const [input, fault] of [
+      ['boom', 'SELLER'],
+      ['hang up', 'SELLER'],
+      ['bad input', 'UNCLEAR'],
+    ] as const) {
+      if (input !== 'boom')
+        await call(api, 'POST', '/v1/agent/skills/word-count/run', buyer.agentKey, { input });
+      const failed = await db().skillRun.findFirstOrThrow({
+        where: { buyerProjectId: buyer.projectId },
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(failed).toMatchObject({ ok: false, fault, chargedMicros: 0n, heldMicros: 50_000n });
+    }
+    expect(run).toMatchObject({ fault: null, heldMicros: 50_000n });
+
     // Endpoint skills have no instructions to hand over.
     const read = await call(api, 'POST', '/v1/agent/skills/word-count/read', buyer.agentKey);
     expect((read.json.error as { code: string }).code).toBe('NOT_READABLE');
@@ -573,6 +597,8 @@ describe('skills marketplace API', () => {
     });
     expect(await releaseStuckRuns(db())).toBe(1);
     expect(await ledger(buyer.projectId, 'CHARGE')).toBe(0n);
+    const ended = await db().skillRun.findUniqueOrThrow({ where: { id: stuck.id } });
+    expect(ended.fault).toBe('PLATFORM');
     expect(await releaseStuckRuns(db())).toBe(0);
   });
 
