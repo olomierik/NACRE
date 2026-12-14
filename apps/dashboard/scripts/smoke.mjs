@@ -191,11 +191,15 @@ async function extensionWallet(context) {
   const { id } = await prisma.project.create({
     data: { name: 'Click test', members: { create: { userId: user.userId, role: 'OWNER' } } },
   });
-  // The sidebar links load ahead in batches, so a quiet network does not mean they are done.
+  // Links load ahead once they are on screen, and this one starts below the fold.
   const loadedAhead = page.waitForResponse(
     (r) => new URL(r.url()).pathname === `/projects/${id}/approvals`,
   );
   await page.goto(`${ORIGIN}/projects/${id}`);
+  await page
+    .locator('aside')
+    .getByRole('link', { name: 'Approvals', exact: true })
+    .scrollIntoViewIfNeeded();
   await loadedAhead;
   await clicksAnswerAtOnce(page);
 }

@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { createProject } from '@/actions/projects';
 import { CreateProjectForm } from '@/components/forms';
-import { Badge, Card, CardTitle, EmptyState } from '@/components/ui';
+import { Badge, Card, CardTitle, EmptyState, PageHeader } from '@/components/ui';
 import { requireUser } from '@/lib/access';
 import { prisma } from '@/lib/db';
 
@@ -19,12 +19,10 @@ export default async function Projects() {
   return (
     <div className="app-dark min-h-screen">
       <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-10">
-        <div className="mb-8 flex items-center justify-between">
-          <h1 className="text-xl font-semibold">Projects</h1>
-        </div>
+        <PageHeader title="Projects" />
         {memberships.length === 0 ? (
           <EmptyState title="No projects yet">
-            A project holds your agents, paid endpoints, keys, policies and webhooks.
+            A project holds the skills you use and sell, your credit, agents and keys.
           </EmptyState>
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2">
