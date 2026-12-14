@@ -1,6 +1,7 @@
 import { SKILL_BADGE_LABELS } from '@aetherpay/core';
 import type { SkillView } from '@aetherpay/db';
 import Link from 'next/link';
+import { priceText } from '@/lib/price';
 
 const BADGE: Record<SkillView['badge'], string> = {
   verified: 'bg-[var(--l-green)]/15 text-[var(--l-green)]',
@@ -26,7 +27,7 @@ export function SkillCard({ s }: { s: SkillView }) {
           by {s.seller}
           {s.usage30d.uses > 0 ? `, ${String(s.usage30d.uses)} uses` : ''}
         </span>
-        <span className="shrink-0 font-mono">{s.priceUsd === '0' ? 'Free' : `$${s.priceUsd}`}</span>
+        <span className="shrink-0 font-mono">{priceText(s.priceUsd)}</span>
       </p>
     </Link>
   );

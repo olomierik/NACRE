@@ -122,7 +122,14 @@ export function SiteHeader({ signedIn }: { signedIn: boolean }) {
           )}
         </nav>
         <div className="ml-auto flex items-center gap-2">
-          <OpenApp signedIn={signedIn} className="btn btn-solid btn-small" />
+          <span
+            className="contents"
+            onPointerDown={() => {
+              setMenu(null);
+            }}
+          >
+            <OpenApp signedIn={signedIn} className="btn btn-solid btn-small" />
+          </span>
           {/* Signed in on a phone, the tab bar has the menu. */}
           {signedIn ? null : (
             <button

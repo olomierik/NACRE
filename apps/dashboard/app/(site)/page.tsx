@@ -238,7 +238,7 @@ export default async function Home() {
                   <th className="pb-4 font-normal">
                     <span className="sr-only">What</span>
                   </th>
-                  <th className="pb-4 font-normal">A prompt from a shop</th>
+                  <th className="pr-6 pb-4 font-normal">A prompt from a shop</th>
                   <th className="pb-4 font-normal text-[var(--l-text)]">A skill on Privex</th>
                 </tr>
               </thead>
@@ -249,12 +249,16 @@ export default async function Home() {
                       {what}
                     </th>
                     <td className="py-4 pr-5 text-[var(--l-dim)]">
-                      <Minus className="mr-2 inline size-4" aria-hidden />
-                      {them}
+                      <span className="flex gap-2">
+                        <Minus className="mt-1 size-4 shrink-0" aria-hidden />
+                        {them}
+                      </span>
                     </td>
                     <td className="py-4">
-                      <Check className="mr-2 inline size-4 text-[var(--l-green)]" aria-hidden />
-                      {us}
+                      <span className="flex gap-2">
+                        <Check className="mt-1 size-4 shrink-0 text-[var(--l-green)]" aria-hidden />
+                        {us}
+                      </span>
                     </td>
                   </tr>
                 ))}

@@ -186,7 +186,8 @@ textarea {
   border: 1px solid var(--l-line);
   background: var(--l-panel);
   padding: 10px 16px;
-  font-size: 15px;
+  /* Under 16 px, iPhones zoom the page in when the field is tapped. */
+  font-size: 16px;
 }
 .landing .field::placeholder {
   color: #74878d;

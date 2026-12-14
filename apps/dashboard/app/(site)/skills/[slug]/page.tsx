@@ -9,6 +9,7 @@ import { PublicPage, Stat } from '@/components/public-page';
 import { TryForm } from '@/components/skill-forms';
 import { currentSession } from '@/lib/access';
 import { prisma } from '@/lib/db';
+import { priceText } from '@/lib/price';
 import { editableProjects, SITE_URL } from '@/lib/skills';
 
 export const dynamic = 'force-dynamic';
@@ -42,7 +43,7 @@ export default async function SkillPage({ params }: { params: Promise<{ slug: st
       title={s.name}
       intro={s.summary}
     >
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat
           label="Status"
           value={SKILL_BADGE_LABELS[s.badge]}
@@ -64,7 +65,7 @@ export default async function SkillPage({ params }: { params: Promise<{ slug: st
         />
         <Stat
           label="Price"
-          value={s.priceUsd === '0' ? 'Free' : `$${s.priceUsd}`}
+          value={priceText(s.priceUsd)}
           hint={
             s.priceUsd === '0'
               ? 'per use'
@@ -91,9 +92,7 @@ export default async function SkillPage({ params }: { params: Promise<{ slug: st
                   href={`/signin?next=${encodeURIComponent(`/skills/${s.slug}`)}`}
                   className="btn btn-line"
                 >
-                  {session?.user.id
-                    ? 'Create a project to try it'
-                    : 'Connect your wallet to try it'}
+                  {session?.user.id ? 'Create a project to try it' : 'Sign in to try it'}
                 </Link>
               )}
             </div>

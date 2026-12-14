@@ -18,6 +18,7 @@ import {
 } from '@/components/ui';
 import { canEdit, requireProject } from '@/lib/access';
 import { prisma } from '@/lib/db';
+import { priceText } from '@/lib/price';
 
 export const metadata: Metadata = { title: 'Skills I sell' };
 
@@ -120,9 +121,7 @@ export default async function SellerSkills({ params }: { params: Promise<{ proje
                       <Badge>draft</Badge>
                     )}
                   </Td>
-                  <Td className="font-mono">
-                    {s.priceMicros === 0n ? 'Free' : `$${microsToDecimal(s.priceMicros)}`}
-                  </Td>
+                  <Td className="font-mono">{priceText(microsToDecimal(s.priceMicros))}</Td>
                   <Td>{s._count.runs}</Td>
                 </tr>
               ))}
