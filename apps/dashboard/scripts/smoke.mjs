@@ -122,6 +122,29 @@ async function opens(session, path) {
   check(res.status === 200 && !error, `${path} → ${res.status}${error ? ` (${error})` : ''}`);
 }
 
+/** Clicks Allow on the consent page in a real browser; returns where the app was sent. */
+async function approveInBrowser(session, path) {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  try {
+    const context = await browser.newContext();
+    await context.addCookies(
+      [...session.cookies].map(([name, value]) => ({ name, value, url: ORIGIN })),
+    );
+    const page = await context.newPage();
+    let landed = '';
+    await page.route('https://client.example/**', (route) => {
+      landed = route.request().url();
+      return route.fulfill({ status: 200, body: 'ok' });
+    });
+    await page.goto(`${ORIGIN}${path}`);
+    await page.getByRole('button', { name: 'Allow' }).click();
+    for (let i = 0; i < 150 && !landed; i++) await page.waitForTimeout(100);
+    return landed;
+  } finally {
+    await browser.close();
+  }
+}
+
 /** Signs in through the real connect window, in a real browser (the runner's Chrome). */
 async function browserSignIn() {
   const browser = await chromium.launch({ channel: 'chrome' });
@@ -386,7 +409,55 @@ async function seed(userId) {
       },
     },
   });
-  return { project, agent, vaults: [draft, sealed], guarantee };
+  const skill = await prisma.skill.create({
+    data: {
+      projectId: project.id,
+      slug: `smoke-skill-${randomBytes(4).toString('hex')}`,
+      name: 'Smoke skill',
+      summary: 'Shouts the input back in capitals',
+      category: 'writing',
+      kind: 'INSTRUCTIONS',
+      instructions: 'Rewrite the input in capital letters.',
+      inputHint: 'Any text',
+      priceMicros: 50_000n,
+    },
+  });
+  const version = await prisma.skillVersion.create({
+    data: {
+      skillId: skill.id,
+      number: 1,
+      name: skill.name,
+      summary: skill.summary,
+      description: '',
+      category: skill.category,
+      kind: skill.kind,
+      instructions: skill.instructions,
+      inputHint: skill.inputHint,
+      priceMicros: skill.priceMicros,
+      freeTrialRuns: 3,
+      fingerprint: 'f'.repeat(64),
+    },
+  });
+  await prisma.skillTest.create({
+    data: {
+      skillId: skill.id,
+      name: 'shouts',
+      input: 'hello',
+      checks: [{ type: 'contains', value: 'HELLO' }],
+    },
+  });
+  await prisma.skill.update({
+    where: { id: skill.id },
+    data: { status: 'LIVE', liveVersionId: version.id },
+  });
+  const client = await prisma.oAuthClient.create({
+    data: {
+      id: `pxc_smoke${randomBytes(6).toString('hex')}`,
+      name: 'Smoke client',
+      redirectUris: ['https://client.example/callback'],
+    },
+  });
+  return { project, agent, vaults: [draft, sealed], guarantee, skill, client };
 }
 
 const DESK = [
@@ -394,6 +465,8 @@ const DESK = [
   '/agents',
   '/vaults',
   '/guarantees',
+  '/connect',
+  '/skills',
   '/approvals',
   '/alerts',
   '/plan',
@@ -407,6 +480,8 @@ const DESK = [
 ];
 const PUBLIC = [
   '/',
+  '/skills',
+  '/skills?q=invoice',
   '/guarantees',
   '/payouts',
   `/payouts?address=${privateKeyToAccount(generatePrivateKey()).address}`,
@@ -433,9 +508,49 @@ try {
   if (!userId) throw new Error('cannot continue without a session');
 
   await opens(owner, '/projects');
-  const { project, agent, vaults, guarantee } = await seed(userId);
+  const { project, agent, vaults, guarantee, skill, client } = await seed(userId);
   const base = `/projects/${project.id}`;
   for (const path of DESK) await opens(owner, `${base}${path}`);
+  await opens(owner, `${base}/skills/${skill.id}`);
+  await opens(owner, `/skills/${skill.slug}`);
+  await opens(visitor, `/skills/${skill.slug}`);
+  const authorize = `/oauth/authorize?${new URLSearchParams({
+    response_type: 'code',
+    client_id: client.id,
+    redirect_uri: 'https://client.example/callback',
+    code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+    code_challenge_method: 'S256',
+    state: 'xyz',
+    scope: 'skills',
+  }).toString()}`;
+  const consentGate = await visitor.request(authorize);
+  check(
+    consentGate.headers.get('location')?.includes('/signin?next=') === true,
+    'connecting an app asks visitors to sign in first',
+  );
+  const consent = await owner.request(authorize);
+  const consentHtml = await consent.text();
+  check(
+    consent.status === 200 && consentHtml.includes('Smoke client') && consentHtml.includes('Allow'),
+    'the consent page names the app',
+  );
+  const badClient = await owner.request(
+    authorize.replace('redirect_uri=https', 'redirect_uri=https%3A%2F%2Fevil.example%2F'),
+  );
+  check(
+    badClient.status === 200 && !badClient.headers.get('location'),
+    'an unregistered redirect is refused without redirecting',
+  );
+  const landed = new URL((await approveInBrowser(owner, authorize)) || 'about:blank');
+  const code = landed.searchParams.get('code') ?? '';
+  check(
+    landed.origin === 'https://client.example' &&
+      code.startsWith('pxa_') &&
+      landed.searchParams.get('state') === 'xyz',
+    'Allow sends the app back with a code',
+  );
+  const issued = await prisma.oAuthCode.count({ where: { clientId: client.id, projectId: project.id } });
+  check(issued === 1, 'the code is stored for the chosen project');
   await opens(owner, `${base}/agents/${agent.id}`);
   for (const v of vaults) await opens(owner, `${base}/vaults/${v.id}`);
   await opens(owner, `${base}/guarantees/${guarantee.id}`);
@@ -446,6 +561,8 @@ try {
     `${base}/agents/${agent.id}`,
     ...vaults.map((v) => `${base}/vaults/${v.id}`),
     `${base}/guarantees/${guarantee.id}`,
+    `${base}/skills/${skill.id}`,
+    `/skills/${skill.slug}`,
   ]);
   const go = await owner.request('/go/vaults');
   check(

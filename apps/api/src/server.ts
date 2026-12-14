@@ -1,4 +1,11 @@
-import { createPrisma, loadEncryptionKey, viemBondedChain } from '@aetherpay/db';
+import {
+  claudeSkillModel,
+  createPrisma,
+  endpointPoster,
+  loadEncryptionKey,
+  viemBondedChain,
+  type SkillEngine,
+} from '@aetherpay/db';
 import { parseFacilitatorList, X402_ORG_FACILITATOR } from '@aetherpay/router';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
@@ -7,6 +14,7 @@ import { createLogger } from './logger.js';
 import { FacilitatorRegistry } from './services/facilitators.js';
 import { installOutboundGuard } from './services/outbound.js';
 import { startGuaranteeWorker } from './services/guarantees.js';
+import { startSkillWorker } from './services/skills.js';
 import { startWebhookWorker } from './services/webhooks.js';
 
 const env = loadEnv();
@@ -46,8 +54,20 @@ const bondedChain =
     : null;
 if (!bondedChain) logger.warn('Guarantee contracts not configured: receipts and claims are off');
 
+const skillEngine: SkillEngine = {
+  model: env.SKILLS_ANTHROPIC_API_KEY
+    ? claudeSkillModel({ apiKey: env.SKILLS_ANTHROPIC_API_KEY, model: env.SKILLS_MODEL })
+    : null,
+  post: endpointPoster({ allowPrivate: env.WEBHOOK_ALLOW_PRIVATE_URLS }),
+  encryptionKey,
+};
+if (!skillEngine.model)
+  logger.warn('SKILLS_ANTHROPIC_API_KEY not set: instruction skills only run inside Claude');
+
 const app = createApp({
   bondedChain,
+  skillEngine,
+  publicApiUrl: env.PUBLIC_API_URL,
   prisma,
   logger,
   registry,
@@ -76,6 +96,10 @@ const guaranteeWorker = env.RUN_GUARANTEE_WORKER
   ? startGuaranteeWorker({ prisma, chain: bondedChain, feesEnabled: env.FEES_ENABLED, logger })
   : undefined;
 
+const skillWorker = env.RUN_SKILL_WORKER
+  ? startSkillWorker({ prisma, engine: skillEngine, logger })
+  : undefined;
+
 let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
@@ -86,6 +110,7 @@ async function shutdown(signal: string): Promise<void> {
   server.close();
   await worker?.stop();
   await guaranteeWorker?.stop();
+  await skillWorker?.stop();
   await registry.flush();
   await prisma.$disconnect();
   process.exit(0);

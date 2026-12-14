@@ -7,6 +7,8 @@ export const DESK_SECTIONS = [
   { key: '', href: '', label: 'Overview', group: 'desk' },
   { key: 'vaults', href: '/vaults', label: 'Vaults', group: 'desk' },
   { key: 'guarantees', href: '/guarantees', label: 'Guarantees', group: 'desk' },
+  { key: 'connect', href: '/connect', label: 'Connect Claude', group: 'desk' },
+  { key: 'skills', href: '/skills', label: 'Skills I sell', group: 'desk' },
   { key: 'transactions', href: '/transactions', label: 'Activity', group: 'desk' },
   { key: 'approvals', href: '/approvals', label: 'Approvals', group: 'desk' },
   { key: 'alerts', href: '/alerts', label: 'Alerts', group: 'desk' },

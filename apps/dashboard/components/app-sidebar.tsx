@@ -19,7 +19,9 @@ import {
   Lock,
   Menu,
   Route,
+  Plug,
   Settings,
+  Sparkles,
   ShieldCheck,
   Store,
   Tag,
@@ -47,6 +49,7 @@ interface Item {
 
 const EXPLORE: Item[] = [
   { href: '/', label: 'Home', icon: Home },
+  { href: '/skills', label: 'Skills marketplace', icon: Sparkles },
   { href: '/guarantees', label: 'Bonded APIs', icon: Landmark },
   { href: '/payouts', label: 'Payouts', icon: HandCoins },
   { href: '/services', label: 'API marketplace', icon: Store },
@@ -66,6 +69,8 @@ const ICONS: Record<DeskKey, Item['icon']> = {
   '': LayoutDashboard,
   vaults: Vault,
   guarantees: Landmark,
+  connect: Plug,
+  skills: Sparkles,
   transactions: Activity,
   approvals: BadgeCheck,
   alerts: BellRing,
