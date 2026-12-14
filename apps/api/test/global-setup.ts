@@ -11,5 +11,6 @@ export default function setup(): void {
     cwd: dbDir,
     env: { ...process.env, DATABASE_URL: url },
     stdio: 'pipe',
+    shell: process.platform === 'win32', // npx is a .cmd file there
   });
 }
