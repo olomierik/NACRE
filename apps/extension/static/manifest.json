@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Privex Skills",
+  "short_name": "Privex Skills",
+  "version": "0.1.0",
+  "description": "Use tested AI skills on any page. See each skill's verified score before you pay; failed runs are free.",
+  "minimum_chrome_version": "116",
+  "action": { "default_title": "Open Privex Skills" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": ["sidePanel", "storage", "identity", "activeTab", "scripting", "contextMenus"],
+  "host_permissions": ["https://api.privex.world/*"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'"
+  }
+}

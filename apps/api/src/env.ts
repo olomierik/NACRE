@@ -51,6 +51,18 @@ const envSchema = z.object({
     .transform((v) => v === 'true' || v === '1'),
   /** Charge the 0.75% covered-volume fee (off during the pilot). */
   FEES_ENABLED: bool,
+  // --- Skills marketplace ---------------------------------------------------------------
+  /** Public URL of this API (OAuth issuer and connector URL). */
+  PUBLIC_API_URL: z.url().default('https://api.privex.world'),
+  /** Claude API key (secret) for running instruction skills and their checks. */
+  SKILLS_ANTHROPIC_API_KEY: z.string().min(1).optional(),
+  /** Model that runs instruction skills on the website, extension and checks. */
+  SKILLS_MODEL: z.string().min(1).default('claude-opus-5-5'),
+  /** Run the daily skill re-check worker here (one instance only). */
+  RUN_SKILL_WORKER: z
+    .enum(['true', 'false', '1', '0'])
+    .default('true')
+    .transform((v) => v === 'true' || v === '1'),
 });
 
 export type Env = z.output<typeof envSchema>;

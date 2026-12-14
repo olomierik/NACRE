@@ -23,3 +23,5 @@ export type {
   UsdcTransfer,
 } from './bonded-chain.js';
 export * from './guarantees.js';
+export * from './skills.js';
+export * from './oauth.js';

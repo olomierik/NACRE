@@ -13,4 +13,6 @@ export * from './plans.js';
 export * from './x402-directory.js';
 export * from './alerts.js';
 export * from './erc8004.js';
+export * from './skills/index.js';
+export * from './oauth.js';
 export { BRAND } from './brand.js';

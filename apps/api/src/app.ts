@@ -1,18 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import {
+  apiKeyKind,
   authorizeRequestSchema,
   completeRequestSchema,
   facilitatorObservationSchema,
+  hashApiKey,
+  looksLikeApiKey,
   sellerEventBatchSchema,
+  validateOutboundUrl,
 } from '@aetherpay/core';
 import {
+  endpointPoster,
   guaranteeViews,
   listGuarantees,
   normalizeEndpointUrl,
   type BondedChain,
   type PrismaClient,
+  type SkillEngine,
 } from '@aetherpay/db';
-import { createServer as createMcpServer } from '@aetherpay/mcp';
+import { createServer as createMcpServer, createSkillsServer } from '@aetherpay/mcp';
 import { paymentKey } from '@aetherpay/router';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { PaymentPayloadSchema, PaymentRequirementsSchema } from '@x402/core/schemas';
@@ -31,6 +37,8 @@ import { z } from 'zod';
 import { ServiceDirectory } from './services/directory.js';
 import { registerGuaranteeRoutes } from './services/guarantees.js';
 import { registerPublicRoutes } from './services/public.js';
+import { registerOAuthRoutes, resourceMetadataUrl, SKILLS_MCP_PATH } from './services/oauth.js';
+import { registerSkillRoutes } from './services/skills.js';
 import { requireApiKey, type AppVariables } from './auth.js';
 import type { Logger } from './logger.js';
 import { RateLimiter } from './rate-limit.js';
@@ -60,6 +68,10 @@ export interface AppDeps {
   directory?: ServiceDirectory;
   /** Guarantee contracts on Base (null or absent: guarantee reads work, writes answer 503). */
   bondedChain?: BondedChain | null;
+  /** Runs marketplace skills (seller endpoints, and the AI model for instruction skills). */
+  skillEngine?: SkillEngine;
+  /** Fetches OAuth client metadata documents (default: https fetch, public hosts only). */
+  fetchClientMetadata?: (url: string) => Promise<unknown>;
   now?: () => Date;
 }
 
@@ -204,6 +216,71 @@ export function createApp(deps: AppDeps): Hono<Env> {
     parseBody,
     rateLimit,
     ...(deps.now ? { now: deps.now } : {}),
+  });
+
+  // Skills marketplace: public listings, and runs for connected apps.
+  registerSkillRoutes(app, {
+    prisma,
+    engine: deps.skillEngine ?? {
+      model: null,
+      post: endpointPoster({ allowPrivate: false }),
+      encryptionKey: Buffer.alloc(32),
+    },
+    siteUrl: dashboardUrl,
+    rateLimit,
+    parseBody,
+    ...(deps.now ? { now: deps.now } : {}),
+  });
+
+  // OAuth for the skills connector (Claude, other MCP clients, the browser extension).
+  const apiUrl = (deps.publicApiUrl ?? 'https://api.privex.world').replace(/\/+$/, '');
+  registerOAuthRoutes(app, {
+    prisma,
+    apiUrl,
+    dashboardUrl,
+    fetchJson: deps.fetchClientMetadata ?? fetchMetadataDocument,
+    ...(deps.now ? { now: deps.now } : {}),
+  });
+
+  // The skills connector: one MCP endpoint with the whole marketplace. Needs the
+  // connection's key; without one it answers 401 with the OAuth discovery link, which is
+  // how Claude and other MCP clients start the sign-in.
+  app.all(SKILLS_MCP_PATH, bodyLimit({ maxSize: 128 * 1024 }), async (c) => {
+    const unauthorized = (message: string) => {
+      c.header(
+        'WWW-Authenticate',
+        `Bearer resource_metadata="${resourceMetadataUrl(apiUrl)}", scope="skills"`,
+      );
+      return c.json({ error: { code: 'UNAUTHORIZED', message } }, 401);
+    };
+    const key = /^Bearer\s+(\S{8,200})$/i.exec(c.req.header('authorization') ?? '')?.[1] ?? '';
+    if (!key || !looksLikeApiKey(key) || apiKeyKind(key) !== 'agent')
+      return unauthorized('Connect your account to use the skills marketplace');
+    const row = await prisma.apiKey.findUnique({
+      where: { hash: hashApiKey(key) },
+      select: { revokedAt: true, agentId: true },
+    });
+    if (!row || row.revokedAt || !row.agentId) return unauthorized('Invalid or revoked key');
+    if (c.req.method !== 'POST') {
+      return c.json(
+        {
+          jsonrpc: '2.0',
+          error: { code: -32000, message: 'Use POST (stateless server)' },
+          id: null,
+        },
+        405,
+      );
+    }
+    const server = createSkillsServer({
+      baseUrl: 'http://in-process',
+      apiKey: key,
+      retries: 0,
+      timeoutMs: 120_000,
+      fetchImpl: (input, init) => Promise.resolve(app.fetch(new Request(input, init))),
+    });
+    const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+    await server.connect(transport);
+    return transport.handleRequest(c.req.raw);
   });
 
   // Remote MCP server (Streamable HTTP, stateless, JSON responses). Without a key it offers
@@ -495,4 +572,18 @@ function inboundBase(payload: PaymentPayload, reqs: PaymentRequirements) {
     amount: reqs.amount,
     payTo: reqs.payTo,
   };
+}
+
+/** Client ID Metadata Documents: https only, public hosts, no redirects, at most 64 KB. */
+async function fetchMetadataDocument(url: string): Promise<unknown> {
+  validateOutboundUrl(url, false);
+  const res = await fetch(url, {
+    headers: { accept: 'application/json' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(5_000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${String(res.status)}`);
+  const text = await res.text();
+  if (text.length > 64 * 1024) throw new Error('metadata document too large');
+  return JSON.parse(text) as unknown;
 }

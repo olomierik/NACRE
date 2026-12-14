@@ -104,6 +104,9 @@ model Project {
   planPayments     PlanPayment[]
   listings         ServiceListing[]
   provider         Provider?
+  skills           Skill[]
+  skillPurchases   SkillRun[]        @relation("SkillPurchases")
+  credits          CreditEntry[]
 }
 
 enum Plan {
@@ -178,20 +181,22 @@ enum ApiKeyKind {
 }
 
 model ApiKey {
-  id         String     @id @default(cuid())
-  projectId  String
-  agentId    String?
-  kind       ApiKeyKind
-  name       String
+  id            String     @id @default(cuid())
+  projectId     String
+  agentId       String?
+  kind          ApiKeyKind
+  name          String
   /// First characters of the key, shown in the dashboard ("ap_sk_AbC1…").
-  prefix     String
+  prefix        String
   /// SHA-256 of the full key. The key itself is shown once and never stored.
-  hash       String     @unique
-  lastUsedAt DateTime?
-  revokedAt  DateTime?
-  createdAt  DateTime   @default(now())
-  project    Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  agent      Agent?     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  hash          String     @unique
+  lastUsedAt    DateTime?
+  revokedAt     DateTime?
+  /// Issued through OAuth to this client (a connected app such as Claude).
+  oauthClientId String?
+  createdAt     DateTime   @default(now())
+  project       Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agent         Agent?     @relation(fields: [agentId], references: [id], onDelete: Cascade)
 
   @@index([projectId])
 }
@@ -228,6 +233,9 @@ model Agent {
   payments      Payment[]
   vaults        Vault[]
   approvals     PaymentApproval[]
+  skillRuns     SkillRun[]
+  skillPins     SkillPin[]
+  skillSettings SkillSettings?
 
   @@unique([projectId, name])
   @@index([projectId])
@@ -783,4 +791,267 @@ model MaintenanceWindow {
   guarantee   Guarantee @relation(fields: [guaranteeId], references: [id], onDelete: Cascade)
 
   @@index([guaranteeId, startsAt])
+}
+
+// ---------------------------------------------------------------------------
+// Skills marketplace
+// ---------------------------------------------------------------------------
+
+enum SkillKind {
+  /// A written procedure the buyer's AI follows (or the platform's model runs).
+  INSTRUCTIONS
+  /// An https endpoint the seller runs; the platform sends it signed requests.
+  ENDPOINT
+}
+
+enum SkillStatus {
+  /// Never published: only the seller sees it.
+  DRAFT
+  /// Listed and usable.
+  LIVE
+  /// Taken down by the seller (unlisted) or by a platform admin.
+  SUSPENDED
+}
+
+/// A listed skill. The editable draft lives here; buyers always get the live version.
+model Skill {
+  id              String          @id @default(cuid())
+  projectId       String
+  slug            String          @unique
+  status          SkillStatus     @default(DRAFT)
+  name            String
+  summary         String
+  description     String          @default("")
+  category        String
+  kind            SkillKind
+  instructions    String          @default("")
+  endpointUrl     String?
+  inputHint       String
+  priceMicros     BigInt
+  freeTrialRuns   Int             @default(3)
+  /// ENDPOINT skills: the request-signing secret, encrypted with AETHERPAY_ENCRYPTION_KEY.
+  secretEnc       String?
+  liveVersionId   String?         @unique
+  /// Set by a platform admin; the seller cannot relist until it is cleared.
+  suspendedReason String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  project         Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  liveVersion     SkillVersion?   @relation("LiveVersion", fields: [liveVersionId], references: [id])
+  versions        SkillVersion[]  @relation("Versions")
+  tests           SkillTest[]
+  checkRuns       SkillCheckRun[]
+  runs            SkillRun[]
+  pins            SkillPin[]
+
+  @@index([projectId])
+  @@index([status, category])
+}
+
+/// An immutable published version: what buyers run, and what a check run verified.
+model SkillVersion {
+  id            String          @id @default(cuid())
+  skillId       String
+  number        Int
+  name          String
+  summary       String
+  description   String
+  category      String
+  kind          SkillKind
+  instructions  String
+  endpointUrl   String?
+  inputHint     String
+  priceMicros   BigInt
+  freeTrialRuns Int
+  /// sha256 of kind, instructions, endpoint and input hint.
+  fingerprint   String
+  createdAt     DateTime        @default(now())
+  skill         Skill           @relation("Versions", fields: [skillId], references: [id], onDelete: Cascade)
+  liveOf        Skill?          @relation("LiveVersion")
+  checkRuns     SkillCheckRun[]
+  runs          SkillRun[]
+
+  @@unique([skillId, number])
+}
+
+enum SkillTestSource {
+  /// Written by the seller.
+  SELLER
+  /// Added by a platform admin; hidden from the seller and buyers.
+  PLATFORM
+}
+
+model SkillTest {
+  id        String          @id @default(cuid())
+  skillId   String
+  source    SkillTestSource @default(SELLER)
+  name      String
+  input     String
+  /// Array of checks (see skillCheckSchema in @aetherpay/core).
+  checks    Json
+  /// Graded, never shown to buyers. PLATFORM tests are always hidden.
+  hidden    Boolean         @default(false)
+  createdAt DateTime        @default(now())
+  skill     Skill           @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@index([skillId])
+}
+
+/// One verification: the platform ran every test against a version and graded the outputs.
+model SkillCheckRun {
+  id           String        @id @default(cuid())
+  skillId      String
+  /// Null when the seller checked the unpublished draft.
+  versionId    String?
+  total        Int           @default(0)
+  passed       Int           @default(0)
+  hiddenTotal  Int           @default(0)
+  hiddenPassed Int           @default(0)
+  /// Per test: { testId, name, source, hidden, passed, ms, error?, checks: boolean[], output? }.
+  results      Json          @default("[]")
+  /// Why the run could not happen (e.g. no AI model configured), if it did not.
+  error        String?
+  startedAt    DateTime      @default(now())
+  finishedAt   DateTime?
+  skill        Skill         @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  version      SkillVersion? @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@index([skillId, startedAt])
+}
+
+enum SkillRunMode {
+  /// The skill was executed (seller endpoint or the platform's model).
+  RUN
+  /// The buyer's AI read the instructions and followed them itself.
+  READ
+}
+
+/// One use of a skill by a buyer. Inputs and outputs are not stored.
+model SkillRun {
+  id             String       @id @default(cuid())
+  skillId        String
+  versionId      String
+  buyerProjectId String
+  agentId        String?
+  mode           SkillRunMode
+  /// Counted against the skill's free trial runs.
+  trial          Boolean      @default(false)
+  ok             Boolean
+  ms             Int          @default(0)
+  error          String?
+  chargedMicros  BigInt       @default(0)
+  inputChars     Int          @default(0)
+  outputChars    Int          @default(0)
+  /// Where it came from: "connector", "extension", "web".
+  channel        String       @default("connector")
+  createdAt      DateTime     @default(now())
+  skill          Skill        @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  version        SkillVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  buyerProject   Project      @relation("SkillPurchases", fields: [buyerProjectId], references: [id], onDelete: Cascade)
+  agent          Agent?       @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  @@index([skillId, createdAt])
+  @@index([buyerProjectId, skillId])
+  @@index([agentId, createdAt])
+}
+
+/// Skills a connection keeps at hand (shown first by my_skills).
+model SkillPin {
+  agentId   String
+  skillId   String
+  createdAt DateTime @default(now())
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  skill     Skill    @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@id([agentId, skillId])
+}
+
+/// Spending limits for a connection (an agent: Claude, the extension).
+model SkillSettings {
+  agentId         String   @id
+  dailyCapMicros  BigInt
+  maxPerRunMicros BigInt
+  updatedAt       DateTime @updatedAt
+  agent           Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+}
+
+enum CreditKind {
+  /// USDC received on chain.
+  TOPUP
+  /// A buyer paid for a run (negative).
+  CHARGE
+  /// The seller's share of a run (positive).
+  EARNING
+  /// The platform's share (project is null).
+  FEE
+  /// A seller withdrew earnings (negative; held while pending).
+  PAYOUT
+  /// Manual correction or a refund of a rejected payout.
+  ADJUSTMENT
+}
+
+enum PayoutStatus {
+  PENDING
+  PAID
+  REJECTED
+}
+
+/// Append-only USD credit ledger. A project's balance is the sum of its rows.
+model CreditEntry {
+  id            String        @id @default(cuid())
+  /// Null for platform fees.
+  projectId     String?
+  kind          CreditKind
+  amountMicros  BigInt
+  skillRunId    String?
+  /// Top-ups: the on-chain payment (each hash counts once).
+  txHash        String?       @unique
+  chainId       Int?
+  payer         String?
+  /// Payouts: where to send USDC, and what happened.
+  payoutAddress String?
+  payoutStatus  PayoutStatus?
+  payoutTx      String?
+  note          String?
+  userId        String?
+  createdAt     DateTime      @default(now())
+  project       Project?      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@index([kind, payoutStatus])
+}
+
+// ---------------------------------------------------------------------------
+// OAuth (the skills connector for Claude and other MCP clients, and the extension)
+// ---------------------------------------------------------------------------
+
+model OAuthClient {
+  /// Registered clients: a random id. Metadata-document clients: their https client_id.
+  id           String      @id
+  name         String
+  redirectUris String[]
+  /// True when the client_id is a URL to the client's metadata document.
+  metadataUrl  Boolean     @default(false)
+  fetchedAt    DateTime?
+  createdAt    DateTime    @default(now())
+  codes        OAuthCode[]
+}
+
+model OAuthCode {
+  id            String      @id @default(cuid())
+  /// sha256 of the code; the code itself goes only to the client.
+  codeHash      String      @unique
+  clientId      String
+  redirectUri   String
+  codeChallenge String
+  projectId     String
+  agentId       String
+  userId        String
+  resource      String?
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime    @default(now())
+  client        OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
 }

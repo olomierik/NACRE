@@ -19,6 +19,13 @@ export interface ToolDef {
   title: string;
   description: string;
   input: z.ZodRawShape;
+  /** MCP tool annotations (hints for clients, e.g. read-only tools need no confirmation). */
+  annotations?: {
+    readOnlyHint?: boolean;
+    destructiveHint?: boolean;
+    idempotentHint?: boolean;
+    openWorldHint?: boolean;
+  };
   run: (args: Record<string, unknown>) => Promise<ToolResult>;
 }
 

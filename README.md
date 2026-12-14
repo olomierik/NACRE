@@ -19,6 +19,9 @@ See [Bonded API Guarantees](docs/guarantees.md).
   `@bonded/x402-seller` so every paid call carries a signed receipt.
 - **Buyers** wrap their x402 fetch with `@bonded/x402-client` (or use the MCP tools) to check
   bonds, countersign receipts and claim payouts.
+- **Skills marketplace:** sellers list AI skills; the platform tests each one (with hidden
+  tests) and shows buyers the score. Connect Claude once with one link and use every skill,
+  or use them from the browser extension. See [Skills marketplace](docs/skills.md).
 - **The dashboard** is where you manage projects, API keys, agents, sealed vaults, policies,
   guarantees, webhooks and facilitators, and watch payments arrive live. Public pages show
   every bonded API's reliability and any wallet's payouts.
@@ -52,6 +55,7 @@ apps/
                        guarantees (receipts, monitor probes, epoch settlement worker), MCP
   dashboard/           Next.js 15 dashboard (Auth.js, Tailwind, Prisma)
   monitor/             Guarantee monitor: signed health and paid probes, root signing
+  extension/           Privex Skills browser extension (Chrome side panel)
 packages/
   core/                CAIP-2 chains, USD money, policy schema + engine, webhook signing, API schemas
   router/              Smart Facilitator Router (an x402 FacilitatorClient)
@@ -62,7 +66,7 @@ packages/
   contracts/           Guarantee contracts (Solidity, Hardhat tests, deploy script, ABIs)
   x402-seller/         @bonded/x402-seller: receipts and health endpoint for providers
   x402-client/         @bonded/x402-client: guarantee lookup, countersigned receipts for buyers
-  mcp/                 MCP server: guarantee lookup, reliability, payouts, budgets
+  mcp/                 MCP servers: guarantees, payouts, budgets; the skills connector
 python/
   aetherpay-fastapi/   FastAPI middleware (wraps the official x402 Python SDK)
 examples/              Express, Hono, Next.js and FastAPI sellers; a basic agent; a Claude research agent
@@ -102,6 +106,7 @@ request on Base Sepolia.
 
 - [Getting started](docs/getting-started.md)
 - [Bonded API Guarantees](docs/guarantees.md)
+- [Skills marketplace, Claude connector and browser extension](docs/skills.md)
 - [Vaults: sealed spending limits](docs/vaults.md)
 - [Selling: server middleware](docs/sellers.md) (Express, Hono, Next.js, FastAPI)
 - [Buying: the agent SDK](docs/agents.md)
