@@ -7,6 +7,7 @@ import { HowItWorks } from '@/components/site/how-it-works';
 import { OpenApp } from '@/components/site/header';
 import { Scene } from '@/components/site/scene';
 import { SkillCard } from '@/components/site/skill-card';
+import { TokenAddress } from '@/components/site/token-address';
 import { currentSession } from '@/lib/access';
 import { prisma } from '@/lib/db';
 import { CONNECTOR_URL, SITE_URL } from '@/lib/skills';
@@ -139,6 +140,9 @@ export default async function Home() {
             <Link href="/skills" className="btn btn-line bg-[#05090b]/40">
               Browse skills
             </Link>
+          </div>
+          <div className="rise mt-8" style={{ '--d': '0.32s' } as React.CSSProperties}>
+            <TokenAddress />
           </div>
         </div>
       </section>
