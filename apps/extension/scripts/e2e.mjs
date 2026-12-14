@@ -5,7 +5,7 @@
  * database, seeds a seller's endpoint skill and a connected buyer, loads the extension,
  * searches the marketplace in the side panel and runs the skill.
  *
- *   E2E_DATABASE_URL=postgresql://localhost/... pnpm build && pnpm e2e
+ *   E2E_DATABASE_URL=postgresql://localhost/... CHROMIUM_PATH=/path/to/chrome-for-testing pnpm e2e
  *
  * Needs `pnpm build` in apps/api first, and the extension built with
  * EXTENSION_TEST_HOSTS=http://localhost:4199/* (done here).

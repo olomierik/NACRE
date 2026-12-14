@@ -55,8 +55,12 @@ jobs:
           SMOKE_DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
           SMOKE_SHOTS: ${{ runner.temp }}/phone-pages
       - name: Load the browser extension and run a skill
+        # Branded Chrome ignores --load-extension, and Playwright's Chromium does not install on
+        # this runner, so download Chrome for Testing (it loads unpacked extensions).
         run: |
-          pnpm --filter ./apps/extension exec playwright-core install --with-deps chromium
+          out=$(npx -y @puppeteer/browsers@2 install chrome@stable --path "$RUNNER_TEMP/cft" | tail -1)
+          export CHROMIUM_PATH="$(echo "$out" | awk '{print $2}')"
+          test -x "$CHROMIUM_PATH"
           pnpm --filter ./apps/extension e2e
         env:
           E2E_DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
