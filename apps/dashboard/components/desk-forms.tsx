@@ -201,12 +201,12 @@ export function PlanPayment({
       </div>
       <p className="text-xs text-muted-foreground">
         Sends USDC from the wallet you signed in with to{' '}
-        <span className="font-mono">{treasury}</span>. Pay from that same wallet: payments from
-        other addresses are not credited.
+        <span className="font-mono break-all">{treasury}</span>. Pay from that same wallet: payments
+        from other addresses are not credited.
       </p>
       <form action={formAction} className="flex flex-wrap items-end gap-2 border-t pt-4">
         <input type="hidden" name="chainId" value={chainId} />
-        <div className="min-w-72 flex-1 space-y-1.5">
+        <div className="min-w-[min(18rem,100%)] flex-1 space-y-1.5">
           <Label htmlFor="pay-hash">Already paid? Transaction hash</Label>
           <Input
             id="pay-hash"

@@ -59,7 +59,7 @@ export function ClaimButtons({ buyer, chainId }: { buyer: string; chainId: numbe
           onClick={() => {
             void run(false);
           }}
-          className={`${btn} bg-[var(--l-cyan)] text-[#04060c] hover:bg-white`}
+          className={`${btn} bg-[var(--l-cyan)] text-[#05090b] hover:bg-white`}
         >
           {busy ?? 'Claim with my wallet'}
         </button>

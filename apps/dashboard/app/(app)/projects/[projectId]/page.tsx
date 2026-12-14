@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { BarList, StatTile } from '@/components/bar-list';
-import { Card, CardDescription, CardTitle } from '@/components/ui';
+import { Card, CardDescription, CardTitle, PageHeader } from '@/components/ui';
 import { VolumeChart } from '@/components/volume-chart';
 import { requireProject } from '@/lib/access';
 import { prisma } from '@/lib/db';
@@ -26,36 +26,49 @@ export default async function Overview({ params }: { params: Promise<{ projectId
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold">Overview</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Last 30 days, settled payments only unless noted.
-        </p>
-      </div>
+      <PageHeader
+        title="Overview"
+        description="Last 30 days, settled payments only unless noted."
+      />
 
       {anyPayment ? null : (
         <Card className="border-primary/40">
           <CardTitle>Get started</CardTitle>
-          <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+          <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
             <li>
-              Create an{' '}
+              Use skills:{' '}
+              <Link className="underline" href={`/projects/${projectId}/connect`}>
+                connect Claude
+              </Link>{' '}
+              with one link, or{' '}
+              <Link className="underline" href="/skills">
+                try one here
+              </Link>
+              .
+            </li>
+            <li>
+              Sell a skill:{' '}
+              <Link className="underline" href={`/projects/${projectId}/skills`}>
+                write it, add tests and publish
+              </Link>
+              . You keep 85% of each paid run.
+            </li>
+            <li>
+              Give an AI agent a budget: create an{' '}
               <Link className="underline" href={`/projects/${projectId}/agents`}>
                 agent
               </Link>{' '}
-              and give it a daily budget.
-            </li>
-            <li>
-              Create an{' '}
+              and an{' '}
               <Link className="underline" href={`/projects/${projectId}/keys`}>
                 agent key
-              </Link>{' '}
-              and pass it to <code>createAgent({'{ apiKey }'})</code>.
+              </Link>
+              , then pass it to <code>createAgent({'{ apiKey }'})</code>.
             </li>
             <li>
-              To charge for your own API, create a server key and add the middleware. Payments
-              appear here as they happen.
+              Charge for your own API: create a server key and add the middleware. Payments appear
+              here as they happen.
             </li>
-          </ol>
+          </ul>
         </Card>
       )}
 

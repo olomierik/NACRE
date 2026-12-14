@@ -3,7 +3,7 @@
   "name": "Privex Skills",
   "short_name": "Privex Skills",
   "version": "0.1.0",
-  "description": "Use tested AI skills on any page. See each skill's verified score before you pay; failed runs are free.",
+  "description": "Run tested AI skills on the page you are reading. See each skill's score first. Failed runs are free.",
   "minimum_chrome_version": "116",
   "action": { "default_title": "Open Privex Skills" },
   "side_panel": { "default_path": "sidepanel.html" },

@@ -2,7 +2,7 @@ import { microsToDecimal, SKILL_CATEGORIES, SKILL_CATEGORY_LABELS } from '@aethe
 import { withdrawableMicros } from '@aetherpay/db';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { createSkill, withdraw } from '@/actions/skills';
+import { createSkill, importSkillFile, withdraw } from '@/actions/skills';
 import { EMPTY_DRAFT, SimpleForm, SkillDraftForm } from '@/components/skill-forms';
 import {
   Badge,
@@ -18,6 +18,7 @@ import {
 } from '@/components/ui';
 import { canEdit, requireProject } from '@/lib/access';
 import { prisma } from '@/lib/db';
+import { priceText } from '@/lib/price';
 
 export const metadata: Metadata = { title: 'Skills I sell' };
 
@@ -120,9 +121,7 @@ export default async function SellerSkills({ params }: { params: Promise<{ proje
                       <Badge>draft</Badge>
                     )}
                   </Td>
-                  <Td className="font-mono">
-                    {s.priceMicros === 0n ? 'Free' : `$${microsToDecimal(s.priceMicros)}`}
-                  </Td>
+                  <Td className="font-mono">{priceText(microsToDecimal(s.priceMicros))}</Td>
                   <Td>{s._count.runs}</Td>
                 </tr>
               ))}
@@ -145,6 +144,31 @@ export default async function SellerSkills({ params }: { params: Promise<{ proje
               initial={EMPTY_DRAFT}
               isNew
             />
+          </div>
+        </Card>
+      ) : null}
+
+      {canEdit(role) ? (
+        <Card>
+          <CardTitle>Import skills from a file</CardTitle>
+          <CardDescription>
+            A JSON file with up to 20 skills and their tests. Skills whose address is already used
+            are skipped.
+          </CardDescription>
+          <div className="mt-4">
+            <SimpleForm action={importSkillFile.bind(null, projectId)} submit="Import">
+              <Input
+                type="file"
+                name="file"
+                accept="application/json,.json"
+                required
+                aria-label="Skills file"
+                className="w-full max-w-sm file:mr-3 file:border-0 file:bg-transparent file:text-foreground"
+              />
+              <label className="flex items-center gap-2 pb-2 text-sm">
+                <input type="checkbox" name="publish" defaultChecked /> Publish right away
+              </label>
+            </SimpleForm>
           </div>
         </Card>
       ) : null}

@@ -295,6 +295,8 @@ async function togglePin(): Promise<void> {
 async function main(): Promise<void> {
   settings = await loadSettings();
   ui.apiUrl.value = settings.apiUrl;
+  // The store build may reach api.privex.world only, so there is nothing to set.
+  ui.settingsForm.hidden = !chrome.runtime.getManifest().optional_host_permissions;
   ui.connect.addEventListener('click', () => void connect());
   ui.searchForm.addEventListener('submit', (e) => {
     e.preventDefault();

@@ -1,11 +1,11 @@
 :root {
   color-scheme: dark;
-  --bg: #070a12;
-  --panel: #0d1220;
-  --line: #1e2638;
-  --text: #e6ebf5;
-  --dim: #8b94ad;
-  --cyan: #22d3ee;
+  --bg: #060a0c;
+  --panel: #0c1316;
+  --line: #1d2a2f;
+  --text: #eaf2f3;
+  --dim: #93a5aa;
+  --cyan: #5fdcec;
   --good: #34d399;
   --bad: #f87171;
   font:
@@ -14,6 +14,9 @@
 }
 * {
   box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
 }
 body {
   margin: 0;
@@ -42,11 +45,11 @@ textarea {
   color: inherit;
 }
 button {
-  background: var(--cyan);
-  color: #04060c;
+  background: #fff;
+  color: #060a0c;
   border: 0;
-  border-radius: 6px;
-  padding: 6px 12px;
+  border-radius: 999px;
+  padding: 6px 14px;
   cursor: pointer;
 }
 button.secondary {
@@ -55,6 +58,7 @@ button.secondary {
   border: 1px solid var(--line);
 }
 button.link {
+  border-radius: 0;
   background: none;
   color: var(--cyan);
   padding: 0;
@@ -69,8 +73,8 @@ textarea {
   width: 100%;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 6px 8px;
+  border-radius: 10px;
+  padding: 7px 10px;
 }
 form {
   display: flex;
@@ -88,7 +92,7 @@ ul {
 #skills li {
   border: 1px solid var(--line);
   background: var(--panel);
-  border-radius: 8px;
+  border-radius: 12px;
   padding: 10px;
   margin-top: 8px;
   cursor: pointer;
@@ -104,7 +108,8 @@ ul {
   gap: 6px;
 }
 h1 {
-  font-size: 18px;
+  font-size: 20px;
+  font-weight: 500;
   margin: 4px 0;
 }
 .dim {
@@ -112,6 +117,9 @@ h1 {
 }
 .small {
   font-size: 12px;
+}
+.small a {
+  color: var(--cyan);
 }
 .mono {
   font-family: ui-monospace, monospace;

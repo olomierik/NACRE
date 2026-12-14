@@ -16,6 +16,7 @@ import {
   listSkills,
   mySkillSlugs,
   pinSkill,
+  releaseStuckRuns,
   skillLimitsFor,
   SkillError,
   spentTodayMicros,
@@ -178,7 +179,7 @@ export function registerSkillRoutes(app: Hono<Env>, deps: SkillRouteDeps): void 
   app.route('/v1/agent', agent);
 }
 
-/** Re-checks live skills daily (the platform runs every test and grades the outputs). */
+/** Re-checks live skills (the platform grades every test) and refunds runs that were cut off. */
 export function startSkillWorker(opts: {
   prisma: PrismaClient;
   engine: SkillEngine;
@@ -190,7 +191,11 @@ export function startSkillWorker(opts: {
   let current: Promise<unknown> = Promise.resolve();
   const tick = async () => {
     if (isStopped()) return;
-    current = checkDueSkills(opts.prisma, opts.engine)
+    current = releaseStuckRuns(opts.prisma)
+      .then((n) => {
+        if (n > 0) opts.logger.warn({ released: n }, 'skill runs cut off, charges released');
+        return checkDueSkills(opts.prisma, opts.engine);
+      })
       .then((n) => {
         if (n > 0) opts.logger.info({ checked: n }, 'skill checks');
       })

@@ -31,17 +31,21 @@ import {
   type SkillBadge,
   type SkillCheck,
   type SkillDraftInput,
+  type SkillImport,
 } from '@aetherpay/core';
 import { getAddress } from 'viem';
 import { PLAN_PAYMENT_CHAINS, usdcPaidTo, type PlanPaymentReader } from './billing.js';
 import type { Prisma, PrismaClient, Skill, SkillVersion } from './generated/prisma/client.js';
 import { decryptSecret, encryptSecret } from './secrets.js';
+import { modelCostMicros, type ModelBudget } from './skill-budget.js';
 
 type Tx = Prisma.TransactionClient | PrismaClient;
 
 const DAY_MS = 86_400_000;
 /** Free runs on the platform's model (trials and free skills) per buyer project per day. */
-export const MAX_FREE_MODEL_RUNS_PER_DAY = 100;
+export const MAX_FREE_MODEL_RUNS_PER_DAY = 20;
+/** Check runs (drafts and publishes) a seller can start per project per day. */
+export const MAX_CHECK_RUNS_PER_DAY = 20;
 /** Time a seller endpoint gets to answer. */
 export const ENDPOINT_TIMEOUT_MS = 30_000;
 /** Tests per skill: seller tests and platform tests. */
@@ -49,6 +53,14 @@ export const MAX_SELLER_TESTS = 15;
 export const MAX_PLATFORM_TESTS = 10;
 /** A check run that started this long ago without finishing is considered dead. */
 const CHECK_STALE_MS = 10 * 60_000;
+/** Endpoints can change without us knowing, so they are re-checked daily. */
+const RECHECK_ENDPOINT_MS = DAY_MS;
+/** Instructions are frozen per version: re-check just before the 7-day badge window ends. */
+const RECHECK_INSTRUCTIONS_MS = 6 * DAY_MS;
+/** After a check that could not happen (no model, budget used up), try again this soon. */
+const RECHECK_AFTER_ERROR_MS = 60 * 60_000;
+/** Longest answer, thinking included. Bounds what one run can cost. */
+const MAX_MODEL_TOKENS = 16_000;
 
 export class SkillError extends Error {
   constructor(
@@ -68,7 +80,7 @@ export class SkillError extends Error {
 export interface SkillModel {
   readonly name: string;
   /** Runs instructions on an input; throws SkillError on refusal or failure. */
-  complete(instructions: string, input: string): Promise<string>;
+  complete(instructions: string, input: string, opts: { paid: boolean }): Promise<string>;
 }
 
 export interface EndpointResponse {
@@ -102,33 +114,72 @@ export function skillSystemPrompt(instructions: string): string {
  * model declines, the API re-runs the request on a fallback model.
  */
 export function claudeSkillModel(
-  opts: { apiKey?: string; model?: string; client?: Anthropic } = {},
+  opts: {
+    apiKey?: string;
+    model?: string;
+    client?: Anthropic;
+    budget?: ModelBudget;
+    /** Must be shorter than the host allows a request, so a run can still settle. */
+    timeoutMs?: number;
+  } = {},
 ): SkillModel {
   const model = opts.model ?? 'claude-opus-5-5';
   const client =
     opts.client ??
-    new Anthropic({ ...(opts.apiKey ? { apiKey: opts.apiKey } : {}), timeout: 90_000 });
+    new Anthropic({
+      ...(opts.apiKey ? { apiKey: opts.apiKey } : {}),
+      timeout: opts.timeoutMs ?? 90_000,
+      // A retry after a timeout would be paid for twice and outlive the request.
+      maxRetries: 0,
+    });
   return {
     name: model,
-    async complete(instructions, input) {
+    async complete(instructions, input, { paid }) {
+      const system = skillSystemPrompt(instructions);
+      // Two characters per token is well above what text needs.
+      const mostTokensIn = Math.ceil((system.length + input.length) / 2);
+      const reservation = opts.budget
+        ? await opts.budget.reserve(modelCostMicros(model, mostTokensIn, MAX_MODEL_TOKENS), paid)
+        : undefined;
+      if (reservation === null)
+        throw new SkillError(
+          'MODEL_BUDGET',
+          'The marketplace’s AI model has reached its limit for today. Use the skill from Claude instead, or try again tomorrow.',
+          503,
+        );
+      const settle = async (micros: bigint) => {
+        if (opts.budget && reservation) await opts.budget.settle(reservation, micros);
+      };
       let response: Anthropic.Beta.BetaMessage;
       try {
         response = await client.beta.messages.create({
           model,
-          max_tokens: 16000,
-          system: skillSystemPrompt(instructions),
+          max_tokens: MAX_MODEL_TOKENS,
+          system,
           messages: [{ role: 'user', content: input.length > 0 ? input : '(empty input)' }],
           output_config: { effort: 'medium' },
           betas: ['server-side-fallback-2026-07-01'],
           fallbacks: 'default',
         });
       } catch (err) {
+        // No answer (a timeout) may still be billed, so its reservation stays.
+        if (err instanceof Anthropic.APIConnectionError)
+          throw new SkillError('MODEL_ERROR', 'The AI model did not answer in time', 503);
+        await settle(0n);
         if (err instanceof Anthropic.RateLimitError)
           throw new SkillError('MODEL_BUSY', 'The AI model is busy; try again shortly', 503);
         if (err instanceof Anthropic.APIError)
           throw new SkillError('MODEL_ERROR', `AI model error ${String(err.status)}`, 503);
         throw new SkillError('MODEL_ERROR', 'The AI model could not be reached', 503);
       }
+      const u = response.usage;
+      await settle(
+        modelCostMicros(
+          response.model,
+          u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
+          u.output_tokens,
+        ),
+      );
       if (response.stop_reason === 'refusal')
         throw new SkillError('MODEL_REFUSED', 'The AI model declined this input');
       const text = response.content
@@ -136,8 +187,8 @@ export function claudeSkillModel(
         .map((b) => b.text)
         .join('')
         .trim();
-      if (response.stop_reason === 'max_tokens' && text.length === 0)
-        throw new SkillError('MODEL_ERROR', 'The answer was cut off');
+      if (response.stop_reason === 'max_tokens')
+        throw new SkillError('ANSWER_TOO_LONG', 'The answer was too long and got cut off');
       return text;
     },
   };
@@ -220,13 +271,22 @@ function endpointOutput(r: EndpointResponse): string {
   return r.text;
 }
 
+const PLATFORM_FAULTS = new Set(['AI_NOT_CONFIGURED', 'MODEL_BUDGET', 'MODEL_BUSY', 'MODEL_ERROR']);
+
 /** Runs content once. Never throws: failures come back as { ok: false, error }. */
 async function execute(
   engine: SkillEngine,
   c: RunnableContent,
   input: string,
-  meta: { runId: string; test: boolean },
-): Promise<{ ok: boolean; output: string; error: string | null; ms: number }> {
+  meta: { runId: string; test: boolean; paid: boolean },
+): Promise<{
+  ok: boolean;
+  output: string;
+  error: string | null;
+  /** The platform's AI model was at fault, not the skill. */
+  platformFault: boolean;
+  ms: number;
+}> {
   const started = Date.now();
   try {
     let output: string;
@@ -251,12 +311,13 @@ async function execute(
     } else {
       if (!engine.model)
         throw new SkillError('AI_NOT_CONFIGURED', 'No AI model is configured to run skills', 503);
-      output = await engine.model.complete(c.instructions, input);
+      output = await engine.model.complete(c.instructions, input, { paid: meta.paid });
     }
     return {
       ok: true,
       output: output.slice(0, MAX_SKILL_OUTPUT_CHARS),
       error: null,
+      platformFault: false,
       ms: Date.now() - started,
     };
   } catch (err) {
@@ -266,7 +327,13 @@ async function execute(
         : err instanceof Error && err.name === 'TimeoutError'
           ? 'The endpoint did not answer in time'
           : 'The skill could not be reached';
-    return { ok: false, output: '', error: message, ms: Date.now() - started };
+    return {
+      ok: false,
+      output: '',
+      error: message,
+      platformFault: err instanceof SkillError && PLATFORM_FAULTS.has(err.code),
+      ms: Date.now() - started,
+    };
   }
 }
 
@@ -647,6 +714,7 @@ export async function useSkill(
       : await execute(engine, { ...v, slug: skill.slug, secretEnc: skill.secretEnc }, args.input, {
           runId: hold.runId,
           test: false,
+          paid: hold.charge > 0n,
         });
 
   await prisma.$transaction(async (tx) => {
@@ -1172,6 +1240,48 @@ export async function publishSkill(
   });
 }
 
+export interface SkillImportResult {
+  added: { id: string; slug: string; live: boolean }[];
+  /** Addresses that already exist, here or at another seller; nothing about them changes. */
+  skipped: string[];
+}
+
+/** Adds every skill in an import file with its tests, and lists them when `publish` is set. */
+export async function importSkills(
+  prisma: PrismaClient,
+  encryptionKey: Buffer,
+  input: { projectId: string; file: SkillImport; publish: boolean },
+): Promise<SkillImportResult> {
+  const result: SkillImportResult = { added: [], skipped: [] };
+  for (const s of input.file.skills) {
+    // All of one skill or nothing, so a file can be imported again after a problem.
+    const id = await prisma
+      .$transaction(async (tx) => {
+        const { skill } = await saveSkillDraft(tx, encryptionKey, {
+          projectId: input.projectId,
+          slug: s.slug,
+          draft: s.draft,
+        });
+        for (const t of s.tests)
+          await addSkillTest(tx, { skillId: skill.id, source: 'SELLER', ...t });
+        return skill.id;
+      })
+      .catch((e: unknown) => {
+        if (e instanceof SkillError && e.code === 'SLUG_TAKEN') return null;
+        throw e;
+      });
+    if (!id) {
+      result.skipped.push(s.slug);
+      continue;
+    }
+    // An endpoint skill waits: its seller has to set up the signing secret first.
+    const live = input.publish && s.draft.kind === 'INSTRUCTIONS';
+    if (live) await publishSkill(prisma, { projectId: input.projectId, skillId: id });
+    result.added.push({ id, slug: s.slug, live });
+  }
+  return result;
+}
+
 export async function unlistSkill(db: Tx, projectId: string, skillId: string): Promise<void> {
   const res = await db.skill.updateMany({
     where: { id: skillId, projectId, status: 'LIVE' },
@@ -1261,8 +1371,15 @@ export async function runSkillChecks(
       },
     });
   }
+  // Set when the platform's own AI model failed: that must not count against the skill.
+  let platformError: string | null = null;
   const results = await pool(s.tests, 4, async (t): Promise<CheckResultRow> => {
-    const r = await execute(engine, content, t.input, { runId: `${run.id}:${t.id}`, test: true });
+    const r = await execute(engine, content, t.input, {
+      runId: `${run.id}:${t.id}`,
+      test: true,
+      paid: false,
+    });
+    if (r.platformFault) platformError ??= r.error;
     const checks = parseChecks(t.checks);
     const graded = r.ok ? gradeOutput(checks, r.output, r.ms) : null;
     return {
@@ -1277,6 +1394,13 @@ export async function runSkillChecks(
       output: r.output.slice(0, 1000),
     };
   });
+  // `as`: TypeScript does not see the assignment inside the callback above.
+  const couldNotRun = platformError as string | null;
+  if (couldNotRun)
+    return prisma.skillCheckRun.update({
+      where: { id: run.id },
+      data: { finishedAt: new Date(), error: couldNotRun },
+    });
   const hidden = results.filter((r) => r.hidden);
   return prisma.skillCheckRun.update({
     where: { id: run.id },
@@ -1291,7 +1415,43 @@ export async function runSkillChecks(
   });
 }
 
-/** Worker: re-checks live skills whose last check of the live version is older than a day. */
+/** Whether a project may start another check run now (they cost the platform model time). */
+export async function canStartCheck(db: Tx, projectId: string, now = new Date()): Promise<boolean> {
+  const today = await db.skillCheckRun.count({
+    where: { skill: { projectId }, startedAt: { gte: new Date(now.getTime() - DAY_MS) } },
+  });
+  return today < MAX_CHECK_RUNS_PER_DAY;
+}
+
+/**
+ * Worker: ends runs that were cut off before they settled (the host stopped the request), so
+ * the buyer gets the held charge or free try back. Finished runs are either ok or have an error.
+ */
+export async function releaseStuckRuns(prisma: PrismaClient, now = new Date()): Promise<number> {
+  const stuck = await prisma.skillRun.findMany({
+    where: { ok: false, error: null, createdAt: { lt: new Date(now.getTime() - CHECK_STALE_MS) } },
+    select: { id: true },
+    take: 200,
+  });
+  let released = 0;
+  for (const { id } of stuck) {
+    released += await prisma.$transaction(async (tx) => {
+      const r = await tx.skillRun.updateMany({
+        where: { id, ok: false, error: null },
+        data: { error: 'The run was cut off', chargedMicros: 0n, trial: false },
+      });
+      if (r.count > 0)
+        await tx.creditEntry.deleteMany({ where: { skillRunId: id, kind: 'CHARGE' } });
+      return r.count;
+    });
+  }
+  return released;
+}
+
+/**
+ * Worker: re-checks live skills whose last check of the live version is too old: a day for
+ * endpoints, six days for instructions.
+ */
 export async function checkDueSkills(
   prisma: PrismaClient,
   engine: SkillEngine,
@@ -1300,16 +1460,23 @@ export async function checkDueSkills(
   const now = opts.now ?? new Date();
   const live = await prisma.skill.findMany({
     where: { status: 'LIVE', liveVersionId: { not: null } },
-    select: { id: true, liveVersionId: true },
+    select: { id: true, liveVersionId: true, liveVersion: { select: { kind: true } } },
   });
   let done = 0;
   for (const s of live) {
     if (done >= (opts.limit ?? 5)) break;
+    const instructions = s.liveVersion?.kind === 'INSTRUCTIONS';
+    if (instructions && !engine.model) continue;
+    const ago = (ms: number) => new Date(now.getTime() - ms);
     const recent = await prisma.skillCheckRun.findFirst({
       where: {
         versionId: s.liveVersionId,
         OR: [
-          { finishedAt: { gte: new Date(now.getTime() - DAY_MS) } },
+          {
+            error: null,
+            finishedAt: { gte: ago(instructions ? RECHECK_INSTRUCTIONS_MS : RECHECK_ENDPOINT_MS) },
+          },
+          { error: { not: null }, finishedAt: { gte: ago(RECHECK_AFTER_ERROR_MS) } },
           { finishedAt: null, startedAt: { gte: new Date(now.getTime() - CHECK_STALE_MS) } },
         ],
       },

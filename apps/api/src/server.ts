@@ -1,5 +1,6 @@
 import {
   claudeSkillModel,
+  dailyModelBudget,
   createPrisma,
   endpointPoster,
   loadEncryptionKey,
@@ -56,7 +57,11 @@ if (!bondedChain) logger.warn('Guarantee contracts not configured: receipts and 
 
 const skillEngine: SkillEngine = {
   model: env.SKILLS_ANTHROPIC_API_KEY
-    ? claudeSkillModel({ apiKey: env.SKILLS_ANTHROPIC_API_KEY, model: env.SKILLS_MODEL })
+    ? claudeSkillModel({
+        apiKey: env.SKILLS_ANTHROPIC_API_KEY,
+        model: env.SKILLS_MODEL,
+        budget: dailyModelBudget(prisma, env.SKILLS_DAILY_BUDGET_USD),
+      })
     : null,
   post: endpointPoster({ allowPrivate: env.WEBHOOK_ALLOW_PRIVATE_URLS }),
   encryptionKey,

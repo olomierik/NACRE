@@ -1,8 +1,9 @@
 import 'server-only';
 import { lookup } from 'node:dns/promises';
-import { isPublicAddress, validateOutboundUrl, type SkillBadge } from '@aetherpay/core';
+import { isPublicAddress, parseUsd, validateOutboundUrl, type SkillBadge } from '@aetherpay/core';
 import {
   claudeSkillModel,
+  dailyModelBudget,
   endpointPoster,
   loadEncryptionKey,
   type SkillEngine,
@@ -17,13 +18,22 @@ export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'https://api.privex.w
 /** The one link that gives Claude (or any MCP client) the whole marketplace. */
 export const CONNECTOR_URL = `${API_URL}/mcp/skills`;
 
+/** Most the Claude key may cost per 24 hours (shared with the API, through the database). */
+export const DAILY_MODEL_BUDGET = parseUsd(process.env.SKILLS_DAILY_BUDGET_USD ?? '5');
+
 let engine: SkillEngine | undefined;
 /** Runs skills from the website ("Try it", the seller's draft checks). */
 export function skillEngine(): SkillEngine {
   const key = process.env.SKILLS_ANTHROPIC_API_KEY;
   engine ??= {
     model: key
-      ? claudeSkillModel({ apiKey: key, model: process.env.SKILLS_MODEL ?? 'claude-opus-5-5' })
+      ? claudeSkillModel({
+          apiKey: key,
+          model: process.env.SKILLS_MODEL ?? 'claude-opus-5-5',
+          budget: dailyModelBudget(prisma, DAILY_MODEL_BUDGET),
+          // Netlify ends a request after 60 seconds.
+          timeoutMs: 45_000,
+        })
       : null,
     post: endpointPoster({ allowPrivate: process.env.WEBHOOK_ALLOW_PRIVATE_URLS === 'true' }),
     encryptionKey: loadEncryptionKey(),

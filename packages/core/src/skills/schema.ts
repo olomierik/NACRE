@@ -154,6 +154,29 @@ export const skillTestSchema = z
 export type SkillTestDef = z.output<typeof skillTestSchema>;
 export type SkillTestInput = z.input<typeof skillTestSchema>;
 
+/**
+ * A file of skills a seller writes elsewhere and imports in one go:
+ * `{ "skills": [{ "slug": …, "draft": { … }, "tests": [ … ] }] }`.
+ */
+export const skillImportSchema = z
+  .object({
+    skills: z
+      .array(
+        z
+          .object({
+            slug: skillSlugSchema,
+            draft: skillDraftSchema,
+            tests: z.array(skillTestSchema).min(1).max(15),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(20)
+      .refine((s) => new Set(s.map((x) => x.slug)).size === s.length, 'two skills share a slug'),
+  })
+  .strict();
+export type SkillImport = z.output<typeof skillImportSchema>;
+
 /** Plain-English description of a check, for listings and the seller console. */
 export function describeCheck(c: SkillCheck): string {
   const q = (v: string) => `“${v}”`;

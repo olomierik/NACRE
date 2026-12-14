@@ -42,7 +42,7 @@ export function CreateProjectForm({ action }: { action: Action }) {
   const [state, formAction, pending] = useActionState(action, {});
   return (
     <form action={formAction} className="flex flex-wrap items-end gap-3">
-      <div className="min-w-64 flex-1 space-y-1.5">
+      <div className="min-w-[min(16rem,100%)] flex-1 space-y-1.5">
         <Label htmlFor="name">Project name</Label>
         <Input
           id="name"

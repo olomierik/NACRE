@@ -919,6 +919,18 @@ model SkillCheckRun {
   @@index([skillId, startedAt])
 }
 
+/// One call to the platform's AI model, for the platform-wide daily budget.
+model SkillModelCall {
+  id         String   @id @default(cuid())
+  /// Highest possible cost until the call ends, then what it used (an estimate at list prices).
+  costMicros BigInt
+  /// True when a buyer paid for the run; free tries and checks may use only half the budget.
+  paid       Boolean
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 enum SkillRunMode {
   /// The skill was executed (seller endpoint or the platform's model).
   RUN

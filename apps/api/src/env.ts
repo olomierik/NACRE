@@ -1,3 +1,4 @@
+import { parseUsd, usdAmountSchema } from '@aetherpay/core';
 import { z } from 'zod';
 
 const bool = z
@@ -58,7 +59,9 @@ const envSchema = z.object({
   SKILLS_ANTHROPIC_API_KEY: z.string().min(1).optional(),
   /** Model that runs instruction skills on the website, extension and checks. */
   SKILLS_MODEL: z.string().min(1).default('claude-opus-5-5'),
-  /** Run the daily skill re-check worker here (one instance only). */
+  /** Most the Claude key may cost per 24 hours, in USD (shared with the dashboard). */
+  SKILLS_DAILY_BUDGET_USD: usdAmountSchema.default('5').transform(parseUsd),
+  /** Run the skill re-check worker here (one instance only). */
   RUN_SKILL_WORKER: z
     .enum(['true', 'false', '1', '0'])
     .default('true')

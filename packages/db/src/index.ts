@@ -24,4 +24,5 @@ export type {
 } from './bonded-chain.js';
 export * from './guarantees.js';
 export * from './skills.js';
+export * from './skill-budget.js';
 export * from './oauth.js';

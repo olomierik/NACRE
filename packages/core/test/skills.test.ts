@@ -12,6 +12,7 @@ import {
   skillBadge,
   skillDraftSchema,
   skillFingerprint,
+  skillImportSchema,
   skillTestSchema,
   splitCharge,
   untrustedSkillOutput,
@@ -130,6 +131,23 @@ describe('grading', () => {
     expect(
       skillTestSchema.parse({ name: 't', input: 'x', checks: [{ type: 'json_valid' }] }).hidden,
     ).toBe(false);
+  });
+});
+
+describe('import file', () => {
+  const tests = [{ name: 'total', input: 'x', checks: [{ type: 'json_valid' as const }] }];
+
+  it('reads skills with their tests and fills in defaults', () => {
+    const file = skillImportSchema.parse({ skills: [{ slug: 'invoice-json', draft, tests }] });
+    expect(file.skills[0]?.draft.freeTrialRuns).toBe(3);
+    expect(file.skills[0]?.tests[0]?.hidden).toBe(false);
+  });
+
+  it('refuses a skill without tests, a repeated address and unknown fields', () => {
+    const one = { slug: 'invoice-json', draft, tests };
+    expect(skillImportSchema.safeParse({ skills: [{ ...one, tests: [] }] }).success).toBe(false);
+    expect(skillImportSchema.safeParse({ skills: [one, one] }).success).toBe(false);
+    expect(skillImportSchema.safeParse({ skills: [{ ...one, live: true }] }).success).toBe(false);
   });
 });
 

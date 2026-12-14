@@ -1,7 +1,8 @@
 'use client';
 
 /**
- * Privy: sign in with an email or Google and get a wallet (https://docs.privy.io). Loaded only
+ * Privy: sign in with Google or an email and get a wallet, or connect your own
+ * (https://docs.privy.io). Loaded only
  * when it is used, and only if NEXT_PUBLIC_PRIVY_APP_ID is set. Signing in to this site is
  * still our own SIWE check on the server; Privy only provides the wallet that signs.
  */
@@ -36,17 +37,22 @@ interface Request {
 type PrivyChain = NonNullable<PrivyClientConfig['defaultChain']>;
 
 const CONFIG: PrivyClientConfig = {
-  // Extension and phone wallets have their own buttons in the connect window.
-  loginMethods: ['email', 'google'],
-  appearance: { theme: 'dark', accentColor: '#22d3ee' },
+  loginMethods: ['google', 'email', 'wallet'],
+  appearance: {
+    theme: '#0b1215',
+    accentColor: '#5fdcec',
+    logo: '/icons/icon-192.png',
+    landingHeader: 'Open Privex',
+    walletList: ['detected_ethereum_wallets', 'metamask', 'rainbow', 'wallet_connect'],
+  },
   embeddedWallets: { ethereum: { createOnLogin: 'users-without-wallets' } },
   defaultChain: base as PrivyChain,
   supportedChains: [base, baseSepolia, arbitrum, mainnet] as PrivyChain[],
 };
 
 function Bridge({ request }: { request: Request }) {
-  const { ready, authenticated, logout } = usePrivy();
-  const { wallets } = useWallets();
+  const { ready, authenticated, user, logout } = usePrivy();
+  const { wallets, ready: walletsReady } = useWallets();
   const { login } = useLogin({
     onError: (code) => {
       const reason: string = code;
@@ -84,11 +90,21 @@ function Bridge({ request }: { request: Request }) {
     }
     if (p.step !== 'asked' || !authenticated) return;
     // Privy makes the wallet right after the first sign-in, so it can arrive a moment later.
-    const wallet = wallets.find((w) => w.walletClientType === 'privy');
-    if (!wallet) return;
+    // Someone who signed in with their own wallet gets that one, not another in the browser.
+    const own = user?.wallet?.address.toLowerCase();
+    const wallet =
+      wallets.find((w) => w.walletClientType === 'privy') ??
+      wallets.find((w) => w.address.toLowerCase() === own);
+    if (!wallet) {
+      if (request.mode === 'use' && walletsReady && own) {
+        p.step = 'done';
+        request.reject(new Error('Your wallet is locked or disconnected. Unlock it and retry.'));
+      }
+      return;
+    }
     p.step = 'done';
     wallet.getEthereumProvider().then(request.resolve, request.reject);
-  }, [request, ready, authenticated, wallets, login, logout]);
+  }, [request, ready, authenticated, user, wallets, walletsReady, login, logout]);
 
   return null;
 }
