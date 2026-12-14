@@ -61,7 +61,7 @@ export default async function SkillPage({ params }: { params: Promise<{ slug: st
         <Stat
           label="Real use, 30 days"
           value={s.usage30d.successPct === null ? '–' : `${String(s.usage30d.successPct)}%`}
-          hint={`${String(s.usage30d.runs)} runs${s.usage30d.avgMs ? ` · avg ${String(Math.round(s.usage30d.avgMs))} ms` : ''}`}
+          hint={`${String(s.usage30d.runs)} ${s.usage30d.runs === 1 ? 'run' : 'runs'} by others${s.usage30d.avgMs ? ` · avg ${String(Math.round(s.usage30d.avgMs))} ms` : ''}`}
         />
         <Stat
           label="Price"

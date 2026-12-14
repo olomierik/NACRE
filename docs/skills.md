@@ -59,7 +59,9 @@ The platform never takes a seller's word for how good a skill is.
    and input hint). An update gets a new version and a new fingerprint, so a seller cannot
    change what a skill does under a version buyers already tried.
 6. Real use is measured first-hand: every run goes through the platform, so success rate and
-   speed on the scorecard are observed, not reported.
+   speed on the scorecard are observed, not reported. Runs from the seller's own project, or from
+   any project that shares a member with it, are left out of the counts, the success rate and the
+   badge. A seller using a second, unlinked account is not caught by this.
 
 ## 4. Money
 
