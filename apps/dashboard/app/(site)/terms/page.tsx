@@ -8,11 +8,33 @@ export const metadata: Metadata = { title: 'Terms of service' };
 const SECTIONS: { title: string; body: React.ReactNode }[] = [
   {
     title: `What ${BRAND} is`,
-    body: `${BRAND} is software for x402 pay-per-call APIs: it checks what an AI agent may spend against limits you set, and it runs Bonded API Guarantees, where API providers back service promises with their own USDC bond and buyers are paid from it when a promise is broken. It is non-custodial: we never hold your funds, private keys or recovery phrases. Payments, bonds and claims are signed by wallets you control and settle on public blockchains.`,
+    body: `${BRAND} runs a marketplace for AI skills, software that limits what an AI agent may spend, and a pilot of API guarantees backed by a seller’s own bond. We never hold your private keys or recovery phrases. We do hold one kind of balance for you: prepaid skills credit and the earnings of skill sellers, described below. Every other payment is signed by a wallet you control and settles on a public blockchain.`,
   },
   {
     title: 'Your account',
     body: 'You sign in with a wallet. You are responsible for that wallet, its keys and everything signed with it, and for the agents and API keys you create. Keep agent keys secret; revoke any you think leaked.',
+  },
+  {
+    title: 'Skills: buying',
+    body: 'You add skills credit by sending USDC to our address; we hold it and record it as a US dollar balance on your project. Credit pays for skills only, earns no interest and is not a bank deposit. Each paid use takes the price shown on the skill. A run that fails with an error is not charged. A skill can finish and still be wrong: test results describe past runs and promise nothing about yours, so check results that matter. Top-ups are final once confirmed on chain, except where the law requires a refund.',
+  },
+  {
+    title: 'Skills: selling',
+    body: 'You keep the rights to your skill and let us run, test, show and sell it. You must have the right to sell it, describe it honestly, and keep it free of harmful or hidden instructions. You earn 85% of each paid use and we keep 15%. You can ask to withdraw earnings from $10, in USDC on Base; we check each request and send it by hand. You are responsible for your own taxes. We may take a skill down that fails its tests, misleads buyers or breaks these terms.',
+  },
+  {
+    title: 'What AI providers see',
+    body: (
+      <>
+        When a skill runs on our website or in our browser extension, your input goes to Anthropic,
+        whose Claude model does the work, or to the seller&rsquo;s own server if the skill runs
+        there. Each skill page says which. See the{' '}
+        <Link href="/privacy" className="text-[var(--l-cyan)] hover:underline">
+          privacy policy
+        </Link>
+        .
+      </>
+    ),
   },
   {
     title: 'Limits and their effect',
@@ -22,9 +44,10 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
     title: 'Bonded guarantees',
     body: (
       <>
-        A guarantee is a promise made by the API provider, backed by the provider&rsquo;s own bond
-        and paid as service credits under the published rules: results come from independent
-        monitors and signed receipts, wait 24 hours for disputes, and can be claimed for 90 days.
+        This is a pilot on a test network. A guarantee is a promise made by the API provider, backed
+        by the provider&rsquo;s own bond and paid as service credits under the published rules:
+        results come from independent monitors and signed receipts, wait 24 hours for disputes, and
+        can be claimed for 90 days.
         {BRAND} does not sell insurance, does not guarantee any API itself, and does not decide
         disputes, which go to an arbitrator multisig. Payouts are limited to the bond and to each
         epoch&rsquo;s cap. Reliability scores describe the past. See{' '}
@@ -61,7 +84,7 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
   },
   {
     title: 'Email and Google sign-in',
-    body: 'If you connect with an email or Google account, Privy (privy.io) creates and protects that wallet and holds the email address. Privex Labs receives only the wallet address.',
+    body: 'If you sign in with Google, an email or a wallet through Privy (privy.io), Privy handles that sign-in, protects any wallet it makes for you and holds the email address. Privex Labs receives only the wallet address.',
   },
   {
     title: 'Software credits',
@@ -91,14 +114,14 @@ export default function Terms() {
     <PublicPage
       label="Legal"
       title="Terms of service"
-      intro={<>Last updated 13 December 2026.</>}
-      width="max-w-3xl"
+      intro={<>Last updated 14 December 2026.</>}
+      width="max-w-[780px]"
     >
-      <div className="space-y-6">
+      <div className="space-y-9">
         {SECTIONS.map((s) => (
           <section key={s.title}>
-            <h2 className="text-lg font-semibold">{s.title}</h2>
-            <div className="mt-1 text-sm leading-relaxed text-[var(--l-dim)]">{s.body}</div>
+            <h2 className="text-[23px]">{s.title}</h2>
+            <div className="mt-2 text-[16px] leading-relaxed text-[var(--l-dim)]">{s.body}</div>
           </section>
         ))}
       </div>

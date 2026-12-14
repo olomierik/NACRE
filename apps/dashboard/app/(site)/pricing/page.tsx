@@ -1,6 +1,5 @@
 import {
   BOND_FEE_BPS_PER_YEAR,
-  BRAND,
   COVERED_VOLUME_FEE_BPS,
   DISPUTE_FEE_MICROS,
   MONITORING_PLAN_MICROS,
@@ -13,6 +12,30 @@ import Link from 'next/link';
 import { PublicPage } from '@/components/public-page';
 
 export const metadata: Metadata = { title: 'Pricing' };
+
+const SKILLS = [
+  {
+    label: 'Use skills',
+    price: 'Per use',
+    text: 'Each skill shows its price. Most start with free tries, and a failed run is free.',
+    href: '/skills',
+    go: 'Browse skills',
+  },
+  {
+    label: 'Sell skills',
+    price: 'You keep 85%',
+    text: 'Listing and testing are free. We take 15% of a paid use and nothing otherwise.',
+    href: '/go/skills',
+    go: 'Sell a skill',
+  },
+  {
+    label: 'Connect Claude',
+    price: 'Free',
+    text: 'The connector costs nothing. You only pay for the skills Claude uses for you.',
+    href: '/go/connect',
+    go: 'Connect Claude',
+  },
+];
 
 export default function Pricing() {
   const pro = (Number(PRO_MONTHLY_MICROS) / 1e6).toFixed(0);
@@ -35,84 +58,85 @@ export default function Pricing() {
   return (
     <PublicPage
       label="Pricing"
-      title="Start free. Pay when your agents do real work."
-      intro={
-        <>
-          Pro is paid in USDC from your own wallet, on Base or Arbitrum: no card, no subscription to
-          cancel. Each payment adds whole months. {BRAND} never holds your funds or keys.
-        </>
-      }
-      width="max-w-5xl"
+      title="Pay for what you use"
+      intro="Skills are priced per use and paid from a balance you top up with USDC. There is no card and no subscription to cancel."
     >
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-3">
+        {SKILLS.map((s) => (
+          <Link key={s.label} href={s.href} className="panel lift flex flex-col p-7">
+            <span className="hud-label">{s.label}</span>
+            <span className="mt-3 block font-[family-name:var(--font-display)] text-[32px] leading-tight font-[350] tracking-[-0.02em]">
+              {s.price}
+            </span>
+            <span className="mt-3 mb-6 block leading-relaxed text-[var(--l-dim)]">{s.text}</span>
+            <span className="mt-auto text-[var(--l-cyan)]">{s.go} →</span>
+          </Link>
+        ))}
+      </div>
+
+      <h2 className="mt-20 text-[34px] leading-tight">Plans for agent spending limits</h2>
+      <p className="mt-3 max-w-[60ch] text-[17px] text-[var(--l-dim)]">
+        For teams whose AI agents pay for APIs. Pro is paid from your own wallet, on Base or
+        Arbitrum, and each payment adds whole months.
+      </p>
+      <div className="mt-8 grid gap-4 md:grid-cols-2">
         {plans.map((p) => (
           <div
             key={p.id}
-            className={`panel p-7 ${p.id === 'PRO' ? 'border-[var(--l-cyan)]/60 shadow-[0_0_60px_-30px_var(--l-cyan)]' : ''}`}
+            className={`panel flex flex-col p-8 ${p.id === 'PRO' ? 'bg-[var(--l-raised)]' : ''}`}
           >
-            <p className="hud-label">{p.name}</p>
-            <p className="mt-3">
-              <span className="font-mono text-5xl font-semibold">{p.price}</span>{' '}
-              <span className="text-sm text-[var(--l-dim)]">{p.per}</span>
+            <p className="text-lg">{p.name}</p>
+            <p className="mt-3 flex items-baseline gap-2.5">
+              <span className="font-[family-name:var(--font-display)] text-[56px] leading-none font-[350] tracking-[-0.03em]">
+                {p.price}
+              </span>
+              <span className="text-[var(--l-dim)]">{p.per}</span>
             </p>
-            <ul className="mt-6 space-y-2 text-sm">
+            <ul className="mt-7 mb-8 space-y-2.5 text-[15px]">
               {PLAN_FEATURES[p.id].map((f) => (
-                <li key={f} className="flex gap-2">
-                  <Check className="mt-0.5 size-4 shrink-0 text-[var(--l-cyan)]" aria-hidden />
+                <li key={f} className="flex gap-2.5">
+                  <Check className="mt-1 size-4 shrink-0 text-[var(--l-green)]" aria-hidden />
                   {f}
                 </li>
               ))}
             </ul>
             <Link
               href={p.cta.href}
-              className={`mt-7 inline-flex w-full justify-center rounded-lg px-4 py-2.5 text-sm font-semibold ${
-                p.id === 'PRO'
-                  ? 'bg-[var(--l-cyan)] text-[#04060c] hover:bg-white'
-                  : 'border border-[var(--l-line)] hover:border-[var(--l-cyan)]'
-              }`}
+              className={`btn mt-auto w-full ${p.id === 'PRO' ? 'btn-solid' : 'btn-line'}`}
             >
               {p.cta.label}
             </Link>
           </div>
         ))}
       </div>
-      <div className="panel mt-8 p-6 text-sm text-[var(--l-dim)]">
-        <p className="font-medium text-[var(--l-text)]">Bonded guarantees</p>
-        <p className="mt-1">
-          Buyers never pay for guarantees: payouts and claims are free. Providers will pay the fees
-          below once the pilot shows that bonded APIs win more agent calls; during the Base Sepolia
-          pilot they are all off.
-        </p>
-        <ul className="mt-4 grid gap-2 sm:grid-cols-2">
-          {[
-            [
-              `${(COVERED_VOLUME_FEE_BPS / 100).toFixed(2)}%`,
-              'of payments to a bonded endpoint (covered volume), at each epoch close',
-            ],
-            [
-              `${String(BOND_FEE_BPS_PER_YEAR / 100)}% a year`,
-              'on the locked bond, charged monthly',
-            ],
-            [
-              `$${String(Number(MONITORING_PLAN_MICROS) / 1e6)} a month`,
-              'per endpoint for the monitoring plan: alerts and detailed dashboards',
-            ],
-            [
-              `$${String(Number(DISPUTE_FEE_MICROS) / 1e6)}`,
-              'per dispute, paid by the losing side',
-            ],
-          ].map(([price, what]) => (
-            <li key={what} className="flex gap-2">
-              <span className="w-28 shrink-0 font-mono text-[var(--l-text)]">{price}</span>
-              <span>{what}</span>
-            </li>
-          ))}
-        </ul>
-        <p className="mt-4 text-xs">
-          On-chain fees have hard upper limits written into the contracts. The marketplace, the
-          reliability pages and the MCP server&rsquo;s public tools are free.
-        </p>
-      </div>
+
+      <h2 className="mt-20 text-[34px] leading-tight">Bonded API pilot</h2>
+      <p className="mt-3 max-w-[60ch] text-[17px] text-[var(--l-dim)]">
+        Everything is free while the pilot runs on a test network. Buyers will never pay. Sellers
+        would later pay these fees:
+      </p>
+      <dl className="mt-8 divide-y divide-[var(--l-line)] border-y border-[var(--l-line)]">
+        {[
+          [
+            `${(COVERED_VOLUME_FEE_BPS / 100).toFixed(2)}%`,
+            'of payments to a bonded endpoint, at the close of each hour',
+          ],
+          [`${String(BOND_FEE_BPS_PER_YEAR / 100)}% a year`, 'on the locked bond, charged monthly'],
+          [
+            `$${String(Number(MONITORING_PLAN_MICROS) / 1e6)} a month`,
+            'per endpoint for monitoring: alerts and detailed dashboards',
+          ],
+          [
+            `$${String(Number(DISPUTE_FEE_MICROS) / 1e6)}`,
+            'per dispute, paid by the side that loses',
+          ],
+        ].map(([price, what]) => (
+          <div key={what} className="grid gap-1 py-4 sm:grid-cols-[180px_1fr]">
+            <dt className="font-mono">{price}</dt>
+            <dd className="text-[var(--l-dim)]">{what}</dd>
+          </div>
+        ))}
+      </dl>
     </PublicPage>
   );
 }

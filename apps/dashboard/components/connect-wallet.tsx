@@ -23,12 +23,11 @@ import { getSignInNonce, signInWithWallet } from '@/actions/wallet';
 import {
   connectPhoneWallet,
   connectPrivyWallet,
-  PHONE_WALLETS,
-  PRIVY,
   rememberSigner,
   resumePrivyWallet,
   returningFromGoogle,
 } from '@/lib/browser-wallet';
+import { PHONE_WALLETS, PRIVY } from '@/lib/wallet-options';
 import { forgetWallet, storedWallet, unlockWallet } from '@/lib/local-wallet';
 
 /** Several connect buttons can be on a page; only one finishes a sign-in from Google. */
@@ -123,6 +122,10 @@ function personalSign(provider: Eip1193, message: string, address: string): Prom
   }) as Promise<string>;
 }
 
+function loadPrivy() {
+  if (PRIVY) void import('@/lib/privy-wallet').catch(() => undefined);
+}
+
 function field(v: FormDataEntryValue | null): string {
   return typeof v === 'string' ? v : '';
 }
@@ -138,14 +141,17 @@ export function ConnectWallet({
   label = 'Connect wallet',
   className = '',
   next,
+  direct = false,
 }: {
   label?: string;
   className?: string;
+  /** Open Privy (Google, email or a wallet) at once; every other way stays one click away. */
+  direct?: boolean;
   /** Path to open after connecting (defaults to /projects). */
   next?: string | undefined;
 }) {
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState<'list' | 'unlock' | 'sign'>('list');
+  const [view, setView] = useState<'list' | 'unlock' | 'sign' | 'privy'>('list');
   const wallets = useWallets();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -164,7 +170,7 @@ export function ConnectWallet({
     // Load the passkey wallet now, so its first pop-up opens straight from the click.
     void import('@coinbase/wallet-sdk').catch(() => undefined);
     // Privy is large: start loading it before it is chosen.
-    if (PRIVY) void import('@/lib/privy-wallet').catch(() => undefined);
+    loadPrivy();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
@@ -181,7 +187,7 @@ export function ConnectWallet({
         const r = await signInWithWallet(message, signature, next);
         // Only reached when the sign-in was refused: the nonce may be spent, so start over.
         setPending(null);
-        setView('list');
+        setView((v) => (v === 'privy' ? v : 'list'));
         setError(r.error);
         setBusy(null);
       });
@@ -226,6 +232,8 @@ export function ConnectWallet({
 
   // Google left this page and came back: open the window again and finish signing in.
   const resume = useRef(false);
+  /** Set by a click on a `direct` button: start Privy once the window is open. */
+  const straight = useRef(false);
   useEffect(() => {
     if (googleHandled || !returningFromGoogle()) return;
     googleHandled = true;
@@ -234,9 +242,15 @@ export function ConnectWallet({
   }, []);
   // After the effect above that starts a fresh attempt whenever the window opens.
   useEffect(() => {
-    if (!open || !resume.current) return;
-    resume.current = false;
-    void viaProvider('privy', resumePrivyWallet);
+    if (!open) return;
+    if (resume.current) {
+      resume.current = false;
+      setView('privy');
+      void viaProvider('privy', resumePrivyWallet);
+    } else if (straight.current) {
+      straight.current = false;
+      void viaProvider('privy', connectPrivyWallet);
+    }
   });
 
   /**
@@ -281,24 +295,25 @@ export function ConnectWallet({
   }
 
   const row =
-    'flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-left text-sm transition-colors hover:border-[#22d3ee] disabled:opacity-60';
+    'flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-left text-sm transition-colors hover:border-[#5fdcec] disabled:opacity-60';
   const input =
-    'w-full rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-sm text-white placeholder:text-[#5b6487] focus:border-[#22d3ee] focus:outline-none';
-  const primary =
-    'flex w-full items-center justify-center gap-2 rounded-lg bg-[#22d3ee] px-4 py-2.5 text-sm font-semibold text-[#04060c] hover:bg-white disabled:opacity-60';
+    'w-full rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-sm text-white placeholder:text-[#74878d] focus:border-[#5fdcec] focus:outline-none';
+  const primary = 'btn btn-solid w-full';
 
   return (
     <>
       <button
         type="button"
+        onPointerEnter={direct ? loadPrivy : undefined}
         onClick={() => {
-          setView('list');
+          straight.current = direct && PRIVY;
+          setView(direct && PRIVY ? 'privy' : 'list');
           setError(null);
           setOpen(true);
         }}
         className={className}
       >
-        <Wallet className="size-4" aria-hidden />
+        {direct ? null : <Wallet className="size-4" aria-hidden />}
         {label}
       </button>
       {/* In <body>, so the window covers the sidebar and the page alike. */}
@@ -313,14 +328,16 @@ export function ConnectWallet({
                 if (e.target === e.currentTarget) setOpen(false);
               }}
             >
-              <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-2xl border border-white/10 bg-[#070b18] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:rounded-2xl sm:p-6 text-left text-[#e6e9f5] shadow-[0_0_80px_-20px_rgba(34,211,238,0.5)]">
+              <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-2xl border border-white/10 bg-[#0b1215] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:rounded-2xl sm:p-6 text-left text-[#eef4f4] shadow-[0_0_80px_-20px_rgba(34,211,238,0.5)]">
                 <div className="flex items-center justify-between">
                   <h2 id="connect-title" className="text-lg font-semibold">
                     {view === 'unlock'
                       ? 'Unlock your browser wallet'
                       : view === 'sign'
                         ? 'Wallet connected'
-                        : 'Connect a wallet'}
+                        : view === 'privy'
+                          ? `Open ${BRAND}`
+                          : 'Connect a wallet'}
                   </h2>
                   <button
                     type="button"
@@ -328,7 +345,7 @@ export function ConnectWallet({
                     onClick={() => {
                       setOpen(false);
                     }}
-                    className="rounded-md p-1 text-[#8a93b2] hover:text-white"
+                    className="rounded-md p-1 text-[#93a5aa] hover:text-white"
                   >
                     <X className="size-4" />
                   </button>
@@ -336,9 +353,9 @@ export function ConnectWallet({
 
                 {view === 'sign' && pending ? (
                   <div className="mt-1 space-y-4">
-                    <p className="text-sm text-[#8a93b2]">
+                    <p className="text-sm text-[#93a5aa]">
                       One last step: sign a free message to prove{' '}
-                      <span className="font-mono text-[#e6e9f5]">
+                      <span className="font-mono text-[#eef4f4]">
                         {pending.address.slice(0, 6)}…{pending.address.slice(-4)}
                       </span>{' '}
                       is yours. It sends no transaction.
@@ -368,16 +385,51 @@ export function ConnectWallet({
                         setPending(null);
                         setView('list');
                       }}
-                      className="block text-sm text-[#8a93b2] hover:text-white"
+                      className="block text-sm text-[#93a5aa] hover:text-white"
                     >
                       ← Other ways to connect
                     </button>
                   </div>
                 ) : null}
 
+                {view === 'privy' ? (
+                  <div className="mt-2 space-y-4">
+                    <p className="text-sm text-[#93a5aa]" role="status">
+                      {busy !== null
+                        ? 'Continue in the Privy window: Google, email or your own wallet. Then approve one free signature.'
+                        : 'Sign in with Google, an email or your own wallet.'}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => {
+                        void viaProvider('privy', connectPrivyWallet);
+                      }}
+                      className={primary}
+                    >
+                      {busy !== null ? (
+                        <Loader2 className="size-4 animate-spin" aria-hidden />
+                      ) : null}
+                      {busy !== null ? 'Opening sign-in…' : 'Continue with Privy'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        attempt.current += 1;
+                        setBusy(null);
+                        setError(null);
+                        setView('list');
+                      }}
+                      className="block w-full text-center text-sm text-[#93a5aa] hover:text-white"
+                    >
+                      Passkey, phone wallet and other ways
+                    </button>
+                  </div>
+                ) : null}
+
                 {view === 'list' ? (
                   <>
-                    <p className="mt-1 text-sm text-[#8a93b2]">
+                    <p className="mt-1 text-sm text-[#93a5aa]">
                       No account or password. You sign one free message to prove the wallet is
                       yours.
                     </p>
@@ -387,17 +439,17 @@ export function ConnectWallet({
                       onClick={() => {
                         void viaSmartWallet();
                       }}
-                      className="mt-5 flex w-full items-center gap-3 rounded-xl border border-[#22d3ee]/60 bg-[#22d3ee]/10 px-4 py-3 text-left text-sm transition-colors hover:bg-[#22d3ee]/20 disabled:opacity-60"
+                      className="mt-5 flex w-full items-center gap-3 rounded-xl border border-[#5fdcec]/60 bg-[#5fdcec]/10 px-4 py-3 text-left text-sm transition-colors hover:bg-[#5fdcec]/20 disabled:opacity-60"
                     >
-                      <Fingerprint className="size-7 p-1 text-[#22d3ee]" aria-hidden />
+                      <Fingerprint className="size-7 p-1 text-[#5fdcec]" aria-hidden />
                       <span className="flex-1">
                         <span className="block font-medium">Passkey wallet</span>
-                        <span className="block text-xs text-[#8a93b2]">
+                        <span className="block text-xs text-[#93a5aa]">
                           New to crypto? Create one with Face ID or fingerprint. No seed phrase.
                         </span>
                       </span>
                       {busy === 'smart' ? (
-                        <Loader2 className="size-4 animate-spin text-[#22d3ee]" aria-hidden />
+                        <Loader2 className="size-4 animate-spin text-[#5fdcec]" aria-hidden />
                       ) : null}
                     </button>
                     <ul className="mt-2 space-y-2">
@@ -415,11 +467,11 @@ export function ConnectWallet({
                               // Wallet-provided icon (data URI from the wallet itself, per EIP-6963).
                               <img src={w.info.icon} alt="" className="size-7 rounded-md" />
                             ) : (
-                              <Wallet className="size-7 p-1 text-[#22d3ee]" aria-hidden />
+                              <Wallet className="size-7 p-1 text-[#5fdcec]" aria-hidden />
                             )}
                             <span className="flex-1 font-medium">{w.info.name}</span>
                             {busy === w.info.uuid ? (
-                              <Loader2 className="size-4 animate-spin text-[#22d3ee]" aria-hidden />
+                              <Loader2 className="size-4 animate-spin text-[#5fdcec]" aria-hidden />
                             ) : null}
                           </button>
                         </li>
@@ -434,17 +486,17 @@ export function ConnectWallet({
                             }}
                             className={row}
                           >
-                            <Smartphone className="size-7 p-1 text-[#22d3ee]" aria-hidden />
+                            <Smartphone className="size-7 p-1 text-[#5fdcec]" aria-hidden />
                             <span className="flex-1">
                               <span className="block font-medium">Phone wallet</span>
-                              <span className="block text-xs text-[#8a93b2]">
+                              <span className="block text-xs text-[#93a5aa]">
                                 {busy === 'phone'
                                   ? 'Approve twice on your phone: connect, then sign in.'
                                   : 'MetaMask, Trust Wallet, Rainbow and others. Scan a code, or open the app.'}
                               </span>
                             </span>
                             {busy === 'phone' ? (
-                              <Loader2 className="size-4 animate-spin text-[#22d3ee]" aria-hidden />
+                              <Loader2 className="size-4 animate-spin text-[#5fdcec]" aria-hidden />
                             ) : null}
                           </button>
                         </li>
@@ -459,15 +511,15 @@ export function ConnectWallet({
                             }}
                             className={row}
                           >
-                            <Mail className="size-7 p-1 text-[#a78bfa]" aria-hidden />
+                            <Mail className="size-7 p-1 text-[#ffc27a]" aria-hidden />
                             <span className="flex-1">
-                              <span className="block font-medium">Privy: email or Google</span>
-                              <span className="block text-xs text-[#8a93b2]">
-                                Makes a wallet for your account. No seed phrase, no extension.
+                              <span className="block font-medium">Google, email or wallet</span>
+                              <span className="block text-xs text-[#93a5aa]">
+                                Through Privy. Makes a wallet for you if you have none.
                               </span>
                             </span>
                             {busy === 'privy' ? (
-                              <Loader2 className="size-4 animate-spin text-[#22d3ee]" aria-hidden />
+                              <Loader2 className="size-4 animate-spin text-[#5fdcec]" aria-hidden />
                             ) : null}
                           </button>
                         </li>
@@ -482,10 +534,10 @@ export function ConnectWallet({
                             }}
                             className={row}
                           >
-                            <KeyRound className="size-7 p-1 text-[#8a93b2]" aria-hidden />
+                            <KeyRound className="size-7 p-1 text-[#93a5aa]" aria-hidden />
                             <span className="flex-1">
                               <span className="block font-medium">Browser wallet (old)</span>
-                              <span className="block font-mono text-xs text-[#8a93b2]">
+                              <span className="block font-mono text-xs text-[#93a5aa]">
                                 {stored.address.slice(0, 6)}…{stored.address.slice(-4)} · this
                                 browser
                               </span>
@@ -495,10 +547,10 @@ export function ConnectWallet({
                       ) : null}
                     </ul>
                     {wallets.length === 0 && !PRIVY && !PHONE_WALLETS ? (
-                      <p className="mt-3 text-xs text-[#8a93b2]">
+                      <p className="mt-3 text-xs text-[#93a5aa]">
                         Already use crypto? Install{' '}
                         <a
-                          className="text-[#22d3ee] underline"
+                          className="text-[#5fdcec] underline"
                           href="https://metamask.io/download/"
                           target="_blank"
                           rel="noreferrer"
@@ -507,7 +559,7 @@ export function ConnectWallet({
                         </a>{' '}
                         or{' '}
                         <a
-                          className="text-[#22d3ee] underline"
+                          className="text-[#5fdcec] underline"
                           href="https://rabby.io/"
                           target="_blank"
                           rel="noreferrer"
@@ -528,12 +580,12 @@ export function ConnectWallet({
                       void unlockLegacy(field(new FormData(e.currentTarget).get('password')));
                     }}
                   >
-                    <p className="text-sm text-[#8a93b2]">
+                    <p className="text-sm text-[#93a5aa]">
                       Browser wallets are being retired: they live in this browser only. After
                       signing in, move your funds to a passkey wallet or MetaMask, or import your 12
                       words into one of them.
                     </p>
-                    <p className="font-mono text-sm text-[#8a93b2]">{stored.address}</p>
+                    <p className="font-mono text-sm text-[#93a5aa]">{stored.address}</p>
                     <input
                       name="password"
                       type="password"
@@ -559,7 +611,7 @@ export function ConnectWallet({
                           setView('list');
                         }
                       }}
-                      className="text-xs text-[#8a93b2] underline-offset-2 hover:text-white hover:underline"
+                      className="text-xs text-[#93a5aa] underline-offset-2 hover:text-white hover:underline"
                     >
                       Remove from this browser
                     </button>
@@ -569,7 +621,7 @@ export function ConnectWallet({
                         setError(null);
                         setView('list');
                       }}
-                      className="block text-sm text-[#8a93b2] hover:text-white"
+                      className="block text-sm text-[#93a5aa] hover:text-white"
                     >
                       ← Other ways to connect
                     </button>
@@ -581,7 +633,7 @@ export function ConnectWallet({
                     {error}
                   </p>
                 ) : null}
-                <p className="mt-5 text-[11px] text-[#8a93b2]">
+                <p className="mt-5 text-[11px] text-[#93a5aa]">
                   Non-custodial: your keys stay with you. {BRAND} never receives a recovery phrase
                   or private key.
                 </p>

@@ -12,14 +12,10 @@ import type { EthereumProvider } from '@walletconnect/ethereum-provider';
 import { BRAND } from '@aetherpay/core/brand';
 import type { Eip1193 } from '@/lib/eip1193';
 import { WALLET_CHAINS } from '@/lib/wallet-chains';
+import { PHONE_WALLETS, PRIVY, WALLETCONNECT_PROJECT_ID } from '@/lib/wallet-options';
 
 export type WalletKind = 'browser' | 'passkey';
 
-const PROJECT_ID = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ?? '';
-/** Whether phone wallets can connect. The project ID is public: it ships in the page. */
-export const PHONE_WALLETS = /^[0-9a-f]{32}$/.test(PROJECT_ID);
-/** Whether people can get a wallet with an email or Google. The app ID is public too. */
-export const PRIVY = Boolean(process.env.NEXT_PUBLIC_PRIVY_APP_ID);
 /** Set when the last sign-in came from a phone or Privy, so later requests go there too. */
 const SIGNER_KEY = 'privex.signer';
 type Signer = 'phone' | 'privy';
@@ -32,7 +28,7 @@ function phoneProvider(): Promise<PhoneProvider> {
   phone ??= import('@walletconnect/ethereum-provider')
     .then((m) =>
       m.EthereumProvider.init({
-        projectId: PROJECT_ID,
+        projectId: WALLETCONNECT_PROJECT_ID,
         showQrModal: true,
         qrModalOptions: { themeMode: 'dark' },
         // All optional, so a wallet that lacks one of them can still connect. Ethereum is

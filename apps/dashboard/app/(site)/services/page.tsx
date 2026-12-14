@@ -40,16 +40,10 @@ export default async function Services() {
       }
     >
       <div className="mb-6 flex flex-wrap gap-3 text-sm">
-        <Link
-          href="/go/listings"
-          className="rounded-lg bg-[var(--l-cyan)] px-4 py-2 font-semibold text-[#04060c] hover:bg-white"
-        >
+        <Link href="/go/listings" className="btn btn-solid">
           List your API
         </Link>
-        <Link
-          href="/developers"
-          className="rounded-lg border border-[var(--l-line)] px-4 py-2 hover:border-[var(--l-cyan)]"
-        >
+        <Link href="/developers" className="btn btn-line">
           How agents pay
         </Link>
       </div>
@@ -103,7 +97,7 @@ export default async function Services() {
                     {s.endpoints.map((e) => (
                       <tr key={`${e.method} ${e.url}`} className="border-t border-[var(--l-line)]">
                         <td className="py-2 pr-4 font-mono text-xs">
-                          <span className="text-[var(--l-violet)]">{e.method}</span> {e.url}
+                          <span className="text-[var(--l-gold)]">{e.method}</span> {e.url}
                         </td>
                         <td className="py-2 pr-4 font-mono">
                           ${e.prices[0]?.usd ?? '?'}

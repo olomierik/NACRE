@@ -182,6 +182,16 @@ async function extensionWallet(context) {
   await page.getByRole('button', { name: 'Smoke Wallet' }).click();
   await page.waitForURL('**/projects**', { timeout: 30_000 });
   check(true, 'an extension wallet signs in through the connect window');
+  const user = await prisma.account.findFirstOrThrow({
+    where: {
+      provider: 'wallet',
+      providerAccountId: { equals: account.address, mode: 'insensitive' },
+    },
+  });
+  const { id } = await prisma.project.create({
+    data: { name: 'Click test', members: { create: { userId: user.userId, role: 'OWNER' } } },
+  });
+  await page.goto(`${ORIGIN}/projects/${id}`);
   await clicksAnswerAtOnce(page);
 }
 
@@ -197,8 +207,8 @@ async function clicksAnswerAtOnce(page) {
     if (h.rsc && !h['next-router-prefetch']) await new Promise((r) => setTimeout(r, 3_000));
     await route.continue();
   });
-  // Pages not opened yet in this browser, then one that was (it may skip the skeleton).
-  for (const link of ['Pricing', 'Agent leaderboard', 'Projects']) {
+  // Inside the app the sidebar stays; a public page has the site menu instead.
+  for (const link of ['Approvals', 'Projects', 'Pricing']) {
     const before = await page.locator('h1').first().textContent();
     const started = Date.now();
     await sidebar.getByRole('link', { name: link, exact: true }).click();
@@ -213,7 +223,8 @@ async function clicksAnswerAtOnce(page) {
     );
     const ms = Date.now() - started;
     check(ms < 1_500, `${link} answers the click while the server is slow (${String(ms)} ms)`);
-    check(await sidebar.isVisible(), 'the sidebar stays while a page loads');
+    if (link !== 'Pricing')
+      check(await sidebar.isVisible(), 'the sidebar stays while a page loads');
     await page.locator('h1').first().waitFor({ timeout: 15_000 });
   }
   await page.unroute('**/*');
@@ -492,6 +503,7 @@ const PUBLIC = [
   '/status',
   '/stats',
   '/terms',
+  '/privacy',
   '/signin',
 ];
 

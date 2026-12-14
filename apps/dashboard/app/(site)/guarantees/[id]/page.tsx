@@ -119,7 +119,7 @@ export default async function Reliability({
               <Link
                 key={r}
                 href={`/guarantees/${g.id}?range=${r}`}
-                className={`rounded-md px-2 py-1 ${r === range ? 'bg-[var(--l-cyan)] text-[#04060c]' : 'text-[var(--l-dim)] hover:text-[var(--l-text)]'}`}
+                className={`rounded-md px-2 py-1 ${r === range ? 'bg-[var(--l-cyan)] text-[#05090b]' : 'text-[var(--l-dim)] hover:text-[var(--l-text)]'}`}
               >
                 {r}
               </Link>
@@ -225,11 +225,7 @@ export default async function Reliability({
       <section className="panel mt-6 p-5 text-sm">
         <h2 className="font-medium">Check it from code</h2>
         <pre className="mt-3 overflow-x-auto font-mono text-xs leading-relaxed text-[var(--l-dim)]">
-          {`curl https://api.privex.world/v1/guarantees/${g.id}/reliability?range=${range}
-
-import { createBondedClient } from '@bonded/x402-client';
-const bonded = createBondedClient({ account, fetch: paidFetch });
-const g = await bonded.checkGuarantee('${g.endpointUrl}');`}
+          {`curl https://api.privex.world/v1/guarantees/${g.id}/reliability?range=${range}`}
         </pre>
       </section>
     </PublicPage>

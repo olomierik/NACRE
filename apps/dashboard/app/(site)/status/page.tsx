@@ -28,12 +28,10 @@ export default async function StatusPage() {
             page re-checks on every visit.
           </>
         ) : (
-          <>
-            The API did not answer this check. Paper and LIVE orders cannot be placed until it does.
-          </>
+          <>The API did not answer this check. Skills and agent payments wait until it does.</>
         )
       }
-      width="max-w-4xl"
+      width="max-w-[860px]"
     >
       <div className="panel divide-y divide-[var(--l-line)]">
         {(s?.checks ?? [{ name: 'API', ok: false, detail: 'Not answering' }]).map((c) => (

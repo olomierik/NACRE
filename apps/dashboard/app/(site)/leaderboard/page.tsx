@@ -16,8 +16,8 @@ export default async function Leaderboard() {
       intro={
         <>
           Agents whose owners made their track record public. Every number comes from the
-          append-only payment log: payments made through their policies and sealed limits, payments
-          those limits blocked, and payouts claimed from bonded APIs that broke their promises.
+          append-only payment log: what they paid, what their limits blocked, and what bonded APIs
+          paid back.
         </>
       }
     >
@@ -27,10 +27,7 @@ export default async function Leaderboard() {
           <p className="mt-2 text-sm text-[var(--l-dim)]">
             Be the first: open an agent in your desk and turn on its public track record.
           </p>
-          <Link
-            href="/go/agents"
-            className="mt-5 inline-block rounded-lg bg-[var(--l-cyan)] px-4 py-2 text-sm font-semibold text-[#04060c] hover:bg-white"
-          >
+          <Link href="/go/agents" className="mt-5 btn btn-solid">
             Go to your agents
           </Link>
         </div>
@@ -61,7 +58,7 @@ export default async function Leaderboard() {
                         {a.name}
                       </Link>
                       {a.erc8004 ? (
-                        <span className="ml-2 rounded-full bg-[var(--l-violet)]/15 px-2 py-0.5 text-[10px] text-[var(--l-violet)]">
+                        <span className="ml-2 rounded-full bg-[var(--l-gold)]/15 px-2 py-0.5 text-[10px] text-[var(--l-gold)]">
                           ERC-8004
                         </span>
                       ) : null}

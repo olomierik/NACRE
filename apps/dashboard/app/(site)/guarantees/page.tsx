@@ -19,13 +19,13 @@ export default async function BondedApis({
 
   return (
     <PublicPage
-      label="Bonded APIs"
+      label="Testnet pilot"
       title="APIs with money behind their promises"
       intro={
         <>
-          Each seller below holds a USDC bond on Base. When an hourly epoch breaks its promise,
-          buyers who paid in that epoch are paid back from the bond. Scores come from independent
-          monitors and from signed receipts of real paid calls.
+          The idea: an API seller locks up USDC behind a promise such as 99.9% uptime, and buyers
+          are paid from it when the promise breaks. We are piloting this with test money on Base
+          Sepolia, so no real payouts happen yet.
         </>
       }
     >
@@ -34,12 +34,9 @@ export default async function BondedApis({
           name="url"
           defaultValue={url ?? ''}
           placeholder="Look up an endpoint, e.g. https://api.example.com/v1/forecast"
-          className="min-w-0 flex-1 rounded-lg border border-[var(--l-line)] bg-transparent px-3 py-2 text-sm"
+          className="field min-w-0 flex-1"
         />
-        <button
-          type="submit"
-          className="rounded-lg border border-[var(--l-line)] px-4 py-2 text-sm hover:border-[var(--l-cyan)]"
-        >
+        <button type="submit" className="btn btn-line">
           Look up
         </button>
         {url ? (

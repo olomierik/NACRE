@@ -5,9 +5,11 @@ import { redirect } from 'next/navigation';
 import { auth, devLoginEnabled, signIn } from '@/auth';
 import { ConnectWallet } from '@/components/connect-wallet';
 import { LogoMark } from '@/components/logo-mark';
+import { Circuit } from '@/components/site/circuit';
+import { PRIVY } from '@/lib/wallet-options';
 import { safeNext } from '@/lib/next-path';
 
-export const metadata: Metadata = { title: 'Connect wallet' };
+export const metadata: Metadata = { title: 'Sign in' };
 
 export default async function SignIn({
   searchParams,
@@ -19,26 +21,40 @@ export default async function SignIn({
   if (session?.user.id) redirect(next ?? '/projects');
 
   return (
-    <div className="landing relative flex min-h-screen items-center justify-center overflow-hidden px-6">
-      <div aria-hidden className="pointer-events-none absolute inset-0">
-        <div className="glow absolute inset-0" />
-        <div className="grid-bg absolute inset-0" />
-      </div>
-      <main className="panel relative z-10 w-full max-w-sm p-8 text-center">
-        <Link href="/" className="inline-flex items-center gap-2 font-mono text-sm tracking-wider">
-          <span className="flex size-7 items-center justify-center rounded-md border border-[var(--l-line)] bg-black/40">
-            <LogoMark className="size-4 text-[var(--l-cyan)]" aria-hidden />
-          </span>
-          {BRAND.toUpperCase()}
+    <div className="landing relative flex min-h-screen items-center justify-center overflow-hidden px-5 py-10">
+      <Circuit className="inset-0" />
+      <main className="panel relative z-10 w-full max-w-md p-8 text-center sm:p-10">
+        <Link href="/" className="inline-flex items-center gap-2.5 text-[17px] font-medium">
+          <LogoMark className="size-6 text-[var(--l-cyan)]" aria-hidden />
+          {BRAND}
         </Link>
-        <h1 className="mt-6 text-2xl font-semibold">Connect your wallet</h1>
-        <p className="mt-2 text-sm text-[var(--l-dim)]">
-          Your wallet is your account. No email, no password, no sign-up form.
+        <h1 className="mt-7 text-[34px] leading-tight">Sign in or sign up</h1>
+        <p className="mt-3 text-[15px] text-[var(--l-dim)]">
+          No password to remember. New here? Signing in makes your account.
         </p>
+        {PRIVY ? (
+          <ConnectWallet
+            direct
+            next={next}
+            label="Continue with Google, email or wallet"
+            className="btn btn-solid mt-7 w-full"
+          />
+        ) : null}
         <ConnectWallet
           next={next}
-          className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--l-cyan)] px-5 py-3 text-sm font-medium text-[#04060c] shadow-[0_0_30px_-6px_var(--l-cyan)] hover:bg-white"
+          className={`btn ${PRIVY ? 'btn-line mt-3' : 'btn-solid mt-7'} w-full`}
         />
+        <p className="mt-6 text-[13px] text-[var(--l-dim)]">
+          By continuing you accept the{' '}
+          <Link href="/terms" className="underline underline-offset-2 hover:text-[var(--l-text)]">
+            terms
+          </Link>{' '}
+          and{' '}
+          <Link href="/privacy" className="underline underline-offset-2 hover:text-[var(--l-text)]">
+            privacy policy
+          </Link>
+          .
+        </p>
         {devLoginEnabled ? (
           <form
             className="mt-6 space-y-2 text-left"

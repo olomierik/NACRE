@@ -24,7 +24,7 @@ export default async function Stats() {
       title="Usage, in the open"
       intro={
         <>
-          Counted from {BRAND}&rsquo; append-only records, refreshed every 5 minutes. No account
+          Counted from {BRAND}&rsquo; own append-only records, refreshed every 5 minutes. No account
           details, only totals.
         </>
       }

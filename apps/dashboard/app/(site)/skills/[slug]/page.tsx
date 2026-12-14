@@ -38,10 +38,9 @@ export default async function SkillPage({ params }: { params: Promise<{ slug: st
 
   return (
     <PublicPage
-      label={`${SKILL_CATEGORY_LABELS[s.category as SkillCategory]} skill · by ${s.seller}`}
+      label={`${SKILL_CATEGORY_LABELS[s.category as SkillCategory]} skill by ${s.seller}`}
       title={s.name}
       intro={s.summary}
-      width="max-w-5xl"
     >
       <div className="grid gap-3 sm:grid-cols-4">
         <Stat
@@ -90,7 +89,7 @@ export default async function SkillPage({ params }: { params: Promise<{ slug: st
               ) : (
                 <Link
                   href={`/signin?next=${encodeURIComponent(`/skills/${s.slug}`)}`}
-                  className="inline-block rounded-lg border border-[var(--l-line)] px-4 py-2 text-sm hover:border-[var(--l-cyan)]"
+                  className="btn btn-line"
                 >
                   {session?.user.id
                     ? 'Create a project to try it'

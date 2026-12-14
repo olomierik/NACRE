@@ -20,11 +20,11 @@ function one(p: Params, k: string): string {
 
 function Frame({ children }: { children: React.ReactNode }) {
   return (
-    <div className="landing relative flex min-h-screen items-center justify-center px-6">
-      <main className="panel relative z-10 w-full max-w-md p-8">
-        <p className="inline-flex items-center gap-2 font-mono text-sm tracking-wider">
-          <LogoMark className="size-4 text-[var(--l-cyan)]" aria-hidden />
-          {BRAND.toUpperCase()}
+    <div className="landing relative flex min-h-screen items-center justify-center px-4 py-10">
+      <main className="panel relative z-10 w-full max-w-md p-6 sm:p-8">
+        <p className="inline-flex items-center gap-2 text-base font-medium">
+          <LogoMark className="size-5" aria-hidden />
+          {BRAND}
         </p>
         {children}
       </main>
@@ -139,16 +139,10 @@ export default async function Authorize({ searchParams }: { searchParams: Promis
             </select>
           </label>
           <div className="flex gap-2">
-            <button
-              formAction={approveConnection}
-              className="flex-1 rounded-lg bg-[var(--l-cyan)] px-4 py-2 text-sm font-medium text-[#04060c] hover:bg-white"
-            >
+            <button formAction={approveConnection} className="btn btn-solid flex-1">
               Allow
             </button>
-            <button
-              formAction={denyConnection}
-              className="flex-1 rounded-lg border border-[var(--l-line)] px-4 py-2 text-sm"
-            >
+            <button formAction={denyConnection} className="btn btn-line flex-1">
               Deny
             </button>
           </div>

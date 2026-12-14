@@ -12,7 +12,7 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
   const account = session?.user.id ? (session.user.name ?? session.user.email ?? null) : null;
   return (
     <DeskProvider account={account}>
-      <div className="min-h-screen bg-[#04060c]">
+      <div className="min-h-screen bg-[#05090b]">
         <AppSidebar
           account={account}
           signOut={async () => {

@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PublicPage } from '@/components/public-page';
+import { API_URL, CONNECTOR_URL } from '@/lib/skills';
 
 export const metadata: Metadata = { title: 'Developers' };
 
-const MCP = 'https://api.privex.world/mcp';
+const MCP = `${API_URL}/mcp`;
 
 /**
  * Snippets follow each framework's own docs (read 2026-12-12):
@@ -38,9 +39,9 @@ async with MCPServerStreamableHttp(
     params={"url": "${MCP}",
             "headers": {"Authorization": f"Bearer {AETHERPAY_AGENT_KEY}"}},
 ) as privex:
-    agent = Agent(name="Buyer", instructions="Only pay bonded APIs, inside the vault rules.",
+    agent = Agent(name="Buyer", instructions="Stay inside the vault rules.",
                   mcp_servers=[privex])
-    result = await Runner.run(agent, "Is the forecast API bonded? Then check my payouts.")`,
+    result = await Runner.run(agent, "What may I still spend today?")`,
   },
   {
     name: 'OpenAI Agents SDK (TypeScript)',
@@ -90,13 +91,13 @@ tools = await client.get_tools()`,
 
 with MCPServerAdapter({"url": "${MCP}", "transport": "streamable-http"}) as tools:
     buyer = Agent(role="API buyer", tools=tools, ...)`,
-    note: 'Public tools (guarantees, reliability, payouts, x402 services) without a key.',
+    note: 'Without a key you get the public tools, such as the API marketplace.',
   },
 ];
 
 function Code({ children }: { children: string }) {
   return (
-    <pre className="overflow-x-auto rounded-lg border border-[var(--l-line)] bg-black/40 p-4 font-mono text-xs leading-relaxed">
+    <pre className="panel overflow-x-auto p-5 font-mono text-[13px] leading-relaxed">
       {children}
     </pre>
   );
@@ -106,93 +107,83 @@ export default function Developers() {
   return (
     <PublicPage
       label="Developers"
-      title="Pay APIs that pay you back"
-      intro={
-        <>
-          One remote MCP server works with every major agent framework. Without a key it looks up
-          bonded guarantees, reliability scores and payouts, and lists the API marketplace. With an
-          agent key from your desk it adds the budget tools: sealed spending limits checked on our
-          server before any payment is signed. Limits cap what an agent spends; bonds refund bad
-          calls.
-        </>
-      }
+      title="Plug in with one link"
+      intro="The skills marketplace and the spending limits are both remote MCP servers, so they work in Claude, Cursor, Codex and the main agent frameworks. There is a REST API for everything else."
     >
-      <section className="grid gap-4 md:grid-cols-3">
-        {[
-          [
-            '1. Check the bond',
-            'Before paying, ask guarantee_lookup or GET /v1/guarantees?url= whether the endpoint is bonded and how it did over 30 days.',
-          ],
-          [
-            '2. Send receipts',
-            'Wrap your x402 fetch with @bonded/x402-client: every paid call gets a receipt signed by you and the seller.',
-          ],
-          [
-            '3. Get paid back',
-            'When an epoch breaks its promise you are owed k × your spend. Claim with claim_payout or on the payouts page.',
-          ],
-        ].map(([t, b]) => (
-          <div key={t} className="panel p-5">
-            <p className="font-medium">{t}</p>
-            <p className="mt-2 text-sm text-[var(--l-dim)]">{b}</p>
-          </div>
-        ))}
+      <section className="grid items-start gap-6 lg:grid-cols-[1fr_1.3fr]">
+        <div>
+          <h2 className="text-[30px] leading-tight">Use skills</h2>
+          <p className="mt-3 max-w-[48ch] text-[var(--l-dim)]">
+            Add the connector and sign in when your app asks. The app can then find skills, read
+            their scores and run them, inside the daily limit you give it.
+          </p>
+          <Link href="/go/connect" className="btn btn-solid mt-6">
+            Connect an app
+          </Link>
+        </div>
+        <Code>{`# Claude: Settings → Connectors → Add custom connector
+${CONNECTOR_URL}
+
+# Claude Code
+claude mcp add --transport http privex-skills \\
+  ${CONNECTOR_URL}`}</Code>
       </section>
 
-      <h2 className="mt-12 text-2xl font-semibold">Connect a framework</h2>
-      <p className="mt-2 text-sm text-[var(--l-dim)]">
-        Server: <span className="font-mono">{MCP}</span> (Streamable HTTP, stateless). Tools:
-        guarantee_lookup, reliability_score, claim_status, claim_payout, x402_services; with a key
-        also budget, pay, vaults_list, vault_status.
+      <section className="mt-16 grid items-start gap-6 lg:grid-cols-[1fr_1.3fr]">
+        <div>
+          <h2 className="text-[30px] leading-tight">Sell a skill from your own server</h2>
+          <p className="mt-3 max-w-[48ch] text-[var(--l-dim)]">
+            We send your endpoint a signed request and return its answer to the buyer. Your method
+            stays private. You have 30 seconds to answer.
+          </p>
+          <Link href="/go/skills" className="btn btn-line mt-6">
+            Open the seller console
+          </Link>
+        </div>
+        <Code>{`POST https://api.example.com/skills/invoice
+Privex-Skill-Signature: t=<unix>,v1=<hmac-sha256>
+
+{ "skill": "invoice-to-json", "version": 3,
+  "runId": "…", "test": false, "input": "…" }
+
+// v1 = HMAC-SHA256(secret, t + "." + body)
+// answer with
+{ "output": "{ \\"total\\": \\"1240.00\\" }" }`}</Code>
+      </section>
+
+      <h2 className="mt-20 text-[30px] leading-tight">Spending limits in your framework</h2>
+      <p className="mt-3 max-w-[64ch] text-[var(--l-dim)]">
+        Server: <span className="font-mono text-[var(--l-text)]">{MCP}</span>. With an agent key
+        from your desk, the tools budget, pay, vaults_list and vault_status check every payment
+        against the limits you sealed, before anything is signed.
       </p>
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+      <div className="mt-8 grid gap-6 lg:grid-cols-2">
         {SNIPPETS.map((s) => (
           <div key={s.name}>
-            <p className="mb-2 font-medium">{s.name}</p>
+            <p className="mb-2.5 text-lg">{s.name}</p>
             <Code>{s.code}</Code>
-            {s.note ? <p className="mt-2 text-xs text-[var(--l-dim)]">{s.note}</p> : null}
+            {s.note ? <p className="mt-2 text-sm text-[var(--l-dim)]">{s.note}</p> : null}
           </div>
         ))}
       </div>
 
-      <h2 className="mt-12 text-2xl font-semibold">REST API</h2>
-      <div className="mt-4 grid gap-6 lg:grid-cols-2">
+      <h2 className="mt-20 text-[30px] leading-tight">REST API</h2>
+      <div className="mt-8 grid gap-6 lg:grid-cols-2">
         <div>
-          <p className="mb-2 font-medium">Public, no key</p>
-          <Code>{`curl "https://api.privex.world/v1/guarantees?url=https://api.example.com/v1/x"
-curl "https://api.privex.world/v1/guarantees/ID/reliability?range=30d"
-curl https://api.privex.world/v1/payouts/0xYOUR_WALLET
-curl https://api.privex.world/v1/public/services
-curl https://api.privex.world/v1/public/agents
-curl https://api.privex.world/v1/public/stats`}</Code>
+          <p className="mb-2.5 text-lg">Public, no key</p>
+          <Code>{`curl "${API_URL}/v1/skills?q=invoice"
+curl ${API_URL}/v1/skills/SLUG
+curl ${API_URL}/v1/public/services
+curl ${API_URL}/v1/public/agents
+curl ${API_URL}/v1/public/stats`}</Code>
         </div>
         <div>
-          <p className="mb-2 font-medium">Buyer SDK</p>
-          <Code>{`import { createBondedClient } from '@bonded/x402-client';
-
-// paidFetch: your x402 fetch (e.g. wrapFetchWithPayment)
-const bonded = createBondedClient({ account, fetch: paidFetch });
-const g = await bonded.checkGuarantee('https://api.example.com/v1/x');
-if (g?.bonded) await bonded.fetch('https://api.example.com/v1/x');
-await bonded.flush(); // receipts go out in batches`}</Code>
+          <p className="mb-2.5 text-lg">Run a skill with an agent key</p>
+          <Code>{`curl -X POST ${API_URL}/v1/agent/skills/SLUG/run \\
+  -H "Authorization: Bearer ap_ak_…" \\
+  -H "Content-Type: application/json" \\
+  -d '{"input": "…"}'`}</Code>
         </div>
-      </div>
-
-      <div className="panel mt-12 flex flex-wrap items-center justify-between gap-4 p-6">
-        <div>
-          <p className="font-medium">Selling an API?</p>
-          <p className="text-sm text-[var(--l-dim)]">
-            Post a USDC bond behind your promise and add{' '}
-            <span className="font-mono">@bonded/x402-seller</span> to sign receipts. Bonded APIs
-            show the badge in the marketplace, the MCP tools and the x402 manifest.
-          </p>
-        </div>
-        <Link
-          href="/go/guarantees"
-          className="rounded-lg bg-[var(--l-cyan)] px-4 py-2 text-sm font-semibold text-[#04060c] hover:bg-white"
-        >
-          Bond your API
-        </Link>
       </div>
     </PublicPage>
   );

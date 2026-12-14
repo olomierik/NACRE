@@ -32,28 +32,26 @@ export default async function Payouts({
 
   return (
     <PublicPage
-      label="Payouts"
+      label="Testnet pilot"
       title="Money owed to your wallet"
       intro={
         <>
-          When a bonded API breaks its promise in an hour you paid it, you are owed a multiple of
-          what you spent. Payouts become claimable 24 hours after the epoch closes, once no dispute
-          holds them, and can be claimed for 90 days.
+          This page belongs to the bonded API pilot, which runs on test money for now. When a bonded
+          API breaks its promise in an hour you paid it, you are owed a multiple of what you spent.
+          Payouts become claimable 24 hours after the epoch closes, once no dispute holds them, and
+          can be claimed for 90 days.
         </>
       }
-      width="max-w-4xl"
+      width="max-w-[960px]"
     >
       <form className="mb-6 flex flex-wrap gap-2" action="/payouts">
         <input
           name="address"
           defaultValue={address}
           placeholder="Your agent's wallet address, 0x…"
-          className="min-w-0 flex-1 rounded-lg border border-[var(--l-line)] bg-transparent px-3 py-2 font-mono text-sm"
+          className="field min-w-0 flex-1 font-mono"
         />
-        <button
-          type="submit"
-          className="rounded-lg border border-[var(--l-line)] px-4 py-2 text-sm hover:border-[var(--l-cyan)]"
-        >
+        <button type="submit" className="btn btn-line">
           Check
         </button>
       </form>

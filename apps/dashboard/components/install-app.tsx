@@ -65,7 +65,7 @@ function IphoneSteps({ onClose }: { onClose: () => void }) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md rounded-t-2xl border border-white/10 bg-[#070b18] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-[#e6e9f5] sm:rounded-2xl">
+      <div className="w-full max-w-md rounded-t-2xl border border-white/10 bg-[#0b1215] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-[#eef4f4] sm:rounded-2xl">
         <div className="flex items-center justify-between">
           <h2 id="install-title" className="text-lg font-semibold">
             Save {BRAND} to your Home Screen
@@ -74,26 +74,26 @@ function IphoneSteps({ onClose }: { onClose: () => void }) {
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="rounded-md p-2 text-[#8a93b2] hover:text-white"
+            className="rounded-md p-2 text-[#93a5aa] hover:text-white"
           >
             <X className="size-5" />
           </button>
         </div>
         <ol className="mt-4 space-y-4 text-sm">
           <li className="flex items-center gap-3">
-            <Share className="size-6 shrink-0 text-[#22d3ee]" aria-hidden />
+            <Share className="size-6 shrink-0 text-[#5fdcec]" aria-hidden />
             <span>
               In Safari, tap <b>Share</b>. On newer iPhones it is behind the <b>···</b> button.
             </span>
           </li>
           <li className="flex items-center gap-3">
-            <SquarePlus className="size-6 shrink-0 text-[#22d3ee]" aria-hidden />
+            <SquarePlus className="size-6 shrink-0 text-[#5fdcec]" aria-hidden />
             <span>
               Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.
             </span>
           </li>
         </ol>
-        <p className="mt-5 text-xs text-[#8a93b2]">
+        <p className="mt-5 text-xs text-[#93a5aa]">
           The saved app keeps its own sign-in, so connect your wallet once more inside it.
         </p>
       </div>
@@ -137,7 +137,7 @@ export function InstallApp({ variant }: { variant: 'row' | 'card' }) {
         <button
           type="button"
           onClick={install}
-          className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm text-[#22d3ee] hover:bg-white/[0.05]"
+          className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm text-[#5fdcec] hover:bg-white/[0.05]"
         >
           <Download className="size-4 shrink-0" aria-hidden />
           Install the app
@@ -149,13 +149,13 @@ export function InstallApp({ variant }: { variant: 'row' | 'card' }) {
   if (hidden) return sheet;
   return (
     <>
-      <div className="fixed inset-x-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 flex items-center gap-3 rounded-xl border border-white/15 bg-[#0b1020] p-3 shadow-xl md:hidden">
+      <div className="fixed inset-x-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 flex items-center gap-3 rounded-xl border border-white/15 bg-[#0b1215] p-3 shadow-xl md:hidden">
         <img src="/icons/icon-192.png" alt="" className="size-10 rounded-lg" />
         <p className="min-w-0 flex-1 text-sm font-medium text-white">Use {BRAND} as an app</p>
         <button
           type="button"
           onClick={install}
-          className="rounded-lg bg-[#22d3ee] px-3 py-2 text-sm font-semibold text-[#04060c]"
+          className="rounded-lg bg-[#5fdcec] px-3 py-2 text-sm font-semibold text-[#05090b]"
         >
           {how === 'iphone' ? 'Show me' : 'Install'}
         </button>
@@ -170,7 +170,7 @@ export function InstallApp({ variant }: { variant: 'row' | 'card' }) {
               // It comes back on the next visit.
             }
           }}
-          className="rounded-md p-2 text-[#8a93b2]"
+          className="rounded-md p-2 text-[#93a5aa]"
         >
           <X className="size-4" />
         </button>
